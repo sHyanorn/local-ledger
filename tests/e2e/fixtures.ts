@@ -216,6 +216,19 @@ export async function mainHeapSnapshot(
 export const saveRecoveryKey = (scope: Page | Locator) =>
   scope.getByRole('checkbox', { name: 'I have saved this key' }).check()
 
+/** The key a Recovery Key block shows, in the groups the app writes. */
+export const keyShown = (scope: Page | Locator) =>
+  scope
+    .getByRole('group', { name: 'Recovery Key' })
+    .getByText(/^[0-9A-Z]{5}(-[0-9A-Z]{5}){3}-[0-9A-Z]{6}$/)
+
+/** The key shown, once the vault host has sent it. */
+export async function shownKey(scope: Page | Locator): Promise<string> {
+  const key = await keyShown(scope).textContent()
+  if (!key) throw new Error('no recovery key shown')
+  return key
+}
+
 /** Creates the vault through the setup page and returns the unlocked page. */
 export async function createVault(
   app: ElectronApplication,

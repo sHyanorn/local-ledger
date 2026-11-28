@@ -4,10 +4,13 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import {
   chooseFile,
+  createVault,
   expect,
+  keyShown,
   ledgerTest,
   lockScreen,
   saveTo,
+  shownKey,
   sidebar,
   test,
 } from './fixtures'
@@ -78,7 +81,48 @@ for (const scheme of ['light', 'dark'] as const) {
       page,
     }) => {
       await setScheme(app, page, scheme)
+      await expect(keyShown(page)).toBeVisible()
       expect(await violations(page, 'setup')).toEqual([])
+    })
+
+    test(`the recovery key forms have no accessibility violations, ${scheme}`, async ({
+      app,
+      page,
+    }) => {
+      await setScheme(app, page, scheme)
+      const key = await shownKey(page)
+      const home = await createVault(app, page)
+      await home.emulateMedia({ colorScheme: scheme })
+      const found: string[] = []
+      const scan = async (on: Page, screen: string) => {
+        found.push(...(await violations(on, screen)))
+      }
+      await sidebar(home).getByRole('button', { name: 'Settings' }).click()
+      await scan(home, 'Settings with a recovery key')
+      await home.getByRole('button', { name: 'New Recovery Key…' }).click()
+      await expect(keyShown(home)).toBeVisible()
+      await scan(home, 'new recovery key')
+      await home.getByRole('button', { name: 'Cancel' }).click()
+      await home.getByRole('button', { name: 'Remove Recovery Key…' }).click()
+      await scan(home, 'remove recovery key')
+      await home.getByRole('button', { name: 'Cancel' }).click()
+      await home
+        .getByRole('button', { name: 'Change Master Password…' })
+        .click()
+      await expect(keyShown(home)).toBeVisible()
+      await scan(home, 'change password with a recovery key')
+
+      const locked = await lockScreen(app)
+      await locked.emulateMedia({ colorScheme: scheme })
+      await scan(locked, 'locked with a recovery key')
+      await locked.getByRole('button', { name: 'Use Recovery Key…' }).click()
+      const dialog = locked.getByRole('dialog', { name: 'Use Recovery Key' })
+      await dialog.getByLabel('Recovery key', { exact: true }).fill(key)
+      await scan(locked, 'use recovery key')
+      await dialog.getByRole('button', { name: 'Continue' }).click()
+      await expect(dialog.getByLabel('New master password')).toBeVisible()
+      await scan(locked, 'use recovery key, new password')
+      expect(found).toEqual([])
     })
   })
 
@@ -135,6 +179,10 @@ for (const scheme of ['light', 'dark'] as const) {
         .getByRole('button', { name: 'Change Master Password…' })
         .click()
       await scan(home, 'change password')
+      await home.getByRole('button', { name: 'Cancel' }).click()
+      await home.getByRole('button', { name: 'Create Recovery Key…' }).click()
+      await expect(keyShown(home)).toBeVisible()
+      await scan(home, 'create recovery key')
       await home.getByRole('button', { name: 'Cancel' }).click()
 
       await chooseFile(app, resolve(__dirname, '../fixtures/csv/westpac.csv'))
