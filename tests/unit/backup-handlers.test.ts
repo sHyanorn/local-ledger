@@ -13,7 +13,7 @@ import { Vault } from '../../src/main/vault/vault'
 import type { Channel, Payload, Results } from '../../src/shared/ipc'
 import { tempDirs } from '../support/temp-dir'
 import { mainServices } from '../support/services'
-import { FAST, NEW, OLD } from '../support/vault'
+import { FAST, NEW, OLD, recoveryKeyOpens } from '../support/vault'
 
 /** The file the open dialog answers with. */
 let chosenPath = ''
@@ -169,7 +169,7 @@ describe('a restore with a recovery key', () => {
     ).toEqual({ ok: true })
     vault.lock()
     expect(vault.recovery).toBe('whole')
-    expect(await vault.checkRecoveryKey(recoveryKey)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, recoveryKey)).toBe(true)
   })
 })
 

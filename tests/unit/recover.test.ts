@@ -12,12 +12,12 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { deriveHere } from '../../src/main/vault/kdf'
+import { deriveHere, type Derive } from '../../src/main/vault/kdf'
 import { newRecoveryKey } from '../../src/main/vault/recovery'
 import { Vault } from '../../src/main/vault/vault'
 import type { VaultState } from '../../src/shared/ipc'
 import { corruptVaultIndex } from '../support/corrupt'
-import { FAST, NEW, OLD } from '../support/vault'
+import { FAST, NEW, OLD, recoveryKeyOpens } from '../support/vault'
 
 const KEY = newRecoveryKey()
 const OTHER_KEY = newRecoveryKey()
@@ -66,7 +66,7 @@ describe('a recovery key from create', () => {
   it('opens the record, read in any case and spacing; another key does not', async () => {
     const vault = await locked()
     expect(vault.recovery).toBe('whole')
-    expect(await vault.checkRecoveryKey(KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, KEY)).toBe(true)
     expect(
       await vault.checkRecoveryKey(KEY.toLowerCase().replaceAll('-', ' ')),
     ).toEqual({ ok: true })
@@ -97,7 +97,7 @@ describe('recover', () => {
     expect(files(vault)).toEqual(['ledger-2.db', 'vault.json'])
     vault.lock()
     expect(await vault.unlock(OLD)).toEqual(WRONG_PASSWORD)
-    expect(await vault.checkRecoveryKey(KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, KEY)).toBe(true)
     expect(await vault.unlock(NEW)).toEqual({ ok: true })
   })
 
@@ -134,6 +134,15 @@ describe('recover', () => {
     expect(await vault.unlock(NEW)).toEqual({ ok: true })
   })
 
+  it('reports a vault without its database as damaged at both steps', async () => {
+    const vault = await locked()
+    rmSync(join(vault.dir, 'ledger-1.db'))
+    const damaged = { ok: false, reason: 'damaged' }
+    expect(await vault.checkRecoveryKey(KEY)).toEqual(damaged)
+    expect(await vault.recover(KEY, NEW)).toEqual(damaged)
+    expect(files(vault)).toEqual(['vault.json'])
+  })
+
   it('reports a newer schema, and changes nothing', async () => {
     const vault = vaultAt(root)
     await vault.create(OLD, KEY)
@@ -167,7 +176,7 @@ describe('recover', () => {
     expect(vault.state).toBe('locked')
     expect(vault.unlocked).toBe(false)
     expect(seen).toEqual([])
-    expect(await vault.checkRecoveryKey(KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, KEY)).toBe(true)
     expect(await vault.unlock(NEW)).toEqual(WRONG_PASSWORD)
     expect(await vault.unlock(OLD)).toEqual({ ok: true })
     expect(files(vault)).toEqual(['ledger-1.db', 'vault.json'])
@@ -178,6 +187,50 @@ describe('recover', () => {
     const recovering = vault.recover(KEY, NEW)
     vault.lock()
     expect(await recovering).toEqual({ ok: false, reason: 'locked' })
+    expect(await vault.unlock(OLD)).toEqual({ ok: true })
+  })
+})
+
+describe('a lock while the recovery key seals the new data key', () => {
+  let vault: Vault
+  let derivations = 0
+  let lockAt = 0
+  // The derivation numbered `lockAt` locks the vault first, as a lock that
+  // comes while it runs; the recovery key's is the last of each operation.
+  const derive: Derive = async (...args) => {
+    if (++derivations === lockAt) vault.lock()
+    return deriveHere(...args)
+  }
+  const lockOn = (derivation: number) => {
+    derivations = 0
+    lockAt = derivation
+  }
+  const locked = { ok: false, reason: 'locked' }
+
+  beforeEach(async () => {
+    vault = new Vault(root, { derive, kdf: FAST })
+    open.push(vault)
+    lockOn(0)
+  })
+
+  it('cancels a create, which leaves no vault', async () => {
+    lockOn(2)
+    expect(await vault.create(OLD, KEY)).toEqual(locked)
+    expect(vault.state).toBe('new')
+  })
+
+  it.each([
+    ['a password change', () => vault.changePassword(OLD, NEW, OTHER_KEY)],
+    ['a new key', () => vault.setRecoveryKey(OLD, OTHER_KEY)],
+    ['a recovery', () => vault.recover(KEY, NEW)],
+  ])('cancels %s; the old secrets go on working', async (name, run) => {
+    expect(await vault.create(OLD, KEY)).toEqual({ ok: true })
+    if (name === 'a recovery') vault.lock()
+    lockOn(3)
+    expect(await run()).toEqual(locked)
+    lockOn(0)
+    expect(files(vault)).toEqual(['ledger-1.db', 'vault.json'])
+    expect(await recoveryKeyOpens(vault.dir, KEY)).toBe(true)
     expect(await vault.unlock(OLD)).toEqual({ ok: true })
   })
 })
@@ -193,8 +246,8 @@ describe('a password change of a vault with a recovery key', () => {
     })
     vault.lock()
     expect(await vault.checkRecoveryKey(KEY)).toEqual(WRONG_KEY)
-    expect(await vault.checkRecoveryKey(OTHER_KEY)).toEqual({ ok: true })
-    expect(await vaultAt(copy).checkRecoveryKey(KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, OTHER_KEY)).toBe(true)
+    expect(await recoveryKeyOpens(vaultAt(copy).dir, KEY)).toBe(true)
   })
 
   it('needs a new key exactly when the vault has one', async () => {
@@ -220,7 +273,7 @@ describe('setRecoveryKey', () => {
     expect(files(vault)).toEqual(['ledger-2.db', 'vault.json'])
     vault.lock()
     expect(await vault.checkRecoveryKey(KEY)).toEqual(WRONG_KEY)
-    expect(await vault.checkRecoveryKey(OTHER_KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, OTHER_KEY)).toBe(true)
     expect(await vault.unlock(OLD)).toEqual({ ok: true })
   })
 
@@ -240,7 +293,7 @@ describe('setRecoveryKey', () => {
     await vault.create(OLD, null)
     expect(await vault.setRecoveryKey(OLD, KEY)).toEqual({ ok: true })
     vault.lock()
-    expect(await vault.checkRecoveryKey(KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, KEY)).toBe(true)
   })
 })
 
@@ -266,7 +319,7 @@ describe('a restore with a recovery key', () => {
       await vault.restore(await staged(vault, backup), OLD, OTHER_KEY),
     ).toEqual({ ok: true })
     vault.lock()
-    expect(await vault.checkRecoveryKey(OTHER_KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, OTHER_KEY)).toBe(true)
     expect(await vault.checkRecoveryKey(KEY)).toEqual(WRONG_KEY)
   })
 
@@ -279,7 +332,7 @@ describe('a restore with a recovery key', () => {
       { ok: true },
     )
     vault.lock()
-    expect(await vault.checkRecoveryKey(KEY)).toEqual({ ok: true })
+    expect(await recoveryKeyOpens(vault.dir, KEY)).toBe(true)
   })
 
   it('without a key leaves the restored vault without one', async () => {

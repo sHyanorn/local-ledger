@@ -40,18 +40,21 @@ const COMMIT_PROBLEMS = {
  * and kept; otherwise the backup's password becomes the vault's, also from
  * the locked page (`locked`), where the vault moved aside is not opened.
  * With `issueKey` the restored vault gets a new recovery key, shown in the
- * confirmation. On success the main process shows the restored vault in a
- * new page.
+ * confirmation: the one the page behind shows, if it shows one, so the
+ * screen never shows two. On success the main process shows the restored
+ * vault in a new page.
  */
 export function RestoreDialog({
   replacing,
   locked = false,
   issueKey,
+  pageKey,
   onClose,
 }: {
   replacing: boolean
   locked?: boolean
   issueKey: boolean
+  pageKey?: string | null
   onClose: () => void
 }) {
   const [name, setName] = useState<string | null>(null)
@@ -60,7 +63,8 @@ export function RestoreDialog({
   const [current, setCurrent] = useState('')
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const recoveryKey = useIssuedKey(issueKey)
+  const issued = useIssuedKey(issueKey && pageKey === undefined)
+  const recoveryKey = pageKey === undefined ? issued : pageKey
   const [saved, setSaved] = useState(false)
   const ready =
     (!replacing || current !== '') &&

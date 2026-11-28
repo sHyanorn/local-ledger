@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import {
@@ -9,6 +9,7 @@ import {
   keyShown,
   ledgerTest,
   lockScreen,
+  PASSWORD,
   saveTo,
   shownKey,
   sidebar,
@@ -88,7 +89,8 @@ for (const scheme of ['light', 'dark'] as const) {
     test(`the recovery key forms have no accessibility violations, ${scheme}`, async ({
       app,
       page,
-    }) => {
+      userData,
+    }, testInfo) => {
       await setScheme(app, page, scheme)
       const key = await shownKey(page)
       const home = await createVault(app, page)
@@ -98,14 +100,37 @@ for (const scheme of ['light', 'dark'] as const) {
         found.push(...(await violations(on, screen)))
       }
       await sidebar(home).getByRole('button', { name: 'Settings' }).click()
+      const newKey = home.getByRole('button', { name: 'New Recovery Key…' })
+      await expect(newKey).toBeVisible()
       await scan(home, 'Settings with a recovery key')
-      await home.getByRole('button', { name: 'New Recovery Key…' }).click()
+      await newKey.click()
       await expect(keyShown(home)).toBeVisible()
       await scan(home, 'new recovery key')
       await home.getByRole('button', { name: 'Cancel' }).click()
       await home.getByRole('button', { name: 'Remove Recovery Key…' }).click()
       await scan(home, 'remove recovery key')
       await home.getByRole('button', { name: 'Cancel' }).click()
+
+      const backup = testInfo.outputPath('a11y.llbackup')
+      await saveTo(app, backup)
+      expect(
+        await home.evaluate(
+          (password) => window.ledger.backup.save(password),
+          PASSWORD,
+        ),
+      ).toEqual({ ok: true })
+      await chooseFile(app, backup)
+      await home.getByRole('button', { name: 'Restore from Backup…' }).click()
+      const restoring = home.getByRole('dialog', {
+        name: 'Restore from Backup',
+      })
+      await restoring.getByRole('button', { name: 'Choose Backup…' }).click()
+      await restoring.getByLabel('Backup password').fill(PASSWORD)
+      await restoring.getByRole('button', { name: 'Open Backup' }).click()
+      await expect(keyShown(restoring)).toBeVisible()
+      await scan(home, 'restore with a recovery key, confirming')
+      await restoring.getByRole('button', { name: 'Cancel' }).click()
+
       await home
         .getByRole('button', { name: 'Change Master Password…' })
         .click()
@@ -114,14 +139,34 @@ for (const scheme of ['light', 'dark'] as const) {
 
       const locked = await lockScreen(app)
       await locked.emulateMedia({ colorScheme: scheme })
+      const useKey = locked.getByRole('button', { name: 'Use Recovery Key…' })
+      await expect(useKey).toBeVisible()
       await scan(locked, 'locked with a recovery key')
-      await locked.getByRole('button', { name: 'Use Recovery Key…' }).click()
+      await useKey.click()
       const dialog = locked.getByRole('dialog', { name: 'Use Recovery Key' })
       await dialog.getByLabel('Recovery key', { exact: true }).fill(key)
       await scan(locked, 'use recovery key')
       await dialog.getByRole('button', { name: 'Continue' }).click()
       await expect(dialog.getByLabel('New master password')).toBeVisible()
       await scan(locked, 'use recovery key, new password')
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+      // A damaged password seal, with the record whole, takes the page to
+      // the damaged vault, which offers the key.
+      const path = join(userData, 'vault', 'vault.json')
+      const json = JSON.parse(readFileSync(path, 'utf8')) as {
+        key: { sealed: string }
+      }
+      const { sealed } = json.key
+      json.key.sealed = `${sealed[0] === 'A' ? 'B' : 'A'}${sealed.slice(1)}`
+      writeFileSync(path, JSON.stringify(json))
+      await locked.getByLabel('Master password').fill(PASSWORD)
+      await locked.getByRole('button', { name: 'Unlock' }).click()
+      await expect(
+        locked.getByRole('heading', { name: 'This vault cannot be opened' }),
+      ).toBeVisible()
+      await expect(useKey).toBeVisible()
+      await scan(locked, 'damaged with a recovery key')
       expect(found).toEqual([])
     })
   })
@@ -168,6 +213,9 @@ for (const scheme of ['light', 'dark'] as const) {
       }
 
       await nav.getByRole('button', { name: 'Settings' }).click()
+      await expect(
+        home.getByRole('button', { name: 'Create Recovery Key…' }),
+      ).toBeVisible()
       await scan(home, 'Settings')
       await home.getByRole('button', { name: 'Back Up…' }).click()
       await scan(home, 'backup dialog')

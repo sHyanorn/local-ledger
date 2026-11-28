@@ -245,7 +245,7 @@ describe('new passwords', () => {
 })
 
 describe('recovery key channels', () => {
-  it('create a vault only with a key the page has shown', async () => {
+  it('refuse to create a vault without a key', async () => {
     const handler = vi.fn()
     await expect(
       dispatchTo('vault:create', handler)({ password: strong }),
@@ -253,8 +253,8 @@ describe('recovery key channels', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
-  // A key the host issued is sent back as it was shown; one typed is
-  // bounded only in length, so the host can answer it as wrong.
+  // A key the page showed must read as one; one typed is bounded only in
+  // length, so the host can answer it as wrong.
   const notAKey = `${recoveryKey.slice(0, -1)}U`
   const cases: [Channel, unknown, unknown[]][] = [
     [

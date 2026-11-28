@@ -653,7 +653,9 @@ export class Vault {
     | { ok: true; file: VaultFile; dataKey: Buffer }
     | { ok: false; reason: 'wrong-recovery-key' | 'record-damaged' | 'damaged' }
   > {
-    const read = this.#readFile()
+    // As at an unlock, a vault without its database is damaged; the record
+    // alone opens nothing.
+    const read = this.state === 'damaged' ? null : this.#readFile()
     if (!read) return { ok: false, reason: 'damaged' }
     const { file } = read
     const recovery = readRecovery(file.recovery, file.generation)
@@ -749,9 +751,7 @@ export class Vault {
   ): Outcome<'damaged'> {
     const named = this.#readFile()?.file.generation
     if (named === created.file.generation) {
-      console.error(
-        `password change committed, then failed: ${errorCode(error)}`,
-      )
+      console.error(`change committed, then failed: ${errorCode(error)}`)
       if (!this.#db)
         this.#tryOpen(created.file, created.dataKey, { removeLeftovers: false })
       return { ok: true }

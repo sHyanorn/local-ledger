@@ -33,7 +33,7 @@ export function Setup() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
-    if (!problem && recoveryKey) void create(password, recoveryKey)
+    if (!problem && recoveryKey && saved) void create(password, recoveryKey)
   }
 
   return (
@@ -89,6 +89,7 @@ export function Setup() {
         <RestoreDialog
           replacing={false}
           issueKey
+          pageKey={recoveryKey}
           onClose={() => setRestoring(false)}
         />
       )}

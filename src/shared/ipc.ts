@@ -45,7 +45,10 @@ const givenPassword = passwordText.refine((password) => {
   return length >= 1 && length <= PASSWORD_MAX
 })
 
-/** A key the vault host issued, sent back with the operation that seals it. */
+/**
+ * The key the page showed, sent back with the operation that seals it; the
+ * schema takes any text that reads as a key.
+ */
 const issuedKey = z.string().max(64).refine(isRecoveryKey)
 
 /** A key as typed; the host reads it and answers a wrong one as wrong. */

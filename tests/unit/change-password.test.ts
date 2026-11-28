@@ -17,7 +17,7 @@ import { parseVaultFile } from '../../src/main/vault/vault-file'
 import { Vault } from '../../src/main/vault/vault'
 import type { VaultState } from '../../src/shared/ipc'
 import { corruptVaultIndex } from '../support/corrupt'
-import { FAST, OLD, NEW } from '../support/vault'
+import { FAST, OLD, NEW, recoveryKeyOpens } from '../support/vault'
 
 // Each step of a change, and which password a crash right after it leaves
 // working, with the recovery key that goes with it. Replacing vault.json is
@@ -41,7 +41,7 @@ async function expectKeyOf(vault: Vault, works: string, fails: string) {
     ok: false,
     reason: 'wrong-recovery-key',
   })
-  expect(await vault.checkRecoveryKey(KEYS[works]!)).toEqual({ ok: true })
+  expect(await recoveryKeyOpens(vault.dir, KEYS[works]!)).toBe(true)
 }
 
 let root: string

@@ -17,6 +17,7 @@ import {
   rendererPid,
   replacedBy,
   saveRecoveryKey,
+  shownKey,
   test,
   unlock,
 } from './fixtures'
@@ -327,6 +328,10 @@ test('changing the password re-keys the vault in a new page process', async ({
   const home = await createVault(app, page)
   await home.getByRole('button', { name: 'Settings' }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
+  const key = await shownKey(home)
+  await expect(
+    home.getByRole('button', { name: 'Change Password' }),
+  ).toBeDisabled()
   await saveRecoveryKey(home)
   await home.getByLabel('Current password').fill('not the fake passphrase')
   await home.getByLabel('New password', { exact: true }).fill(NEW)
@@ -343,6 +348,13 @@ test('changing the password re-keys the vault in a new page process', async ({
     home.getByRole('button', { name: 'Change Password' }).click(),
   )
   await expectExited(changingPid)
+  // The key the form showed opens the new generation.
+  expect(
+    await changed.evaluate(
+      (key) => window.ledger.vault.checkRecoveryKey(key),
+      key,
+    ),
+  ).toEqual({ ok: true })
   expect(readdirSync(vaultDir(userData)).sort()).toEqual([
     'ledger-2.db',
     'vault.json',

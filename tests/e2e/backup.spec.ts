@@ -19,6 +19,7 @@ import {
   replacedBy,
   saveRecoveryKey,
   saveTo,
+  shownKey,
   sidebar,
   unlock,
   vaultHosts,
@@ -261,6 +262,7 @@ ledgerTest(
           app.emit('activate')
         }),
       )
+      const pageKey = await shownKey(afterLock)
       await afterLock
         .getByRole('button', { name: 'Restore from Backup…' })
         .click()
@@ -274,18 +276,23 @@ ledgerTest(
         "opens with the backup's master password",
       )
       await expect(dialog.getByLabel('Current master password')).toHaveCount(0)
-      // Every vault made at setup has a recovery key.
+      // Every vault made at setup has a recovery key: the one the setup
+      // page shows, so the screen shows one key.
       await expect(dialog).toContainText(
         'The restored vault opens with the recovery key below.',
       )
+      expect(await shownKey(dialog)).toBe(pageKey)
+      const restore = dialog.getByRole('button', { name: 'Restore' })
+      await expect(restore).toBeDisabled()
       await saveRecoveryKey(dialog)
-      const restored = await replacedBy(fresh, () =>
-        dialog.getByRole('button', { name: 'Restore' }).click(),
-      )
+      const restored = await replacedBy(fresh, () => restore.click())
       await expect(sidebar(restored)).toBeVisible()
       expect(
-        await restored.evaluate(() => window.ledger.vault.recovery()),
-      ).toBe('whole')
+        await restored.evaluate(
+          (key) => window.ledger.vault.checkRecoveryKey(key),
+          pageKey,
+        ),
+      ).toEqual({ ok: true })
       const locked = await replacedBy(fresh, () =>
         restored.getByRole('button', { name: 'Lock' }).click(),
       )
