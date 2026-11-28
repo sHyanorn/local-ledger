@@ -6,7 +6,9 @@ import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import { matchKey } from '../../src/main/ledger/match-key'
 import { deriveHere, encodePassword } from '../../src/main/vault/kdf'
 import { openKey } from '../../src/main/vault/keys'
+import { newRecoveryKey, readRecovery } from '../../src/main/vault/recovery'
 import { parseVaultFile } from '../../src/main/vault/vault-file'
+import { readRecoveryKey } from '../../src/shared/recovery-key'
 import { appProcesses, encoded, scanProcesses } from '../support/memory'
 import type { Needles, ProcessScan } from '../support/memory'
 import {
@@ -26,7 +28,11 @@ import {
 // found. Text that Playwright sends to a page crosses the main process, so
 // the texts counted reach the app as a user's would: typed key by key, read
 // from a file, or read from the seeded vault. The page sends back only
-// counts.
+// counts. The recovery key typed on the locked page is the seeded vault's;
+// a new one shown in Settings is read back one character code at a time.
+const RECOVERY_KEY = newRecoveryKey()
+test.use({ seedRecoveryKey: RECOVERY_KEY })
+
 test('the main process holds no ledger data or key but typed text and a page printed to PDF, and after a lock no other process holds any', async ({
   app,
   page,
@@ -37,10 +43,25 @@ test('the main process holds no ledger data or key but typed text and a page pri
   // On Windows the process Playwright starts is the main process's parent.
   const mainPid = await app.evaluate(() => process.pid)
 
+  // The recovery key, typed and checked; the dialog then closes.
+  await page.getByRole('button', { name: 'Use Recovery Key…' }).click()
+  const recovering = page.getByRole('dialog', { name: 'Use Recovery Key' })
+  await recovering
+    .getByLabel('Recovery key', { exact: true })
+    .pressSequentially(RECOVERY_KEY)
+  await recovering.getByRole('button', { name: 'Continue' }).click()
+  await expect(recovering.getByLabel('New master password')).toBeVisible()
+  await recovering.getByRole('button', { name: 'Cancel' }).click()
+
   await page.getByLabel('Master password').pressSequentially(DEMO_PASSWORD)
   const home = await replacedBy(app, () =>
     page.getByRole('button', { name: 'Unlock' }).click(),
   )
+  // A new recovery key, shown; the dialog closes without it.
+  await sidebar(home).getByRole('button', { name: 'Settings' }).click()
+  await home.getByRole('button', { name: 'New Recovery Key…' }).click()
+  const shownKey = await readKey(home)
+  await home.getByRole('button', { name: 'Cancel' }).click()
   await sidebar(home).getByRole('button', { name: 'All Transactions' }).click()
 
   // Counted by their random part, which the app's lower-case copies keep.
@@ -105,6 +126,13 @@ test('the main process holds no ledger data or key but typed text and a page pri
   )
   const key = await openKey(vault, DEMO_PASSWORD, deriveHere)
   if (!key) throw new Error('the data key did not open')
+  const recovery = readRecovery(vault.recovery, vault.generation)
+  if (recovery.state !== 'whole') throw new Error('no recovery record')
+  const recoverySealingKey = await deriveHere(
+    readRecoveryKey(RECOVERY_KEY)!,
+    recovery.record.kdf.salt,
+    recovery.record.kdf,
+  )
   const hex = key.toString('hex')
 
   // Known to be in the main process, and in the page shown.
@@ -123,6 +151,11 @@ test('the main process holds no ledger data or key but typed text and a page pri
     ...encoded('printed', printed),
     ...encoded('password', DEMO_PASSWORD),
     'sealing key': Buffer.from(sealingKey),
+    ...encoded('recovery key', RECOVERY_KEY),
+    ...encoded('recovery key bare', RECOVERY_KEY.replaceAll('-', '')),
+    'recovery sealing key': Buffer.from(recoverySealingKey),
+    ...encoded('shown key', shownKey),
+    ...encoded('shown key bare', shownKey.replaceAll('-', '')),
     'key raw': Buffer.from(key),
     // AES-256 key schedules keep one half of the key as it is.
     'key first half': Buffer.from(key.subarray(0, 16)),
@@ -142,6 +175,7 @@ test('the main process holds no ledger data or key but typed text and a page pri
   })
   key.fill(0)
   sealingKey.fill(0)
+  recoverySealingKey.fill(0)
 
   const phases: Record<string, Phase> = {}
   const platform = `${process.platform} ${process.arch}`
@@ -254,6 +288,30 @@ test('the main process holds no ledger data or key but typed text and a page pri
   expect(residue).toEqual([])
 })
 
+/**
+ * The recovery key the page shows, read there one character code at a time:
+ * Playwright's messages cross the main process, and a locator that finds
+ * the key's element sends back a preview of its text.
+ */
+async function readKey(page: Page): Promise<string> {
+  await page.waitForFunction(
+    () => document.querySelector('.recovery-key .key')?.textContent?.length,
+  )
+  const codes: number[] = []
+  for (let index = 0; index < 30; index++) {
+    codes.push(
+      await page.evaluate(
+        (index) =>
+          document
+            .querySelector('.recovery-key .key')!
+            .textContent!.charCodeAt(index),
+        index,
+      ),
+    )
+  }
+  return String.fromCharCode(...codes)
+}
+
 interface Phase {
   valid: Record<string, unknown>
   pagePid: number
@@ -298,6 +356,7 @@ function summary(
     `control ${pair('control')}, page control ${pair('page control')},`,
     `typed ${pair('typed')}, imported ${pair('imported')}, printed ${pair('printed')}, seeds ${found('ascii')}/${found('utf16')},`,
     `password ${pair('password')}, sealing key ${counts['sealing key']},`,
+    `recovery key ${pair('recovery key')}, bare ${pair('recovery key bare')}, sealing key ${counts['recovery sealing key']}, shown ${pair('shown key')}, bare ${pair('shown key bare')},`,
     `key raw ${counts['key raw']}, halves ${counts['key first half']}/${counts['key second half']}, hex ${pair('key hex')}, x'' ${pair("key x''")}`,
   ].join(' ')
 }

@@ -268,9 +268,12 @@ export const test = base.extend<{
 })
 
 /** Writes a locked vault of seeded fake data, as the app would find it. */
-async function seedVault(userData: string): Promise<SeedLedger> {
+async function seedVault(
+  userData: string,
+  recoveryKey: string | null,
+): Promise<SeedLedger> {
   const vault = new Vault(userData, { derive: deriveHere, kdf: FAST })
-  const created = await vault.create(DEMO_PASSWORD, null)
+  const created = await vault.create(DEMO_PASSWORD, recoveryKey)
   if (!created.ok) throw new Error(`seed vault: ${created.reason}`)
   const ledger = generateLedger()
   insertLedger(vault.database(), ledger)
@@ -280,11 +283,17 @@ async function seedVault(userData: string): Promise<SeedLedger> {
 
 /**
  * The app on a seeded vault: `ledger` is the fake data written, `home` the
- * page after unlocking it.
+ * page after unlocking it. The vault has the recovery key the test names
+ * with `seedRecoveryKey`, or none.
  */
-export const ledgerTest = test.extend<{ ledger: SeedLedger; home: Page }>({
-  ledger: async ({ userData }, provide) => {
-    await provide(await seedVault(userData))
+export const ledgerTest = test.extend<{
+  seedRecoveryKey: string | null
+  ledger: SeedLedger
+  home: Page
+}>({
+  seedRecoveryKey: [null, { option: true }],
+  ledger: async ({ userData, seedRecoveryKey }, provide) => {
+    await provide(await seedVault(userData, seedRecoveryKey))
   },
   app: async ({ userData, ledger }, provide) => {
     // Named so that Playwright seeds the vault first.
