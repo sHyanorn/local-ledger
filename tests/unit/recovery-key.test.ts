@@ -3,7 +3,7 @@
 // it never stops the password from opening the vault.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { deriveHere } from '../../src/main/vault/kdf'
 import {
   newRecoveryKey,
@@ -194,16 +194,23 @@ describe('vault.json with a recovery field', () => {
   it('nested deeper than a schema can walk is a damaged record, not a damaged vault', async () => {
     await created()
     // JSON.parse reads any depth; a recursive walk of this one throws.
+    // Without a check, unlocking tries to write the file back and cannot.
     const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`
-    const text = readFileSync(path, 'utf8')
-    writeFileSync(
-      path,
-      text.replace('\n  "check"', `\n  "recovery": ${deep},\n  "check"`),
+    const text = readFileSync(path, 'utf8').replace(
+      /\n {2}"check": ".*"/,
+      `\n  "recovery": ${deep}`,
     )
+    writeFileSync(path, text)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const opened = vault()
     expect(opened.state).toBe('locked')
     expect(opened.recovery).toBe('damaged')
     expect(await opened.unlock(PASSWORD)).toEqual({ ok: true })
     opened.lock()
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('writing the vault checksum failed'),
+    )
+    log.mockRestore()
+    expect(readFileSync(path, 'utf8')).toBe(text)
   })
 })

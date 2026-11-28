@@ -46,7 +46,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
   }
 
   // A damaged vault has a page of its own, which says it cannot be opened,
-  // and a lock replaces this one.
+  // and a lock, or a vault that is already open, replaces this one.
   const refuse = ({ reason }: Refusal) => {
     if (reason === 'locked') return
     if (reason === 'damaged') {

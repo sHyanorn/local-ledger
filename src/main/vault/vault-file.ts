@@ -16,7 +16,9 @@ export interface VaultFile {
   key: Sealed
   /**
    * The recovery field as read, any JSON value, written back as it is
-   * unless a new data key replaces it; readRecovery validates it.
+   * unless a new data key replaces it; readRecovery validates it. A value
+   * too deep for JSON.stringify is never written back: rewriting the
+   * checksum at an unlock then fails and leaves the file as it is.
    */
   recovery?: unknown
 }
