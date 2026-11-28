@@ -68,11 +68,14 @@ export function Ledger() {
   }, [refresh])
 
   const [passwordChanged, setPasswordChanged] = useState(false)
+  const [recordDamaged, setRecordDamaged] = useState(false)
   useEffect(() => {
     void window.ledger.vault.takeNotice().then((notice) => {
       if (notice === 'password-changed') setPasswordChanged(true)
+      if (notice === 'recovery-record-damaged') setRecordDamaged(true)
+      if (notice === 'recovery-key-changed') show({ name: 'settings' })
     })
-  }, [])
+  }, [show])
 
   const ask = useLedger((store) => store.ask)
   // The menu's commands and their shortcuts.
@@ -139,6 +142,15 @@ export function Ledger() {
                 : null
             }
             onDismiss={() => setPasswordChanged(false)}
+          />
+          <NoticeBar
+            label="Recovery key notice"
+            message={
+              recordDamaged
+                ? 'The recovery key record in this vault is damaged. Make a new recovery key in Settings.'
+                : null
+            }
+            onDismiss={() => setRecordDamaged(false)}
           />
           <NoticeBar
             label="Reload notice"

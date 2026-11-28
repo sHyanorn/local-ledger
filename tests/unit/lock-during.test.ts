@@ -184,7 +184,12 @@ describe('a lock while a backup is checked', () => {
       lockAt('derive', vault, () => call('restore:check', { password: OLD })),
     ).rejects.toBeInstanceOf(LockedError)
     expect(readdirSync(vault.root)).toEqual(['vault'])
-    expect(await call('restore:commit', { currentPassword: null })).toEqual({
+    expect(
+      await call('restore:commit', {
+        currentPassword: null,
+        recoveryKey: null,
+      }),
+    ).toEqual({
       ok: false,
       reason: 'not-checked',
     })
@@ -198,7 +203,10 @@ describe('a lock while a restore waits', () => {
     let restoring!: Promise<unknown>
     const backup = lockAt('derive', vault, async () => {
       const made = vault.backup(NEW)
-      restoring = call('restore:commit', { currentPassword: NEW })
+      restoring = call('restore:commit', {
+        currentPassword: NEW,
+        recoveryKey: null,
+      })
       return made
     })
     expect(await backup).toEqual({ ok: false, reason: 'locked' })
@@ -210,7 +218,7 @@ describe('a lock while a restore waits', () => {
     await checked()
     await expect(
       lockAt('derive', vault, () =>
-        call('restore:commit', { currentPassword: NEW }),
+        call('restore:commit', { currentPassword: NEW, recoveryKey: null }),
       ),
     ).rejects.toBeInstanceOf(LockedError)
     await expectUnchanged()

@@ -101,7 +101,11 @@ async function checkVault(
   await checkPage(contents, url, 'the setup page')
   const firstPage = contents()
 
-  const created = await vault.call('vault:create', { password: PASSWORD })
+  const recoveryKey = await vault.call('vault:new-recovery-key', undefined)
+  const created = await vault.call('vault:create', {
+    password: PASSWORD,
+    recoveryKey,
+  })
   check(created.ok, 'the vault is created')
   check((await status()) === 'unlocked', 'a new vault is unlocked')
   await waitFor(() => contents() !== firstPage, 'unlocking replaces the page')
@@ -115,6 +119,10 @@ async function checkVault(
 
   vault.lock()
   check((await status()) === 'locked', 'the vault locks')
+  const recovered = await vault.call('vault:check-recovery-key', {
+    recoveryKey,
+  })
+  check(recovered.ok, 'the recovery key opens its record')
   const wrong = await vault.call('vault:unlock', {
     password: `${PASSWORD} but wrong`,
   })

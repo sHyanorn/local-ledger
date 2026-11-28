@@ -26,15 +26,41 @@ export interface LedgerApi {
   }
   readonly vault: {
     status(): Promise<VaultState>
-    create(password: string): Promise<Results['vault:create']>
+    /** With the recovery key the page has shown, from newRecoveryKey. */
+    create(
+      password: string,
+      recoveryKey: string,
+    ): Promise<Results['vault:create']>
     unlock(password: string): Promise<Results['vault:unlock']>
     lock(): Promise<void>
+    /**
+     * With a new recovery key, shown first, when the vault has one, whole or
+     * damaged; otherwise null.
+     */
     changePassword(
       current: string,
       next: string,
+      recoveryKey: string | null,
     ): Promise<Results['vault:change-password']>
-    /** What the page should say once after it loads; taking it clears it. */
+    /** What the page should say or do once after it loads; taking it clears it. */
     takeNotice(): Promise<Results['vault:take-notice']>
+    /** A key for the page to show and send back; the host keeps none. */
+    newRecoveryKey(): Promise<Results['vault:new-recovery-key']>
+    recovery(): Promise<Results['vault:recovery']>
+    /** Whether the key opens the vault's recovery record; nothing changes. */
+    checkRecoveryKey(
+      recoveryKey: string,
+    ): Promise<Results['vault:check-recovery-key']>
+    /** Sets a new master password on a locked vault, which then opens. */
+    recover(
+      recoveryKey: string,
+      password: string,
+    ): Promise<Results['vault:recover']>
+    /** Replaces the recovery key with one shown first, or with null removes it. */
+    setRecoveryKey(
+      password: string,
+      recoveryKey: string | null,
+    ): Promise<Results['vault:set-recovery-key']>
   }
   readonly accounts: {
     list(): Promise<Results['accounts:list']>
@@ -144,8 +170,12 @@ export interface LedgerApi {
      * Puts the checked backup in place of the vault, which is moved aside.
      * From an open vault, with its current password, which the restored
      * vault keeps; at setup, with null, and the backup's password applies.
+     * The restored vault has the recovery key the page has shown, or none.
      */
-    commit(currentPassword: string | null): Promise<Results['restore:commit']>
+    commit(
+      currentPassword: string | null,
+      recoveryKey: string | null,
+    ): Promise<Results['restore:commit']>
     discard(): Promise<void>
   }
   readonly settings: {

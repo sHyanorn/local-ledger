@@ -3,6 +3,8 @@ import type { BackupSummary } from '../../../shared/backup'
 import { PASSWORD_MAX, passwordLength } from '../../../shared/password'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
+import { RecoveryKey } from '../components/RecoveryKey'
+import { useIssuedKey } from '../recovery-key'
 import { formatDate } from '../ledger/format'
 import { count } from '../ledger/format'
 
@@ -36,16 +38,20 @@ const COMMIT_PROBLEMS = {
  * Restores a backup: choose the file, open it with its password, then
  * confirm. From Settings (`replacing`) the current password is asked for
  * and kept; otherwise the backup's password becomes the vault's, also from
- * the locked page (`locked`), where the vault moved aside is not opened. On
- * success the main process shows the restored vault in a new page.
+ * the locked page (`locked`), where the vault moved aside is not opened.
+ * With `issueKey` the restored vault gets a new recovery key, shown in the
+ * confirmation. On success the main process shows the restored vault in a
+ * new page.
  */
 export function RestoreDialog({
   replacing,
   locked = false,
+  issueKey,
   onClose,
 }: {
   replacing: boolean
   locked?: boolean
+  issueKey: boolean
   onClose: () => void
 }) {
   const [name, setName] = useState<string | null>(null)
@@ -54,6 +60,11 @@ export function RestoreDialog({
   const [current, setCurrent] = useState('')
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const recoveryKey = useIssuedKey(issueKey)
+  const [saved, setSaved] = useState(false)
+  const ready =
+    (!replacing || current !== '') &&
+    (!issueKey || (recoveryKey !== null && saved))
 
   // What the vault host holds for this dialog goes when it closes.
   useEffect(
@@ -103,10 +114,11 @@ export function RestoreDialog({
 
   const restore = (event: FormEvent) => {
     event.preventDefault()
-    if (replacing && !current) return
+    if (!ready) return
     void run(async () => {
       const result = await window.ledger.restore.commit(
         replacing ? current : null,
+        issueKey ? recoveryKey : null,
       )
       setCurrent('')
       // On success this page is replaced.
@@ -187,6 +199,19 @@ export function RestoreDialog({
               You can change it in Settings.
             </p>
           )}
+          {issueKey && (
+            <>
+              <p className="consequence">
+                The restored vault opens with the recovery key below.
+              </p>
+              <RecoveryKey
+                value={recoveryKey}
+                saved={saved}
+                onSaved={setSaved}
+                disabled={working}
+              />
+            </>
+          )}
           {replacing && (
             <label>
               Current master password
@@ -213,7 +238,7 @@ export function RestoreDialog({
             <button
               type="submit"
               className={replacing || locked ? 'danger' : undefined}
-              disabled={working || (replacing && !current)}
+              disabled={working || !ready}
             >
               {working ? 'Restoring…' : 'Restore'}
             </button>

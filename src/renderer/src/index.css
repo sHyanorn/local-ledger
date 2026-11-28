@@ -162,6 +162,41 @@ textarea:focus {
   color: var(--muted);
 }
 
+/* A recovery key, shown once before the operation that seals it. */
+
+.recovery-key {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.recovery-key legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.recovery-key .key {
+  box-sizing: border-box;
+  min-height: calc(1.4em + 14px);
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  user-select: all;
+}
+
+.recovery-key .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+}
+
 .toolbar {
   display: flex;
   flex-shrink: 0;

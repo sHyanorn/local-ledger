@@ -22,7 +22,8 @@ it.each(['create', 'unlock'] as const)(
   'frees the form and says so when %s fails',
   async (action) => {
     vault[action].mockRejectedValue(new Error('failed'))
-    await useVault.getState()[action](PASSWORD)
+    // Unlock takes no key and ignores the second argument.
+    await useVault.getState()[action](PASSWORD, 'fake recovery key')
     expect(useVault.getState()).toMatchObject({ busy: false, notice: 'failed' })
   },
 )

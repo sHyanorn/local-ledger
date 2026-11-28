@@ -187,8 +187,13 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
     commands: ['on'],
     vault: [
       'changePassword',
+      'checkRecoveryKey',
       'create',
       'lock',
+      'newRecoveryKey',
+      'recover',
+      'recovery',
+      'setRecoveryKey',
       'status',
       'takeNotice',
       'unlock',

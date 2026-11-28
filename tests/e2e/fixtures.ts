@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { _electron as electron, expect, test as base } from '@playwright/test'
-import type { ElectronApplication, Page, TestInfo } from '@playwright/test'
+import type {
+  ElectronApplication,
+  Locator,
+  Page,
+  TestInfo,
+} from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import { generateLedger } from '../../scripts/seed/generate'
 import type { SeedLedger } from '../../scripts/seed/generate'
@@ -207,6 +212,10 @@ export async function mainHeapSnapshot(
   return readFileSync(file, 'utf8')
 }
 
+/** Ticks the box that says the recovery key shown is saved. */
+export const saveRecoveryKey = (scope: Page | Locator) =>
+  scope.getByRole('checkbox', { name: 'I have saved this key' }).check()
+
 /** Creates the vault through the setup page and returns the unlocked page. */
 export async function createVault(
   app: ElectronApplication,
@@ -215,6 +224,7 @@ export async function createVault(
 ): Promise<Page> {
   await page.getByLabel('Master password').fill(password)
   await page.getByLabel('Confirm password').fill(password)
+  await saveRecoveryKey(page)
   return replacedBy(app, () =>
     page.getByRole('button', { name: 'Create Vault' }).click(),
   )

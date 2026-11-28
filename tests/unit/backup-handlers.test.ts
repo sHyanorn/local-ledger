@@ -8,6 +8,7 @@ import type { Handle } from '../../src/main/dispatch'
 import { createAccount } from '../../src/main/ledger/accounts'
 import { deriveHere } from '../../src/main/vault/kdf'
 import { REPLACED_PREFIX } from '../../src/main/vault/layout'
+import { newRecoveryKey } from '../../src/main/vault/recovery'
 import { Vault } from '../../src/main/vault/vault'
 import type { Channel, Payload, Results } from '../../src/shared/ipc'
 import { tempDirs } from '../support/temp-dir'
@@ -95,12 +96,19 @@ describe.each([
       summary: { accounts: 1 },
     })
     // A current password is for an open vault only.
-    expect(await call('restore:commit', { currentPassword: NEW })).toEqual({
+    expect(
+      await call('restore:commit', { currentPassword: NEW, recoveryKey: null }),
+    ).toEqual({
       ok: false,
       reason: 'exists',
     })
     expect(replaced(root)).toEqual([])
-    expect(await call('restore:commit', { currentPassword: null })).toEqual({
+    expect(
+      await call('restore:commit', {
+        currentPassword: null,
+        recoveryKey: null,
+      }),
+    ).toEqual({
       ok: true,
     })
     expect(names(vault)).toEqual(['Fake Backed Up'])
@@ -119,17 +127,26 @@ describe('restoring over an open vault', () => {
     expect(await call('restore:check', { password: OLD })).toMatchObject({
       ok: true,
     })
-    expect(await call('restore:commit', { currentPassword: null })).toEqual({
+    expect(
+      await call('restore:commit', {
+        currentPassword: null,
+        recoveryKey: null,
+      }),
+    ).toEqual({
       ok: false,
       reason: 'exists',
     })
-    expect(await call('restore:commit', { currentPassword: OLD })).toEqual({
+    expect(
+      await call('restore:commit', { currentPassword: OLD, recoveryKey: null }),
+    ).toEqual({
       ok: false,
       reason: 'wrong-password',
     })
     expect(names(vault)).toEqual([])
     expect(replaced(root)).toEqual([])
-    expect(await call('restore:commit', { currentPassword: NEW })).toEqual({
+    expect(
+      await call('restore:commit', { currentPassword: NEW, recoveryKey: null }),
+    ).toEqual({
       ok: true,
     })
     expect(names(vault)).toEqual(['Fake Backed Up'])
@@ -137,6 +154,22 @@ describe('restoring over an open vault', () => {
     vault.lock()
     expect(await vault.unlock(NEW)).toEqual({ ok: true })
     vault.lock()
+  })
+})
+
+describe('a restore with a recovery key', () => {
+  it('gives the restored vault the key the page showed', async () => {
+    const { vault } = await vaultIn('new')
+    const call = channelsOf(vault)
+    const recoveryKey = newRecoveryKey()
+    await call('restore:open', undefined)
+    await call('restore:check', { password: OLD })
+    expect(
+      await call('restore:commit', { currentPassword: null, recoveryKey }),
+    ).toEqual({ ok: true })
+    vault.lock()
+    expect(vault.recovery).toBe('whole')
+    expect(await vault.checkRecoveryKey(recoveryKey)).toEqual({ ok: true })
   })
 })
 
@@ -156,7 +189,9 @@ describe('a backup chosen at the locked page', () => {
     await call('restore:check', { password: OLD })
     expect(await vault.unlock(NEW)).toEqual({ ok: true })
     expect(staging()).toEqual([])
-    expect(await call('restore:commit', { currentPassword: NEW })).toEqual({
+    expect(
+      await call('restore:commit', { currentPassword: NEW, recoveryKey: null }),
+    ).toEqual({
       ok: false,
       reason: 'not-checked',
     })
@@ -171,13 +206,19 @@ describe('a restore that is running', () => {
     const call = channelsOf(vault)
     await call('restore:open', undefined)
     await call('restore:check', { password: OLD })
-    const committing = call('restore:commit', { currentPassword: null })
+    const committing = call('restore:commit', {
+      currentPassword: null,
+      recoveryKey: null,
+    })
     const busy = { ok: false, reason: 'busy' }
     expect(await call('restore:open', undefined)).toEqual(busy)
     expect(await call('restore:check', { password: OLD })).toEqual(busy)
-    expect(await call('restore:commit', { currentPassword: null })).toEqual(
-      busy,
-    )
+    expect(
+      await call('restore:commit', {
+        currentPassword: null,
+        recoveryKey: null,
+      }),
+    ).toEqual(busy)
     expect(await committing).toEqual({ ok: true })
     expect(names(vault)).toEqual(['Fake Backed Up'])
     vault.lock()

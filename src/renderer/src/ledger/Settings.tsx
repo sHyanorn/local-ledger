@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { Category } from '../../../shared/ledger'
+import { useRecovery } from '../recovery-key'
 import { ChangePassword } from '../screens/ChangePassword'
 import { RestoreDialog } from '../screens/RestoreDialog'
 import { BackupDialog } from './BackupDialog'
 import { CategoryDialog } from './CategoryDialog'
 import { GeneralSection } from './GeneralSection'
 import { ImportHistory } from './ImportHistory'
+import { RecoveryKeyDialog, type KeyChange } from './RecoveryKeyDialog'
 import { RulesSection } from './RulesSection'
 import { categoryTree, useLedger } from './store'
 
@@ -18,6 +20,10 @@ export function Settings() {
   const [backingUp, setBackingUp] = useState(false)
   const [backedUp, setBackedUp] = useState(false)
   const [restoring, setRestoring] = useState(false)
+  const [changingKey, setChangingKey] = useState<KeyChange | null>(null)
+  // A damaged record counts as a key, so it can be replaced or removed.
+  const recovery = useRecovery()
+  const keyed = recovery !== null && recovery !== 'none'
 
   if (changingPassword) {
     return <ChangePassword onCancel={() => setChangingPassword(false)} />
@@ -106,10 +112,53 @@ export function Settings() {
               {backedUp ? 'Backup saved.' : ''}
             </p>
           </section>
+          {recovery && (
+            <section aria-labelledby="recovery-heading">
+              <h2 id="recovery-heading">Recovery Key</h2>
+              <div className="actions start">
+                {keyed ? (
+                  <>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setChangingKey('new')}
+                    >
+                      New Recovery Key…
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setChangingKey('remove')}
+                    >
+                      Remove Recovery Key…
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setChangingKey('create')}
+                  >
+                    Create Recovery Key…
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
         </div>
       </div>
       {restoring && (
-        <RestoreDialog replacing onClose={() => setRestoring(false)} />
+        <RestoreDialog
+          replacing
+          issueKey={keyed}
+          onClose={() => setRestoring(false)}
+        />
+      )}
+      {changingKey && (
+        <RecoveryKeyDialog
+          change={changingKey}
+          onClose={() => setChangingKey(null)}
+        />
       )}
       {backingUp && (
         <BackupDialog

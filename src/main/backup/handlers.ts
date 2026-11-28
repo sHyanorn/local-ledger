@@ -1,4 +1,5 @@
-// Backing up and restoring the vault. The page sends passwords; the main
+// Backing up and restoring the vault. The page sends passwords, and the
+// recovery key it showed when the restored vault is to have one; the main
 // process shows the save and open dialogs. The chosen backup, and the backup
 // checked, stay here until restored, discarded, or the vault locks or
 // unlocks.
@@ -86,7 +87,7 @@ export function handleBackup(
     pending.staged = checked.staged
     return { ok: true, summary: checked.staged.summary } as const
   })
-  handle('restore:commit', async ({ currentPassword }) => {
+  handle('restore:commit', async ({ currentPassword, recoveryKey }) => {
     if (committing) return busy
     const staged = chosen?.staged
     if (!staged) return { ok: false, reason: 'not-checked' } as const
@@ -96,7 +97,7 @@ export function handleBackup(
     committing = true
     let result: Awaited<ReturnType<Vault['restore']>>
     try {
-      result = await vault.restore(staged, currentPassword, null)
+      result = await vault.restore(staged, currentPassword, recoveryKey)
     } finally {
       committing = false
     }

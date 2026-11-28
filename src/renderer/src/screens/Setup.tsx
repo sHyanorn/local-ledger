@@ -4,6 +4,8 @@ import { newPasswordProblem } from '../password-rules'
 import { useVault, type Reason } from '../store'
 import { RestoreDialog } from './RestoreDialog'
 import { ErrorText } from '../components/ErrorText'
+import { RecoveryKey } from '../components/RecoveryKey'
+import { useIssuedKey } from '../recovery-key'
 
 const MESSAGES: Record<Reason<'vault:create'> | 'failed', string | null> = {
   exists: 'A vault already exists here.',
@@ -22,6 +24,8 @@ export function Setup() {
   const [confirm, setConfirm] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [restoring, setRestoring] = useState(false)
+  const recoveryKey = useIssuedKey(true)
+  const [saved, setSaved] = useState(false)
 
   const problem = newPasswordProblem(password, confirm)
   const message = submitted && problem ? problem : notice && MESSAGES[notice]
@@ -29,7 +33,7 @@ export function Setup() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
-    if (!problem) void create(password)
+    if (!problem && recoveryKey) void create(password, recoveryKey)
   }
 
   return (
@@ -59,10 +63,17 @@ export function Setup() {
           />
         </label>
         <ErrorText message={message} />
+        <RecoveryKey
+          value={recoveryKey}
+          saved={saved}
+          onSaved={setSaved}
+          disabled={busy}
+        />
         <p className="consequence">
-          If you forget this password, your data cannot be recovered.
+          If you forget this password and lose your recovery key, your data
+          cannot be recovered.
         </p>
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy || !recoveryKey || !saved}>
           {busy ? 'Creating…' : 'Create Vault'}
         </button>
         <button
@@ -75,7 +86,11 @@ export function Setup() {
         </button>
       </form>
       {restoring && (
-        <RestoreDialog replacing={false} onClose={() => setRestoring(false)} />
+        <RestoreDialog
+          replacing={false}
+          issueKey
+          onClose={() => setRestoring(false)}
+        />
       )}
     </main>
   )

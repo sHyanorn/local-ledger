@@ -16,6 +16,7 @@ import {
   PASSWORD,
   rendererPid,
   replacedBy,
+  saveRecoveryKey,
   test,
   unlock,
 } from './fixtures'
@@ -26,6 +27,7 @@ test.describe('setup', () => {
   test('asks for at least 15 characters', async ({ page, userData }) => {
     await page.getByLabel('Master password').fill('fourteen chars')
     await page.getByLabel('Confirm password').fill('fourteen chars')
+    await saveRecoveryKey(page)
     await page.getByRole('button', { name: 'Create Vault' }).click()
     await expect(page.getByRole('alert')).toHaveText(
       'Use at least 15 characters.',
@@ -36,6 +38,7 @@ test.describe('setup', () => {
   test('asks for the password twice', async ({ page, userData }) => {
     await page.getByLabel('Master password').fill(PASSWORD)
     await page.getByLabel('Confirm password').fill(`${PASSWORD}.`)
+    await saveRecoveryKey(page)
     await page.getByRole('button', { name: 'Create Vault' }).click()
     await expect(page.getByRole('alert')).toHaveText(
       'The passwords do not match.',
@@ -43,10 +46,12 @@ test.describe('setup', () => {
     expect(existsSync(vaultDir(userData))).toBe(false)
   })
 
-  test('says the password cannot be recovered', async ({ page }) => {
+  test('says a forgotten password and a lost key cannot be recovered', async ({
+    page,
+  }) => {
     await expect(
       page.getByText(
-        'If you forget this password, your data cannot be recovered.',
+        'If you forget this password and lose your recovery key, your data cannot be recovered.',
       ),
     ).toBeVisible()
     await expect(page.getByLabel('Master password')).toHaveAttribute(
@@ -75,8 +80,11 @@ test.describe('setup', () => {
       'SQLite format 3\0',
     )
     expect(
-      await home.evaluate(() =>
-        window.ledger.vault.create('another passphrase here'),
+      await home.evaluate(async () =>
+        window.ledger.vault.create(
+          'another passphrase here',
+          await window.ledger.vault.newRecoveryKey(),
+        ),
       ),
     ).toEqual({ ok: false, reason: 'exists' })
   })
@@ -279,6 +287,7 @@ test('a password change that fails says so, and the old password still works', a
   const home = await createVault(app, page)
   await home.getByRole('button', { name: 'Settings' }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
+  await saveRecoveryKey(home)
   await home.getByLabel('Current password').fill(PASSWORD)
   await home.getByLabel('New password', { exact: true }).fill(NEW)
   await home.getByLabel('Confirm new password').fill(NEW)
@@ -318,6 +327,7 @@ test('changing the password re-keys the vault in a new page process', async ({
   const home = await createVault(app, page)
   await home.getByRole('button', { name: 'Settings' }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
+  await saveRecoveryKey(home)
   await home.getByLabel('Current password').fill('not the fake passphrase')
   await home.getByLabel('New password', { exact: true }).fill(NEW)
   await home.getByLabel('Confirm new password').fill(NEW)
@@ -364,6 +374,7 @@ test('a changed password is pointed out once, on the page that follows', async (
 
   await home.getByRole('button', { name: 'Settings' }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
+  await saveRecoveryKey(home)
   await home.getByLabel('Current password').fill(PASSWORD)
   await home.getByLabel('New password', { exact: true }).fill(NEW)
   await home.getByLabel('Confirm new password').fill(NEW)

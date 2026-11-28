@@ -15,7 +15,7 @@ interface VaultStore {
   busy: boolean
   notice: Notice
   load(): Promise<void>
-  create(password: string): Promise<void>
+  create(password: string, recoveryKey: string): Promise<void>
   unlock(password: string): Promise<void>
   lock(): Promise<void>
 }
@@ -35,10 +35,10 @@ export const useVault = create<VaultStore>((set) => ({
       set({ state: 'unreadable' })
     }
   },
-  create: async (password) => {
+  create: async (password, recoveryKey) => {
     set({ busy: true, notice: null })
     try {
-      const result = await window.ledger.vault.create(password)
+      const result = await window.ledger.vault.create(password, recoveryKey)
       set({ busy: false, notice: result.ok ? null : result.reason })
     } catch {
       set({ busy: false, notice: 'failed' })

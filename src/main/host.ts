@@ -16,6 +16,7 @@ import { handlePasswordChange } from './password-change'
 import type { MainServices } from './services'
 import { deriveInWorker } from './vault/derive-in-worker'
 import { probeVault } from './vault/probe'
+import { newRecoveryKey } from './vault/recovery'
 import { LockedError, Vault } from './vault/vault'
 
 const parent = process.parentPort
@@ -30,8 +31,17 @@ parent.once('message', ({ data }) => {
     post({ type: 'idle', minutes: idleLockMinutes })
 
   handle('vault:status', () => vault.state)
-  handle('vault:create', ({ password }) => vault.create(password, null))
+  handle('vault:create', ({ password, recoveryKey }) =>
+    vault.create(password, recoveryKey),
+  )
   handle('vault:unlock', ({ password }) => vault.unlock(password))
+  // The page shows the key, then sends it back with the operation that
+  // seals it; the host keeps none.
+  handle('vault:new-recovery-key', () => newRecoveryKey())
+  handle('vault:recovery', () => vault.recovery)
+  handle('vault:check-recovery-key', ({ recoveryKey }) =>
+    vault.checkRecoveryKey(recoveryKey),
+  )
   handlePasswordChange(vault, handle)
   handleLedger(vault, handle, idle)
   handleImport(vault, main, handle)

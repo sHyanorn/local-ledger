@@ -28,6 +28,7 @@ import type {
   TransactionPage,
 } from './ledger'
 import { PASSWORD_MAX, PASSWORD_MIN, passwordLength } from './password'
+import { isRecoveryKey } from './recovery-key'
 
 // Bounds the work done before normalization; NFKC can lengthen a string.
 const passwordText = z.string().max(PASSWORD_MAX * 4)
@@ -44,16 +45,37 @@ const givenPassword = passwordText.refine((password) => {
   return length >= 1 && length <= PASSWORD_MAX
 })
 
+/** A key the vault host issued, sent back with the operation that seals it. */
+const issuedKey = z.string().max(64).refine(isRecoveryKey)
+
+/** A key as typed; the host reads it and answers a wrong one as wrong. */
+const typedKey = z.string().max(256)
+
 export const channels = {
   'vault:status': z.undefined(),
-  'vault:create': z.strictObject({ password: newPassword }),
+  'vault:create': z.strictObject({
+    password: newPassword,
+    recoveryKey: issuedKey,
+  }),
   'vault:unlock': z.strictObject({ password: givenPassword }),
   'vault:lock': z.undefined(),
   'vault:change-password': z.strictObject({
     current: givenPassword,
     next: newPassword,
+    recoveryKey: issuedKey.nullable(),
   }),
   'vault:take-notice': z.undefined(),
+  'vault:new-recovery-key': z.undefined(),
+  'vault:recovery': z.undefined(),
+  'vault:check-recovery-key': z.strictObject({ recoveryKey: typedKey }),
+  'vault:recover': z.strictObject({
+    recoveryKey: typedKey,
+    password: newPassword,
+  }),
+  'vault:set-recovery-key': z.strictObject({
+    password: givenPassword,
+    recoveryKey: issuedKey.nullable(),
+  }),
   'accounts:list': z.undefined(),
   'accounts:create': accountFields,
   'accounts:update': schemas.accountUpdate,
@@ -106,6 +128,7 @@ export const channels = {
   'restore:check': z.strictObject({ password: givenPassword }),
   'restore:commit': z.strictObject({
     currentPassword: givenPassword.nullable(),
+    recoveryKey: issuedKey.nullable(),
   }),
   'restore:discard': z.undefined(),
   'settings:update': schemas.settingsUpdate,
@@ -128,8 +151,15 @@ export type PortAnswer =
 
 export type VaultState = 'new' | 'locked' | 'unlocked' | 'damaged'
 
-/** Something the vault host has the next page say once. */
-export type Notice = 'password-changed'
+/** How the recovery record in vault.json stands. */
+export type RecoveryState = 'none' | 'whole' | 'damaged'
+
+/**
+ * Something the vault host has the next page say or do once; a changed
+ * recovery key opens Settings, where the change was made.
+ */
+export type Notice =
+  'password-changed' | 'recovery-key-changed' | 'recovery-record-damaged'
 
 export type Outcome<Reason extends string> =
   { ok: true } | { ok: false; reason: Reason }
@@ -147,6 +177,15 @@ export interface Results {
   'vault:lock': void
   'vault:change-password': Outcome<'wrong-password' | 'locked' | 'damaged'>
   'vault:take-notice': Notice | null
+  'vault:new-recovery-key': string
+  'vault:recovery': RecoveryState
+  'vault:check-recovery-key': Outcome<
+    'wrong-recovery-key' | 'record-damaged' | 'damaged' | 'locked'
+  >
+  'vault:recover': Outcome<
+    'wrong-recovery-key' | 'record-damaged' | 'damaged' | 'newer' | 'locked'
+  >
+  'vault:set-recovery-key': Outcome<'wrong-password' | 'locked' | 'damaged'>
   'accounts:list': Account[]
   'accounts:create': Created<'duplicate'>
   'accounts:update': Outcome<'duplicate' | 'not-found' | 'currency-in-use'>

@@ -127,8 +127,13 @@ const m5: [Channel, unknown, unknown[]][] = [
   ['restore:check', { password }, [{}, { password: '' }]],
   [
     'restore:commit',
-    { currentPassword: null },
-    [{}, { currentPassword: '' }, { currentPassword: 1 }],
+    { currentPassword: null, recoveryKey: null },
+    [
+      {},
+      { currentPassword: null },
+      { currentPassword: '', recoveryKey: null },
+      { currentPassword: 1, recoveryKey: null },
+    ],
   ],
   ['restore:discard', undefined, [{}]],
   [

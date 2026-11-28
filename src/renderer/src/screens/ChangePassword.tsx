@@ -3,6 +3,8 @@ import type { FormEvent } from 'react'
 import { PASSWORD_MAX, passwordLength } from '../../../shared/password'
 import { newPasswordProblem } from '../password-rules'
 import { ErrorText } from '../components/ErrorText'
+import { RecoveryKey } from '../components/RecoveryKey'
+import { useIssuedKey, useRecovery } from '../recovery-key'
 
 export function ChangePassword({ onCancel }: { onCancel: () => void }) {
   const [current, setCurrent] = useState('')
@@ -12,6 +14,13 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const currentField = useRef<HTMLInputElement>(null)
+  // A vault with a recovery key, whole or damaged, gets a new one with the
+  // new password.
+  const recovery = useRecovery()
+  const keyed = recovery !== null && recovery !== 'none'
+  const recoveryKey = useIssuedKey(keyed)
+  const [saved, setSaved] = useState(false)
+  const ready = recovery === 'none' || (recoveryKey !== null && saved)
 
   const problem = newPasswordProblem(next, confirm)
 
@@ -32,13 +41,17 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
     setSubmitted(true)
     // A refusal of the last attempt says nothing about this one.
     setRefused(null)
-    if (problem || !current) return
+    if (problem || !current || !ready) return
     // No password that long was ever accepted.
     if (passwordLength(current) > PASSWORD_MAX) return fail('Wrong password.')
     setBusy(true)
     try {
       // On success the main process replaces this page.
-      const result = await window.ledger.vault.changePassword(current, next)
+      const result = await window.ledger.vault.changePassword(
+        current,
+        next,
+        keyed ? recoveryKey : null,
+      )
       if (result.ok) return
       fail(
         result.reason === 'wrong-password'
@@ -92,6 +105,20 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
           />
         </label>
         <ErrorText message={message} />
+        {keyed && (
+          <>
+            <p className="consequence">
+              Changing the password replaces your recovery key with the one
+              below.
+            </p>
+            <RecoveryKey
+              value={recoveryKey}
+              saved={saved}
+              onSaved={setSaved}
+              disabled={busy}
+            />
+          </>
+        )}
         <div className="actions">
           <button
             type="button"
@@ -101,7 +128,7 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
           >
             Cancel
           </button>
-          <button type="submit" disabled={busy}>
+          <button type="submit" disabled={busy || !ready}>
             {busy ? 'Changing…' : 'Change Password'}
           </button>
         </div>

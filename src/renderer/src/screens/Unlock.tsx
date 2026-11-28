@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useVault, type Reason } from '../store'
 import { ErrorText } from '../components/ErrorText'
+import { useRecovery } from '../recovery-key'
+import { RecoverDialog } from './RecoverDialog'
 import { RestoreDialog } from './RestoreDialog'
 
 const MESSAGES: Record<Reason<'vault:unlock'> | 'failed', string | null> = {
@@ -22,6 +24,10 @@ export function Unlock() {
     keyof typeof MESSAGES | null
   const [password, setPassword] = useState('')
   const [restoring, setRestoring] = useState(false)
+  const [recovering, setRecovering] = useState(false)
+  // A damaged record counts as a key: it is offered, and says so.
+  const recovery = useRecovery()
+  const keyed = recovery !== null && recovery !== 'none'
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -47,6 +53,16 @@ export function Unlock() {
         <button type="submit" disabled={busy || !password}>
           {busy ? 'Unlocking…' : 'Unlock'}
         </button>
+        {keyed && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => setRecovering(true)}
+            disabled={busy}
+          >
+            Use Recovery Key…
+          </button>
+        )}
         <button
           type="button"
           className="link"
@@ -60,9 +76,11 @@ export function Unlock() {
         <RestoreDialog
           replacing={false}
           locked
+          issueKey={keyed}
           onClose={() => setRestoring(false)}
         />
       )}
+      {recovering && <RecoverDialog onClose={() => setRecovering(false)} />}
     </main>
   )
 }

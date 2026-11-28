@@ -13,6 +13,7 @@ import {
   ledgerTest,
   lockScreen,
   PASSWORD,
+  saveRecoveryKey,
   sidebar,
   test,
 } from './fixtures'
@@ -78,6 +79,7 @@ test('a wrong password, then a new password too short, shows only the second', a
   const home = await createVault(app, page)
   await home.getByRole('button', { name: 'Settings' }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
+  await saveRecoveryKey(home)
   const alert = home.getByRole('alert')
   const change = async (current: string, next: string) => {
     await home.getByLabel('Current password').fill(current)
@@ -119,6 +121,7 @@ test('creating a vault where one has appeared says so', async ({
   other.lock()
   await page.getByLabel('Master password').fill(PASSWORD)
   await page.getByLabel('Confirm password').fill(PASSWORD)
+  await saveRecoveryKey(page)
   await createButton.click()
   await expect(page.getByRole('alert')).toHaveText(
     'A vault already exists here.',

@@ -71,12 +71,21 @@ const api: LedgerApi = {
   },
   vault: {
     status: () => invoke('vault:status', undefined),
-    create: (password) => invoke('vault:create', { password }),
+    create: (password, recoveryKey) =>
+      invoke('vault:create', { password, recoveryKey }),
     unlock: (password) => invoke('vault:unlock', { password }),
     lock: () => ipcRenderer.invoke('vault:lock'),
-    changePassword: (current, next) =>
-      invoke('vault:change-password', { current, next }),
+    changePassword: (current, next, recoveryKey) =>
+      invoke('vault:change-password', { current, next, recoveryKey }),
     takeNotice: () => invoke('vault:take-notice', undefined),
+    newRecoveryKey: () => invoke('vault:new-recovery-key', undefined),
+    recovery: () => invoke('vault:recovery', undefined),
+    checkRecoveryKey: (recoveryKey) =>
+      invoke('vault:check-recovery-key', { recoveryKey }),
+    recover: (recoveryKey, password) =>
+      invoke('vault:recover', { recoveryKey, password }),
+    setRecoveryKey: (password, recoveryKey) =>
+      invoke('vault:set-recovery-key', { password, recoveryKey }),
   },
   accounts: {
     list: () => invoke('accounts:list', undefined),
@@ -141,7 +150,8 @@ const api: LedgerApi = {
   restore: {
     open: () => invoke('restore:open', undefined),
     check: (password) => invoke('restore:check', { password }),
-    commit: (currentPassword) => invoke('restore:commit', { currentPassword }),
+    commit: (currentPassword, recoveryKey) =>
+      invoke('restore:commit', { currentPassword, recoveryKey }),
     discard: () => invoke('restore:discard', undefined),
   },
   settings: {

@@ -17,6 +17,7 @@ import {
   ledgerTest,
   lockScreen,
   replacedBy,
+  saveRecoveryKey,
   saveTo,
   sidebar,
   unlock,
@@ -211,7 +212,7 @@ ledgerTest(
     const again = await unlock(app, locked)
     expect(
       await again.evaluate(
-        (password) => window.ledger.restore.commit(password),
+        (password) => window.ledger.restore.commit(password, null),
         DEMO_PASSWORD,
       ),
     ).toEqual({ ok: false, reason: 'not-checked' })
@@ -273,10 +274,18 @@ ledgerTest(
         "opens with the backup's master password",
       )
       await expect(dialog.getByLabel('Current master password')).toHaveCount(0)
+      // Every vault made at setup has a recovery key.
+      await expect(dialog).toContainText(
+        'The restored vault opens with the recovery key below.',
+      )
+      await saveRecoveryKey(dialog)
       const restored = await replacedBy(fresh, () =>
         dialog.getByRole('button', { name: 'Restore' }).click(),
       )
       await expect(sidebar(restored)).toBeVisible()
+      expect(
+        await restored.evaluate(() => window.ledger.vault.recovery()),
+      ).toBe('whole')
       const locked = await replacedBy(fresh, () =>
         restored.getByRole('button', { name: 'Lock' }).click(),
       )

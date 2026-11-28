@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDispatcher } from '../../src/main/dispatch'
 import type { Handler } from '../../src/main/dispatch'
 import { listenToPages } from '../../src/main/ipc'
+import { newRecoveryKey } from '../../src/main/vault/recovery'
 import { LockedError } from '../../src/main/vault/vault'
-import type { Channel } from '../../src/shared/ipc'
+import { channels, type Channel } from '../../src/shared/ipc'
 import { PASSWORD_MIN, passwordLength } from '../../src/shared/password'
 
 vi.mock('electron', () => ({
@@ -18,6 +19,7 @@ vi.mock('electron', () => ({
 const APP = 'app://local-ledger'
 
 const strong = 'correct horse battery staple'
+const recoveryKey = newRecoveryKey()
 
 /** A dispatcher with one handler, called on the channel. */
 function dispatchTo<C extends Channel>(channel: C, handler: Handler<C>) {
@@ -203,7 +205,9 @@ describe('ipcMain', () => {
 })
 
 describe('new passwords', () => {
-  const create = dispatchTo('vault:create', () => ({ ok: true as const }))
+  const dispatch = dispatchTo('vault:create', () => ({ ok: true as const }))
+  const create = ({ password }: { password: string }) =>
+    dispatch({ password, recoveryKey })
 
   it(`need ${PASSWORD_MIN} code points after NFKC`, async () => {
     await expect(
@@ -238,6 +242,83 @@ describe('new passwords', () => {
     })
     await expect(create({ password: 'a'.repeat(1025) })).rejects.toThrow()
   })
+})
+
+describe('recovery key channels', () => {
+  it('create a vault only with a key the page has shown', async () => {
+    const handler = vi.fn()
+    await expect(
+      dispatchTo('vault:create', handler)({ password: strong }),
+    ).rejects.toThrow(/^invalid-argument$/)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  // A key the host issued is sent back as it was shown; one typed is
+  // bounded only in length, so the host can answer it as wrong.
+  const notAKey = `${recoveryKey.slice(0, -1)}U`
+  const cases: [Channel, unknown, unknown[]][] = [
+    [
+      'vault:create',
+      { password: strong, recoveryKey },
+      [
+        { password: strong, recoveryKey: null },
+        { password: strong, recoveryKey: notAKey },
+        { password: strong, recoveryKey: recoveryKey.slice(1) },
+        { password: strong, recoveryKey, admin: true },
+      ],
+    ],
+    [
+      'vault:change-password',
+      { current: strong, next: strong, recoveryKey: null },
+      [
+        { current: strong, next: strong },
+        { current: strong, next: strong, recoveryKey: notAKey },
+      ],
+    ],
+    [
+      'vault:set-recovery-key',
+      { password: strong, recoveryKey },
+      [
+        { password: strong },
+        { password: strong, recoveryKey: '' },
+        { password: '', recoveryKey: null },
+      ],
+    ],
+    [
+      'restore:commit',
+      { currentPassword: null, recoveryKey },
+      [{ currentPassword: null, recoveryKey: `${recoveryKey}0` }],
+    ],
+    [
+      'vault:check-recovery-key',
+      { recoveryKey: notAKey },
+      [{}, { recoveryKey: 'x'.repeat(257) }, { recoveryKey: 1 }],
+    ],
+    [
+      'vault:recover',
+      { recoveryKey: notAKey, password: strong },
+      [
+        { recoveryKey },
+        { recoveryKey, password: 'too short' },
+        { recoveryKey: 'x'.repeat(257), password: strong },
+      ],
+    ],
+    ['vault:new-recovery-key', undefined, [{}]],
+    ['vault:recovery', undefined, [{}]],
+  ]
+
+  it.each(cases)(
+    '%s takes a valid payload and refuses bad ones',
+    (channel, valid, invalid) => {
+      expect(channels[channel].safeParse(valid).success).toBe(true)
+      for (const payload of invalid) {
+        expect(
+          channels[channel].safeParse(payload).success,
+          JSON.stringify(payload),
+        ).toBe(false)
+      }
+    },
+  )
 })
 
 describe('data channels', () => {
