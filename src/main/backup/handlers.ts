@@ -96,7 +96,7 @@ export function handleBackup(
     committing = true
     let result: Awaited<ReturnType<Vault['restore']>>
     try {
-      result = await vault.restore(staged, currentPassword)
+      result = await vault.restore(staged, currentPassword, null)
     } finally {
       committing = false
     }

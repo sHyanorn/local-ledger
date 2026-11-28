@@ -51,12 +51,12 @@ let backup: Buffer
 beforeEach(async () => {
   root = newRoot()
   vault = open(root)
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   account(vault, 'Fake Backed Up')
   const made = await vault.backup(OLD)
   if (!made.ok) throw new Error(made.reason)
   backup = made.file
-  expect(await vault.changePassword(OLD, NOW)).toEqual({ ok: true })
+  expect(await vault.changePassword(OLD, NOW, null)).toEqual({ ok: true })
   account(vault, 'Fake Added Later')
 })
 afterEach(() => {
@@ -84,7 +84,7 @@ describe('checking a backup', () => {
     const checked = await vault.checkBackup(made.file, NOW)
     if (!checked.ok) throw new Error(checked.reason)
     expect(checked.staged.summary.accounts).toBe(2)
-    expect(await vault.restore(checked.staged, NOW)).toEqual({ ok: true })
+    expect(await vault.restore(checked.staged, NOW, null)).toEqual({ ok: true })
     expect(names(vault)).toEqual(['Fake Added Later', 'Fake Backed Up'])
   })
 
@@ -128,13 +128,15 @@ describe('checking a backup', () => {
 describe('restoring from Settings', () => {
   it('keeps the current password, and moves the replaced vault aside', async () => {
     const staged = await check(vault)
-    expect(await vault.restore(staged, 'not the fake passphrase')).toEqual({
+    expect(
+      await vault.restore(staged, 'not the fake passphrase', null),
+    ).toEqual({
       ok: false,
       reason: 'wrong-password',
     })
     expect(names(vault)).toEqual(['Fake Added Later', 'Fake Backed Up'])
 
-    expect(await vault.restore(staged, NOW)).toEqual({ ok: true })
+    expect(await vault.restore(staged, NOW, null)).toEqual({ ok: true })
     expect(names(vault)).toEqual(['Fake Backed Up'])
     vault.lock()
     expect(await vault.unlock(OLD)).toEqual({
@@ -163,7 +165,7 @@ describe('restoring from Settings', () => {
   it('needs the vault open', async () => {
     const staged = await check(vault)
     vault.lock()
-    expect(await vault.restore(staged, NOW)).toEqual({
+    expect(await vault.restore(staged, NOW, null)).toEqual({
       ok: false,
       reason: 'locked',
     })
@@ -173,7 +175,7 @@ describe('restoring from Settings', () => {
 
 describe('restoring with the backup password', () => {
   it('needs no vault open: an open one is replaced only with its password', async () => {
-    expect(await vault.restore(await check(vault), null)).toEqual({
+    expect(await vault.restore(await check(vault), null, null)).toEqual({
       ok: false,
       reason: 'exists',
     })
@@ -184,7 +186,9 @@ describe('restoring with the backup password', () => {
   it('makes the vault where there is none', async () => {
     const fresh = open(newRoot())
     expect(fresh.state).toBe('new')
-    expect(await fresh.restore(await check(fresh), null)).toEqual({ ok: true })
+    expect(await fresh.restore(await check(fresh), null, null)).toEqual({
+      ok: true,
+    })
     expect(names(fresh)).toEqual(['Fake Backed Up'])
     fresh.lock()
     expect(await fresh.unlock(OLD)).toEqual({ ok: true })
@@ -196,7 +200,9 @@ describe('restoring with the backup password', () => {
     expect(vault.state).toBe('locked')
     const states: string[] = []
     vault.onChange((state) => states.push(state))
-    expect(await vault.restore(await check(vault), null)).toEqual({ ok: true })
+    expect(await vault.restore(await check(vault), null, null)).toEqual({
+      ok: true,
+    })
     expect(states).toEqual(['unlocked'])
     expect(names(vault)).toEqual(['Fake Backed Up'])
     vault.lock()
@@ -235,7 +241,7 @@ describe('a crash during a restore', () => {
       })
       vault.lock()
       expect(await crashing.unlock(NOW)).toEqual({ ok: true })
-      expect(await crashing.restore(await check(crashing), NOW)).toEqual({
+      expect(await crashing.restore(await check(crashing), NOW, null)).toEqual({
         ok: true,
       })
       crashing.lock()
@@ -269,9 +275,9 @@ describe('a restore that fails part way', () => {
     expect(await failing.unlock(NOW)).toEqual({ ok: true })
     const states: string[] = []
     failing.onChange((state) => states.push(state))
-    await expect(failing.restore(await check(failing), NOW)).rejects.toThrow(
-      'rename refused',
-    )
+    await expect(
+      failing.restore(await check(failing), NOW, null),
+    ).rejects.toThrow('rename refused')
     expect(failing.unlocked).toBe(true)
     expect(states).toEqual(['unlocked'])
     expect(names(failing)).toEqual(['Fake Added Later', 'Fake Backed Up'])
@@ -282,7 +288,7 @@ describe('a restore that fails part way', () => {
 
   it('cannot be spoiled by wiping the staged key while it runs', async () => {
     const staged = await check(vault)
-    const restoring = vault.restore(staged, NOW)
+    const restoring = vault.restore(staged, NOW, null)
     // As a discard from the page would, before the queued restore starts.
     staged.dataKey.fill(0)
     expect(await restoring).toEqual({ ok: true })
@@ -293,7 +299,9 @@ describe('a restore that fails part way', () => {
 describe('the restored vault', () => {
   it('has a data key of its own, which neither the backup nor an old vault.json opens', async () => {
     const before = readFileSync(join(root, 'vault', 'vault.json'), 'utf8')
-    expect(await vault.restore(await check(vault), NOW)).toEqual({ ok: true })
+    expect(await vault.restore(await check(vault), NOW, null)).toEqual({
+      ok: true,
+    })
     account(vault, 'Fake Added After Restore')
     vault.lock()
     const file = parseVaultFile(
@@ -320,7 +328,7 @@ describe('the restored vault', () => {
     rmSync(join(root, 'vault', 'vault.json'))
     const damaged = open(root)
     expect(damaged.state).toBe('damaged')
-    expect(await damaged.restore(staged, null)).toEqual({ ok: true })
+    expect(await damaged.restore(staged, null, null)).toEqual({ ok: true })
     expect(names(damaged)).toEqual(['Fake Backed Up'])
     expect(replaced(root)).toHaveLength(1)
     damaged.lock()

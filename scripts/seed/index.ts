@@ -40,7 +40,7 @@ if (vault.state !== 'new') {
   console.error(`A vault already exists in ${dir}; remove it to seed again.`)
   process.exit(1)
 }
-const created = await vault.create(DEMO_PASSWORD)
+const created = await vault.create(DEMO_PASSWORD, null)
 if (!created.ok)
   throw new Error(`could not create the vault: ${created.reason}`)
 const ledger = generateLedger({ seed, transactions })

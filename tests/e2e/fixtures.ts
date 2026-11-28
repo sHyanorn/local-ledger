@@ -247,7 +247,7 @@ export const test = base.extend<{
 /** Writes a locked vault of seeded fake data, as the app would find it. */
 async function seedVault(userData: string): Promise<SeedLedger> {
   const vault = new Vault(userData, { derive: deriveHere, kdf: FAST })
-  const created = await vault.create(DEMO_PASSWORD)
+  const created = await vault.create(DEMO_PASSWORD, null)
   if (!created.ok) throw new Error(`seed vault: ${created.reason}`)
   const ledger = generateLedger()
   insertLedger(vault.database(), ledger)

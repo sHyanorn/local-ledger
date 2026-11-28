@@ -47,7 +47,7 @@ function channelsOf(vault: Vault) {
 beforeEach(async () => {
   const root = newRoot()
   const source = open(root)
-  await source.create(OLD)
+  await source.create(OLD, null)
   createAccount(source.database(), {
     name: 'Fake Backed Up',
     type: 'bank',
@@ -66,7 +66,7 @@ async function vaultIn(state: 'new' | 'locked' | 'damaged' | 'unlocked') {
   const root = newRoot()
   const vault = open(root)
   if (state !== 'new') {
-    await vault.create(NEW)
+    await vault.create(NEW, null)
     if (state !== 'unlocked') vault.lock()
     if (state === 'damaged') rmSync(join(vault.dir, 'vault.json'))
   }

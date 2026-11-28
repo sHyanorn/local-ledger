@@ -115,7 +115,7 @@ test('creating a vault where one has appeared says so', async ({
   const createButton = page.getByRole('button', { name: 'Create Vault' })
   await expect(createButton).toBeVisible()
   const other = new Vault(userData, { derive: deriveHere, kdf: FAST })
-  expect(await other.create(PASSWORD)).toEqual({ ok: true })
+  expect(await other.create(PASSWORD, null)).toEqual({ ok: true })
   other.lock()
   await page.getByLabel('Master password').fill(PASSWORD)
   await page.getByLabel('Confirm password').fill(PASSWORD)

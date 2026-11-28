@@ -30,7 +30,7 @@ parent.once('message', ({ data }) => {
     post({ type: 'idle', minutes: idleLockMinutes })
 
   handle('vault:status', () => vault.state)
-  handle('vault:create', ({ password }) => vault.create(password))
+  handle('vault:create', ({ password }) => vault.create(password, null))
   handle('vault:unlock', ({ password }) => vault.unlock(password))
   handlePasswordChange(vault, handle)
   handleLedger(vault, handle, idle)

@@ -20,6 +20,7 @@ import {
   openFailure,
   passesIntegrityCheck,
   passesOnDisk,
+  passesQuickCheck,
 } from './database'
 import type { Db } from './database'
 import {
@@ -45,6 +46,13 @@ import {
   STAGING_PREFIX,
   VAULT_DIR,
 } from './layout'
+import {
+  openRecovery,
+  readRecovery,
+  recoveryJson,
+  sealRecovery,
+} from './recovery'
+import type { Recovery } from './recovery'
 import { stageBackup, type StagedBackup } from './stage-backup'
 import {
   associatedData,
@@ -53,6 +61,7 @@ import {
   VAULT_FILE,
 } from './vault-file'
 import type { Check, VaultFile } from './vault-file'
+import { readRecoveryKey } from '../../shared/recovery-key'
 
 /** Files an interrupted change can leave behind. */
 const LEFTOVER =
@@ -134,6 +143,12 @@ export class Vault {
     return 'locked'
   }
 
+  /** How the recovery record in vault.json stands; 'none' without a file. */
+  get recovery(): Recovery['state'] {
+    const file = this.#readFile()?.file
+    return file ? readRecovery(file.recovery, file.generation).state : 'none'
+  }
+
   onChange(listener: Listener): () => void {
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)
@@ -147,19 +162,24 @@ export class Vault {
 
   /**
    * Builds the vault in a staging directory and renames it into place, so a
-   * crash leaves either no vault or a whole one.
+   * crash leaves either no vault or a whole one. With a recovery key, which
+   * the page has shown, the data key is sealed under it too.
    */
-  create(password: string): Promise<Outcome<'exists' | 'locked'>> {
+  create(
+    password: string,
+    recoveryKey: string | null,
+  ): Promise<Outcome<'exists' | 'locked'>> {
     return this.#run(async (cancelled) => {
       if (cancelled()) return { ok: false, reason: 'locked' }
       if (existsSync(this.dir)) return { ok: false, reason: 'exists' }
-      const { file, dataKey } = await createKey(
-        password,
-        1,
-        this.derive,
-        this.kdf,
-      )
+      const created = await createKey(password, 1, this.derive, this.kdf)
+      const { dataKey } = created
       try {
+        const file = await this.#withRecovery(
+          created.file,
+          dataKey,
+          recoveryKey,
+        )
         if (cancelled()) return { ok: false, reason: 'locked' }
         removeStaging(this.root)
         const staging = mkdtempSync(join(this.root, STAGING_PREFIX))
@@ -239,33 +259,105 @@ export class Vault {
 
   /**
    * Seals a new data key under the new password and re-encrypts a copy of
-   * the database with it.
+   * the database with it. A vault with a recovery record, whole or damaged,
+   * gets a new recovery key with it, which the page has shown (D050).
    */
   changePassword(
     current: string,
     next: string,
+    recoveryKey: string | null,
   ): Promise<Outcome<'wrong-password' | 'locked' | 'damaged'>> {
+    return this.#rekey(current, next, recoveryKey, (file) => {
+      if ((file.recovery !== undefined) !== (recoveryKey !== null))
+        throw new Error('a new recovery key goes with a vault that has one')
+    })
+  }
+
+  /**
+   * Gives the vault a new recovery key, or with null none, under the same
+   * password. A new data key goes with it, so no copy of vault.json with
+   * the old record opens the vault this becomes.
+   */
+  setRecoveryKey(
+    password: string,
+    recoveryKey: string | null,
+  ): Promise<Outcome<'wrong-password' | 'locked' | 'damaged'>> {
+    return this.#rekey(password, password, recoveryKey, () => {})
+  }
+
+  /**
+   * Whether the recovery key opens the vault's record: the first step of a
+   * recovery. Nothing is kept.
+   */
+  checkRecoveryKey(
+    recoveryKey: string,
+  ): Promise<
+    Outcome<'wrong-recovery-key' | 'record-damaged' | 'damaged' | 'locked'>
+  > {
     return this.#run(async (cancelled) => {
-      if (!this.#db) return { ok: false, reason: 'locked' }
-      const read = this.#readFile()
-      if (!read) return { ok: false, reason: 'damaged' }
-      const { file, check } = read
-      let oldKey: Buffer | null = null
+      if (cancelled()) return { ok: false, reason: 'locked' }
+      const opened = await this.#openRecord(recoveryKey)
+      if (!opened.ok) return opened
+      opened.dataKey.fill(0)
+      return { ok: true }
+    })
+  }
+
+  /**
+   * Sets a new password with the recovery key, from a locked vault: the key
+   * opens the data key, the database opens as at an unlock, and it is
+   * re-encrypted into the next generation under the new password and the
+   * same key, as a password change does. A ledger that already fails
+   * integrity_check is held to quick_check, as a restore holds it. One
+   * that fails before its commit stays locked: the old generation is not
+   * reopened behind the locked page.
+   */
+  recover(
+    recoveryKey: string,
+    password: string,
+  ): Promise<
+    Outcome<
+      'wrong-recovery-key' | 'record-damaged' | 'damaged' | 'newer' | 'locked'
+    >
+  > {
+    return this.#run(async (cancelled) => {
+      if (cancelled()) return { ok: false, reason: 'locked' }
+      if (this.#db) {
+        // A page that still asks is out of date; replace it.
+        this.#emit()
+        return { ok: true }
+      }
+      const opened = await this.#openRecord(recoveryKey)
+      if (!opened.ok) return opened
+      const { file, dataKey } = opened
       let created: NewKey | null = null
       try {
-        oldKey = await openKey(file, current, this.derive)
-        if (!oldKey) return { ok: false, reason: unsealFailure(check) }
         if (cancelled()) return { ok: false, reason: 'locked' }
+        try {
+          openDatabase(
+            join(this.dir, databaseName(file.generation)),
+            dataKey,
+          ).close()
+        } catch (error) {
+          const reason = openFailure(error)
+          if (reason) return { ok: false, reason }
+          throw error
+        }
         created = await createKey(
-          next,
+          password,
           file.generation + 1,
           this.derive,
           this.kdf,
         )
+        created.file = await this.#withRecovery(
+          created.file,
+          created.dataKey,
+          recoveryKey,
+        )
         if (cancelled()) return { ok: false, reason: 'locked' }
-        return this.#reencrypt(file, oldKey, created)
+        return this.#reencrypt(file, dataKey, created, true)
       } finally {
-        oldKey?.fill(0)
+        dataKey.fill(0)
         created?.dataKey.fill(0)
       }
     })
@@ -375,6 +467,7 @@ export class Vault {
   async restore(
     staged: StagedBackup,
     currentPassword: string | null,
+    recoveryKey: string | null,
   ): Promise<Outcome<'wrong-password' | 'exists' | 'locked' | 'damaged'>> {
     // A copy, taken now, so nothing else can wipe the key before this runs;
     // wiped however the call ends, also when the queue refuses it.
@@ -408,6 +501,8 @@ export class Vault {
             )
             if (cancelled() || !this.#db) return { ok: false, reason: 'locked' }
           }
+          file = await this.#withRecovery(file, dataKey, recoveryKey)
+          if (cancelled()) return { ok: false, reason: 'locked' }
           if (
             !writeFileAtomic(
               join(staged.dir, VAULT_FILE),
@@ -488,6 +583,98 @@ export class Vault {
   }
 
   /**
+   * A new data key under the next password, and the recovery key when one
+   * is given, re-encrypting a copy of the database: a password change and a
+   * recovery key change. `refuse` throws for a request the vault does not
+   * take.
+   */
+  #rekey(
+    current: string,
+    next: string,
+    recoveryKey: string | null,
+    refuse: (file: VaultFile) => void,
+  ): Promise<Outcome<'wrong-password' | 'locked' | 'damaged'>> {
+    return this.#run(async (cancelled) => {
+      if (!this.#db) return { ok: false, reason: 'locked' }
+      const read = this.#readFile()
+      if (!read) return { ok: false, reason: 'damaged' }
+      const { file, check } = read
+      refuse(file)
+      let oldKey: Buffer | null = null
+      let created: NewKey | null = null
+      try {
+        oldKey = await openKey(file, current, this.derive)
+        if (!oldKey) return { ok: false, reason: unsealFailure(check) }
+        if (cancelled()) return { ok: false, reason: 'locked' }
+        created = await createKey(
+          next,
+          file.generation + 1,
+          this.derive,
+          this.kdf,
+        )
+        created.file = await this.#withRecovery(
+          created.file,
+          created.dataKey,
+          recoveryKey,
+        )
+        if (cancelled()) return { ok: false, reason: 'locked' }
+        return this.#reencrypt(file, oldKey, created)
+      } finally {
+        oldKey?.fill(0)
+        created?.dataKey.fill(0)
+      }
+    })
+  }
+
+  /** The file with the data key also sealed under the recovery key, if given. */
+  async #withRecovery(
+    file: VaultFile,
+    dataKey: Uint8Array,
+    recoveryKey: string | null,
+  ): Promise<VaultFile> {
+    if (recoveryKey === null) return { ...file, recovery: undefined }
+    // The channels take only text that reads as a key.
+    const key = readRecoveryKey(recoveryKey)
+    if (!key) throw new Error('the recovery key does not read as one')
+    const record = await sealRecovery(
+      key,
+      dataKey,
+      file.generation,
+      this.derive,
+      this.kdf,
+    )
+    return { ...file, recovery: recoveryJson(file.generation, record) }
+  }
+
+  /** The data key the recovery key unseals from the current vault.json. */
+  async #openRecord(
+    recoveryKey: string,
+  ): Promise<
+    | { ok: true; file: VaultFile; dataKey: Buffer }
+    | { ok: false; reason: 'wrong-recovery-key' | 'record-damaged' | 'damaged' }
+  > {
+    const read = this.#readFile()
+    if (!read) return { ok: false, reason: 'damaged' }
+    const { file } = read
+    const recovery = readRecovery(file.recovery, file.generation)
+    if (recovery.state === 'damaged')
+      return { ok: false, reason: 'record-damaged' }
+    const key = readRecoveryKey(recoveryKey)
+    if (recovery.state === 'none' || !key) {
+      key?.fill(0)
+      return { ok: false, reason: 'wrong-recovery-key' }
+    }
+    const dataKey = await openRecovery(
+      key,
+      recovery.record,
+      file.generation,
+      this.derive,
+    )
+    if (!dataKey) return { ok: false, reason: 'wrong-recovery-key' }
+    return { ok: true, file, dataKey }
+  }
+
+  /**
    * Copies the database, re-encrypts the copy under the new data key and
    * commits it by renaming the new vault.json over the old one. A crash
    * before that rename leaves the old password working, after it the new
@@ -497,6 +684,7 @@ export class Vault {
     file: VaultFile,
     oldKey: Buffer,
     created: NewKey,
+    recovering = false,
   ): Outcome<'damaged'> {
     const currentPath = join(this.dir, databaseName(file.generation))
     const nextPath = join(this.dir, databaseName(created.file.generation))
@@ -508,13 +696,17 @@ export class Vault {
       copyFileSync(currentPath, temporary)
       this.checkpoint('copied')
       const copy = openDatabase(temporary, oldKey)
+      let check = passesIntegrityCheck
       try {
+        if (recovering && !passesIntegrityCheck(copy)) check = passesQuickCheck
         changeKey(copy, created.dataKey)
       } finally {
         copy.close()
       }
-      if (!passesOnDisk(temporary, created.dataKey, passesIntegrityCheck)) {
-        throw new Error('the re-encrypted copy failed integrity_check')
+      if (!passesOnDisk(temporary, created.dataKey, check)) {
+        const name =
+          check === passesQuickCheck ? 'quick_check' : 'integrity_check'
+        throw new Error(`the re-encrypted copy failed ${name}`)
       }
       syncFile(temporary)
       this.checkpoint('re-encrypted')
@@ -532,9 +724,11 @@ export class Vault {
       const opened = this.#openWithKey(created.file, created.dataKey)
       return opened.ok ? opened : { ok: false, reason: 'damaged' }
     } catch (error) {
-      return this.#afterFailure(error, file, oldKey, created)
+      return this.#afterFailure(error, file, oldKey, created, recovering)
     } finally {
-      if (!this.#db) this.#emit()
+      // A recovery that did not commit leaves the locked page, to say so.
+      if (!this.#db && (!recovering || this.#named(created.file.generation)))
+        this.#emit()
     }
   }
 
@@ -542,14 +736,16 @@ export class Vault {
    * A step of a change failed without a crash. vault.json on disk tells
    * whether the change committed, and the generation it names is reopened;
    * nothing is deleted here. Before the commit, the old generation reopens
-   * without replacing the page, which then reports the failure. After it,
-   * the change stands.
+   * without replacing the page, which then reports the failure, except
+   * after a recovery, which was locked and stays so. After it, the change
+   * stands.
    */
   #afterFailure(
     error: unknown,
     file: VaultFile,
     oldKey: Buffer,
     created: NewKey,
+    recovering: boolean,
   ): Outcome<'damaged'> {
     const named = this.#readFile()?.file.generation
     if (named === created.file.generation) {
@@ -560,7 +756,8 @@ export class Vault {
         this.#tryOpen(created.file, created.dataKey, { removeLeftovers: false })
       return { ok: true }
     }
-    if (named === file.generation) this.#tryOpen(file, oldKey, { emit: false })
+    if (named === file.generation && !recovering)
+      this.#tryOpen(file, oldKey, { emit: false })
     throw error
   }
 
@@ -591,6 +788,11 @@ export class Vault {
     if (removeLeftovers) this.#removeLeftovers(file.generation)
     if (emit) this.#emit()
     return { ok: true }
+  }
+
+  /** Whether vault.json on disk names the generation. */
+  #named(generation: number): boolean {
+    return this.#readFile()?.file.generation === generation
   }
 
   #readFile(): { file: VaultFile; check: Check } | null {

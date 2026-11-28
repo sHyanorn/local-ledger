@@ -56,7 +56,7 @@ const files = () => readdirSync(vault.dir).sort()
 describe('create', () => {
   it('creates an unlocked vault with one database generation', async () => {
     expect(vault.state).toBe('new')
-    expect(await vault.create(PASSWORD)).toEqual({ ok: true })
+    expect(await vault.create(PASSWORD, null)).toEqual({ ok: true })
     expect(vault.state).toBe('unlocked')
     expect(files()).toEqual(['ledger-1.db', 'vault.json'])
     expect(vault.database().pragma('user_version', { simple: true })).toBe(
@@ -67,16 +67,16 @@ describe('create', () => {
   it.skipIf(process.platform === 'win32')(
     'keeps the vault directory and vault.json to their owner',
     async () => {
-      await vault.create(PASSWORD)
+      await vault.create(PASSWORD, null)
       expect(statSync(vault.dir).mode & 0o777).toBe(0o700)
       expect(statSync(join(vault.dir, 'vault.json')).mode & 0o777).toBe(0o600)
     },
   )
 
   it('does not replace an existing vault', async () => {
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     vault.lock()
-    expect(await vault.create('another fake passphrase')).toEqual({
+    expect(await vault.create('another fake passphrase', null)).toEqual({
       ok: false,
       reason: 'exists',
     })
@@ -91,10 +91,10 @@ describe('create', () => {
         if (step === 'vault staged') throw new Error('crash')
       },
     })
-    await expect(crashing.create(PASSWORD)).rejects.toThrow('crash')
+    await expect(crashing.create(PASSWORD, null)).rejects.toThrow('crash')
     expect(crashing.state).toBe('new')
     // The next attempt clears the staging directory and succeeds.
-    expect(await vault.create(PASSWORD)).toEqual({ ok: true })
+    expect(await vault.create(PASSWORD, null)).toEqual({ ok: true })
     expect(readdirSync(root)).toEqual(['vault'])
   })
 
@@ -104,7 +104,7 @@ describe('create', () => {
   ])(
     'is cancelled by a lock while it %s, and leaves nothing',
     async (_while, setUpLock, derived) => {
-      const creating = vault.create(PASSWORD)
+      const creating = vault.create(PASSWORD, null)
       setUpLock()
       expect(await creating).toEqual({ ok: false, reason: 'locked' })
       expect(derivations).toBe(derived)
@@ -125,14 +125,14 @@ describe('create', () => {
     })
     const seen: VaultState[] = []
     failing.onChange((state) => seen.push(state))
-    await expect(failing.create(PASSWORD)).rejects.toThrow('did not open')
+    await expect(failing.create(PASSWORD, null)).rejects.toThrow('did not open')
     expect(seen).toEqual(['locked'])
   })
 })
 
 describe('unlock and lock', () => {
   beforeEach(async () => {
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     vault.lock()
   })
 
@@ -259,7 +259,7 @@ describe('unlock and lock', () => {
 
 describe('a damaged vault', () => {
   beforeEach(async () => {
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     vault.lock()
   })
 
@@ -337,7 +337,7 @@ describe('a damaged vault', () => {
 
 describe('leftovers', () => {
   beforeEach(async () => {
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     vault.lock()
     for (const name of [
       'ledger-2.db',
@@ -377,7 +377,7 @@ describe('leftovers', () => {
 
 describe('the data key', () => {
   it('is sealed in vault.json and opens the database as a raw key', async () => {
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     vault.lock()
     const file = parseVaultFile(
       readFileSync(join(vault.dir, 'vault.json'), 'utf8'),
@@ -396,7 +396,7 @@ describe('staging', () => {
   const unrename = async (password: string, name: string, age = 0) => {
     const elsewhere = mkdtempSync(join(tmpdir(), 'ledger-staged-'))
     const made = new Vault(elsewhere, { derive: deriveHere, kdf: FAST })
-    await made.create(password)
+    await made.create(password, null)
     made.lock()
     const time = Date.now() / 1000 - age
     utimesSync(join(made.dir, 'vault.json'), time, time)
@@ -433,7 +433,7 @@ describe('staging', () => {
   })
 
   it('leaves a staged vault alone when one is in place', async () => {
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     vault.lock()
     await unrename('another fake passphrase', 'vault.creating-a')
     const again = new Vault(root, { derive: deriveHere, kdf: FAST })
@@ -445,7 +445,7 @@ describe('staging', () => {
   it('removes staging directories left by an interrupted create', async () => {
     mkdirSync(join(root, 'vault.creating-old'))
     writeFileSync(join(root, 'vault.creating-old', 'vault.json'), '{}')
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     expect(existsSync(join(root, 'vault.creating-old'))).toBe(false)
   })
 })

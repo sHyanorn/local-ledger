@@ -77,8 +77,8 @@ it.skipIf(process.platform === 'win32')(
     const vault = vaultFailingAt('temporary file written', () => {
       failing.flushes = Infinity
     })
-    await vault.create(OLD)
-    expect(await vault.changePassword(OLD, NEW)).toEqual({ ok: true })
+    await vault.create(OLD, null)
+    expect(await vault.changePassword(OLD, NEW, null)).toEqual({ ok: true })
     expect(vault.state).toBe('unlocked')
     expect(files(vault.dir)).toEqual([
       'ledger-1.db',
@@ -109,8 +109,8 @@ it('a failure to list the directory after the commit: the change stands, on one 
   const vault = vaultFailingAt('committed', () => {
     failing.listing = true
   })
-  await vault.create(OLD)
-  expect(await vault.changePassword(OLD, NEW)).toEqual({ ok: true })
+  await vault.create(OLD, null)
+  expect(await vault.changePassword(OLD, NEW, null)).toEqual({ ok: true })
   expect(vault.state).toBe('unlocked')
   if (process.platform === 'linux') expect(handles('ledger-2.db')).toBe(1)
   vault.lock()
@@ -125,9 +125,11 @@ it.skipIf(process.platform === 'win32')(
     // The first directory flush is the staging directory's, for vault.json.
     const vault = new Vault(root, { derive: deriveHere, kdf: FAST })
     failing.flushes = 1
-    await expect(vault.create(OLD)).rejects.toThrow('could not be flushed')
+    await expect(vault.create(OLD, null)).rejects.toThrow(
+      'could not be flushed',
+    )
     expect(vault.state).toBe('new')
-    expect(await vault.create(OLD)).toEqual({ ok: true })
+    expect(await vault.create(OLD, null)).toEqual({ ok: true })
     vault.lock()
   },
 )
@@ -138,7 +140,7 @@ it.skipIf(process.platform === 'win32')(
     const vault = vaultFailingAt('vault staged', () => {
       failing.flushes = 1
     })
-    expect(await vault.create(OLD)).toEqual({ ok: true })
+    expect(await vault.create(OLD, null)).toEqual({ ok: true })
     expect(vault.state).toBe('unlocked')
     vault.lock()
   },

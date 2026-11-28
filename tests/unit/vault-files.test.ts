@@ -153,7 +153,9 @@ describe('a backup from version 1', () => {
       transactions: 1,
       lastDate: '2026-10-31',
     })
-    expect(await vault.restore(checked.staged, null)).toEqual({ ok: true })
+    expect(await vault.restore(checked.staged, null, null)).toEqual({
+      ok: true,
+    })
     expect(listAccounts(vault.database())).toMatchObject([
       { name: 'Fake Everyday' },
     ])

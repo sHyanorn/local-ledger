@@ -18,7 +18,7 @@ let vault: Vault
 beforeEach(async () => {
   root = newDir()
   vault = new Vault(root, { derive: deriveHere, kdf: FAST })
-  await vault.create(PASSWORD)
+  await vault.create(PASSWORD, null)
   const db = vault.database()
   db.prepare(
     'INSERT INTO accounts (name, type, currency) VALUES (?, ?, ?)',

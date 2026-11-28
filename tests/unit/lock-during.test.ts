@@ -84,7 +84,7 @@ let call: <C extends Channel>(
 beforeEach(async () => {
   root = newRoot()
   const source = new Vault(join(root, 'source'), { derive, kdf: FAST })
-  await source.create(OLD)
+  await source.create(OLD, null)
   createAccount(source.database(), {
     name: 'Fake Backed Up',
     type: 'bank',
@@ -101,7 +101,7 @@ beforeEach(async () => {
   held.reads = 0
 
   vault = new Vault(join(root, 'ledger'), { derive, kdf: FAST })
-  await vault.create(NEW)
+  await vault.create(NEW, null)
   const handlers = new Map<Channel, (payload: never) => unknown>()
   const handle: Handle = (channel, handler) =>
     handlers.set(channel, handler as (payload: never) => unknown)

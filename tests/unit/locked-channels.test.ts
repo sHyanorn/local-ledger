@@ -119,7 +119,7 @@ const { handle, dispatch } = createDispatcher()
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'ledger-locked-'))
   const vault = new Vault(root, { derive: deriveHere, kdf: FAST })
-  await vault.create(PASSWORD)
+  await vault.create(PASSWORD, null)
   handlePasswordChange(vault, handle)
   handleLedger(vault, handle)
   handleImport(vault, mainServices(), handle)

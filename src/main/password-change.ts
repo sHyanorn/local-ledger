@@ -8,7 +8,7 @@ import type { Notice } from '../shared/ipc'
 export function handlePasswordChange(vault: Vault, handle: Handle): void {
   let notice: Notice | null = null
   handle('vault:change-password', async ({ current, next }) => {
-    const result = await vault.changePassword(current, next)
+    const result = await vault.changePassword(current, next, null)
     // A change that stands but could not reopen the database leaves the
     // vault locked, and the lock has already been announced.
     if (result.ok && vault.unlocked) notice = 'password-changed'

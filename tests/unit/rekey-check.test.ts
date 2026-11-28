@@ -65,7 +65,7 @@ async function vaultWithAccounts(): Promise<{ root: string; vault: Vault }> {
   const root = mkdtempSync(join(tmpdir(), 'ledger-rekey-'))
   roots.push(root)
   const vault = new Vault(root, { derive: deriveHere, kdf: FAST })
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   for (let n = 0; n < 50; n++) {
     createAccount(vault.database(), {
       name: `Fake Account ${n}`,
@@ -80,7 +80,7 @@ async function vaultWithAccounts(): Promise<{ root: string; vault: Vault }> {
 it('a password change fails before it commits when the re-encrypted file is damaged', async () => {
   const { root, vault } = await vaultWithAccounts()
   damage.on = true
-  await expect(vault.changePassword(OLD, NEW)).rejects.toThrow(
+  await expect(vault.changePassword(OLD, NEW, null)).rejects.toThrow(
     'integrity_check',
   )
   const file = readFileSync(join(root, 'vault', 'vault.json'), 'utf8')

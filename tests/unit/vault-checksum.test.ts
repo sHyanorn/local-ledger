@@ -55,7 +55,7 @@ describe('a vault file with a checksum', () => {
   /** A new vault, locked, and the text of its vault.json. */
   async function locked(): Promise<{ vault: Vault; text: string }> {
     const vault = open()
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     vault.lock()
     return { vault, text: readFileSync(path, 'utf8') }
   }
@@ -157,17 +157,17 @@ describe('a vault file with a checksum', () => {
 
   it('damaged while the vault is open is not taken for a wrong password', async () => {
     const vault = open()
-    await vault.create(PASSWORD)
+    await vault.create(PASSWORD, null)
     const text = readFileSync(path, 'utf8')
     writeFileSync(path, flipped(text, ['kdf', 'salt']))
-    expect(await vault.changePassword(PASSWORD, 'another fake one')).toEqual(
-      DAMAGED,
-    )
+    expect(
+      await vault.changePassword(PASSWORD, 'another fake one', null),
+    ).toEqual(DAMAGED)
     expect(await vault.backup(PASSWORD)).toEqual(DAMAGED)
     expect(vault.unlocked).toBe(true)
 
     writeFileSync(path, text)
-    expect(await vault.changePassword(WRONG, 'another fake one')).toEqual(
+    expect(await vault.changePassword(WRONG, 'another fake one', null)).toEqual(
       WRONG_PASSWORD,
     )
     expect(await vault.backup(WRONG)).toEqual(WRONG_PASSWORD)

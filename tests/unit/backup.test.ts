@@ -19,7 +19,7 @@ let vault: Vault
 beforeEach(async () => {
   root = newDir()
   vault = new Vault(root, { derive: deriveHere, kdf: FAST })
-  expect(await vault.create(PASSWORD)).toEqual({ ok: true })
+  expect(await vault.create(PASSWORD, null)).toEqual({ ok: true })
   createAccount(vault.database(), {
     name: 'Fake Everyday',
     type: 'bank',

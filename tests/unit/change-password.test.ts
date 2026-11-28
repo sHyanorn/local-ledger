@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DamagedError, openDatabase } from '../../src/main/vault/database'
 import { deriveHere } from '../../src/main/vault/kdf'
 import { openKey } from '../../src/main/vault/keys'
+import { newRecoveryKey } from '../../src/main/vault/recovery'
 import { parseVaultFile } from '../../src/main/vault/vault-file'
 import { Vault } from '../../src/main/vault/vault'
 import type { VaultState } from '../../src/shared/ipc'
@@ -19,7 +20,8 @@ import { corruptVaultIndex } from '../support/corrupt'
 import { FAST, OLD, NEW } from '../support/vault'
 
 // Each step of a change, and which password a crash right after it leaves
-// working. Replacing vault.json is the commit point.
+// working, with the recovery key that goes with it. Replacing vault.json is
+// the commit point.
 const STEPS = [
   ['copied', OLD],
   ['re-encrypted', OLD],
@@ -27,6 +29,20 @@ const STEPS = [
   ['temporary file written', OLD],
   ['committed', NEW],
 ] as const
+
+const KEYS: Record<string, string> = {
+  [OLD]: newRecoveryKey(),
+  [NEW]: newRecoveryKey(),
+}
+
+/** Exactly the recovery key that goes with `works` opens the vault. */
+async function expectKeyOf(vault: Vault, works: string, fails: string) {
+  expect(await vault.checkRecoveryKey(KEYS[fails]!)).toEqual({
+    ok: false,
+    reason: 'wrong-recovery-key',
+  })
+  expect(await vault.checkRecoveryKey(KEYS[works]!)).toEqual({ ok: true })
+}
 
 let root: string
 let snapshots: string
@@ -55,13 +71,15 @@ afterEach(async () => {
 })
 
 /** A vault with fake data, whose checkpoint copies the disk at every step. */
-async function vaultWithSnapshots(): Promise<Vault> {
+async function vaultWithSnapshots(
+  recoveryKey: string | null = null,
+): Promise<Vault> {
   const vault = vaultAt(root, (step) => {
     if (step === 'vault staged') return // creating, not changing
     // The files as a crash of the app at this moment would leave them.
     cpSync(vault.dir, join(snapshots, step, 'vault'), { recursive: true })
   })
-  await vault.create(OLD)
+  await vault.create(OLD, recoveryKey)
   vault
     .database()
     .prepare(
@@ -74,7 +92,7 @@ async function vaultWithSnapshots(): Promise<Vault> {
 describe('changePassword', () => {
   it('re-encrypts into a new generation that only the new password opens', async () => {
     const vault = await vaultWithSnapshots()
-    expect(await vault.changePassword(OLD, NEW)).toEqual({ ok: true })
+    expect(await vault.changePassword(OLD, NEW, null)).toEqual({ ok: true })
     expect(vault.state).toBe('unlocked')
     expect(fakeAccounts(vault)).toEqual(['Fake Bank'])
     expect(files(vault)).toEqual(['ledger-2.db', 'vault.json'])
@@ -89,7 +107,7 @@ describe('changePassword', () => {
 
   it('draws a new data key, so the old one opens nothing', async () => {
     const vault = await vaultWithSnapshots()
-    await vault.changePassword(OLD, NEW)
+    await vault.changePassword(OLD, NEW, null)
     vault.lock()
     const before = parseVaultFile(
       readFileSync(join(snapshots, 'copied', 'vault', 'vault.json'), 'utf8'),
@@ -104,7 +122,7 @@ describe('changePassword', () => {
 
   it('refuses a wrong current password and changes nothing', async () => {
     const vault = await vaultWithSnapshots()
-    expect(await vault.changePassword(`${OLD}?`, NEW)).toEqual({
+    expect(await vault.changePassword(`${OLD}?`, NEW, null)).toEqual({
       ok: false,
       reason: 'wrong-password',
     })
@@ -115,7 +133,7 @@ describe('changePassword', () => {
   it('needs the vault unlocked', async () => {
     const vault = await vaultWithSnapshots()
     vault.lock()
-    expect(await vault.changePassword(OLD, NEW)).toEqual({
+    expect(await vault.changePassword(OLD, NEW, null)).toEqual({
       ok: false,
       reason: 'locked',
     })
@@ -141,8 +159,8 @@ describe('changePassword', () => {
         },
       })
       open.push(vault)
-      await vault.create(OLD)
-      expect(await vault.changePassword(OLD, NEW)).toEqual({
+      await vault.create(OLD, null)
+      expect(await vault.changePassword(OLD, NEW, null)).toEqual({
         ok: false,
         reason: 'locked',
       })
@@ -155,13 +173,13 @@ describe('changePassword', () => {
 
   it('never commits a copy that fails integrity_check', async () => {
     const vault = vaultAt(root)
-    await vault.create(OLD)
+    await vault.create(OLD, null)
     vault.lock()
     await corruptVaultIndex(vault, OLD)
     expect(await vault.unlock(OLD)).toEqual({ ok: true })
     const seen: VaultState[] = []
     vault.onChange((state) => seen.push(state))
-    await expect(vault.changePassword(OLD, NEW)).rejects.toThrow(
+    await expect(vault.changePassword(OLD, NEW, null)).rejects.toThrow(
       'integrity_check',
     )
     expect(vault.state).toBe('unlocked')
@@ -173,7 +191,7 @@ describe('changePassword', () => {
 
 describe('a failure during changePassword, without a crash', () => {
   it.each(STEPS)(
-    'right after "%s" leaves the vault open with the password that works there',
+    'right after "%s" leaves the vault open with the password and recovery key that work there',
     async (step, works) => {
       const committed = works === NEW
       let armed = true
@@ -183,7 +201,7 @@ describe('a failure during changePassword, without a crash', () => {
           throw new Error('disk error')
         }
       })
-      await vault.create(OLD)
+      await vault.create(OLD, KEYS[OLD]!)
       vault
         .database()
         .prepare(
@@ -192,7 +210,7 @@ describe('a failure during changePassword, without a crash', () => {
         .run()
       const seen: VaultState[] = []
       vault.onChange((state) => seen.push(state))
-      const changing = vault.changePassword(OLD, NEW)
+      const changing = vault.changePassword(OLD, NEW, KEYS[NEW]!)
       // Before the commit the change fails and the page stays to say so;
       // after it the change stands and the page is replaced.
       if (committed) expect(await changing).toEqual({ ok: true })
@@ -209,6 +227,7 @@ describe('a failure during changePassword, without a crash', () => {
 
       vault.lock()
       const fails = works === OLD ? NEW : OLD
+      await expectKeyOf(vault, works, fails)
       expect(await vault.unlock(fails)).toEqual({
         ok: false,
         reason: 'wrong-password',
@@ -226,10 +245,12 @@ describe('a failure during changePassword, without a crash', () => {
       rmSync(join(vault.dir, 'vault.json'))
       throw new Error('disk error')
     })
-    await vault.create(OLD)
+    await vault.create(OLD, null)
     const seen: VaultState[] = []
     vault.onChange((state) => seen.push(state))
-    await expect(vault.changePassword(OLD, NEW)).rejects.toThrow('disk error')
+    await expect(vault.changePassword(OLD, NEW, null)).rejects.toThrow(
+      'disk error',
+    )
     expect(vault.state).toBe('damaged')
     // The page that showed the vault open is replaced.
     expect(seen).toEqual(['damaged'])
@@ -239,18 +260,19 @@ describe('a failure during changePassword, without a crash', () => {
 
 describe('a crash during changePassword', () => {
   beforeEach(async () => {
-    const vault = await vaultWithSnapshots()
-    await vault.changePassword(OLD, NEW)
+    const vault = await vaultWithSnapshots(KEYS[OLD]!)
+    await vault.changePassword(OLD, NEW, KEYS[NEW]!)
   })
 
   it.each(STEPS)(
-    'after "%s" leaves exactly one password working, with the data intact',
+    'after "%s" leaves exactly one password and one recovery key working, with the data intact',
     async (step, works) => {
       const vault = vaultAt(join(snapshots, step))
       const fails = works === OLD ? NEW : OLD
       const leftBehind = files(vault)
 
       expect(vault.state).toBe('locked')
+      await expectKeyOf(vault, works, fails)
       expect(await vault.unlock(fails)).toEqual({
         ok: false,
         reason: 'wrong-password',

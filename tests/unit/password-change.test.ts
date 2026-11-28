@@ -21,7 +21,7 @@ beforeEach(() => {
 /** A vault under OLD and its handlers, called as the page calls them. */
 async function opened(checkpoint?: (step: string) => void) {
   const vault = new Vault(root, { derive: deriveHere, kdf: FAST, checkpoint })
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   const handlers = new Map<Channel, (payload: never) => unknown>()
   const handle: Handle = (channel, handler) =>
     handlers.set(channel, handler as (payload: never) => unknown)

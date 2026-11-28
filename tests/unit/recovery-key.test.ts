@@ -125,7 +125,7 @@ describe('vault.json with a recovery field', () => {
   /** A new vault, locked, so its database file is closed. */
   async function created(): Promise<void> {
     const made = vault()
-    await made.create(PASSWORD)
+    await made.create(PASSWORD, null)
     made.lock()
   }
 

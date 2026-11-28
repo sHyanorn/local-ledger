@@ -1,6 +1,6 @@
-// The key buffers of creating, unlocking, changing the password and checking
-// a backup are zero once the operation returns, whether it succeeded,
-// failed or was cancelled. Each buffer is recorded with where it came from.
+// The key buffers of creating, unlocking, changing the password, using the
+// recovery key and checking a backup are zero once the operation returns,
+// whether it succeeded, failed or was cancelled. Each buffer is recorded with where it came from.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,6 +83,7 @@ vi.mock('../../src/main/vault/keys', async (importOriginal) => {
 
 const { deriveHere } = await import('../../src/main/vault/kdf')
 const { Vault } = await import('../../src/main/vault/vault')
+const { newRecoveryKey } = await import('../../src/main/vault/recovery')
 
 let root: string
 let failDerivation = 0
@@ -136,7 +137,7 @@ afterEach(() => {
 
 it('after create, unlock and a wrong password', async () => {
   const vault = new Vault(root, { derive, kdf: FAST })
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   expectAllWiped('derived', 'created', 'literal')
   vault.lock()
   seen.keys = []
@@ -156,25 +157,68 @@ it('after a password change, and after one that failed', async () => {
       if (armed && step === 're-encrypted') throw new Error('disk full')
     },
   })
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   seen.keys = []
-  expect(await vault.changePassword(OLD, NEW)).toEqual({ ok: true })
+  expect(await vault.changePassword(OLD, NEW, null)).toEqual({ ok: true })
   expectAllWiped('derived', 'unsealed', 'created', 'literal')
 
   seen.keys = []
   armed = true
-  await expect(vault.changePassword(NEW, OLD)).rejects.toThrow('disk full')
+  await expect(vault.changePassword(NEW, OLD, null)).rejects.toThrow(
+    'disk full',
+  )
   // The same, with the old generation reopened in place of the new one.
   expectAllWiped('derived', 'unsealed', 'created', 'literal')
   vault.lock()
 })
 
+it('after a create with a recovery key, a check of the key and a recovery', async () => {
+  const key = newRecoveryKey()
+  const vault = new Vault(root, { derive, kdf: FAST })
+  await vault.create(OLD, key)
+  expectAllWiped('derived', 'created', 'literal')
+  vault.lock()
+  seen.keys = []
+  expect(await vault.checkRecoveryKey(key)).toEqual({ ok: true })
+  expectAllWiped('derived', 'unsealed')
+  seen.keys = []
+  expect(await vault.recover(key, NEW)).toEqual({ ok: true })
+  expectAllWiped('derived', 'unsealed', 'created', 'literal')
+  seen.keys = []
+  expect(await vault.setRecoveryKey(NEW, newRecoveryKey())).toEqual({
+    ok: true,
+  })
+  expectAllWiped('derived', 'unsealed', 'created', 'literal')
+  vault.lock()
+})
+
+it('after a recovery that failed before its commit', async () => {
+  const key = newRecoveryKey()
+  let armed = false
+  const vault = new Vault(root, {
+    derive,
+    kdf: FAST,
+    checkpoint: (step) => {
+      if (armed && step === 're-encrypted') throw new Error('disk full')
+    },
+  })
+  await vault.create(OLD, key)
+  vault.lock()
+  seen.keys = []
+  armed = true
+  await expect(vault.recover(key, NEW)).rejects.toThrow('disk full')
+  expectAllWiped('derived', 'unsealed', 'created', 'literal')
+  expect(vault.state).toBe('locked')
+})
+
 it('after a password change whose second derivation failed', async () => {
   const vault = new Vault(root, { derive, kdf: FAST })
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   seen.keys = []
   failDerivation = 2
-  await expect(vault.changePassword(OLD, NEW)).rejects.toThrow('out of memory')
+  await expect(vault.changePassword(OLD, NEW, null)).rejects.toThrow(
+    'out of memory',
+  )
   // The first sealing key and the old data key.
   expectAllWiped('derived', 'unsealed')
   expect(vault.state).toBe('unlocked')
@@ -183,7 +227,7 @@ it('after a password change whose second derivation failed', async () => {
 
 it('after an unlock that a lock cancelled', async () => {
   const vault = new Vault(root, { derive, kdf: FAST })
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   vault.lock()
   seen.keys = []
   duringDerivation = () => vault.lock()
@@ -195,14 +239,14 @@ it('after an unlock that a lock cancelled', async () => {
 it('after a create whose sealing failed', async () => {
   const vault = new Vault(root, { derive, kdf: FAST })
   seen.sealFails = true
-  await expect(vault.create(OLD)).rejects.toThrow('cipher failed')
+  await expect(vault.create(OLD, null)).rejects.toThrow('cipher failed')
   // The sealing key and the data key it was to seal.
   expectAllWiped('derived', 'sealed')
 })
 
 it('after a backup check whose integrity check failed once the copy was rekeyed', async () => {
   const vault = new Vault(root, { derive, kdf: FAST })
-  await vault.create(OLD)
+  await vault.create(OLD, null)
   const made = await vault.backup(OLD)
   if (!made.ok) throw new Error(made.reason)
   vault.lock()
