@@ -1,6 +1,7 @@
 // vault.json: the plaintext record of how to derive the key from the master
 // password, and the data key sealed under it. The database is encrypted with
-// the data key; the file names which database generation is current.
+// the data key; the file names which database generation is current. It may
+// also hold the data key sealed under a recovery key (recovery.ts).
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { KDF_BOUNDS, SALT_BYTES } from './kdf'
@@ -13,6 +14,11 @@ export interface VaultFile {
   generation: number
   kdf: KdfParams & { salt: Buffer }
   key: Sealed
+  /**
+   * The recovery field as read, any JSON value, written back as it is
+   * unless a new data key replaces it; readRecovery validates it.
+   */
+  recovery?: unknown
 }
 
 /** Base64 text of exactly `length` bytes, read as a Buffer. */
@@ -52,6 +58,7 @@ const schema = z.strictObject({
   generation: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
   kdf: kdfSchema,
   key: sealedSchema,
+  recovery: z.json().optional(),
   check: z.string().optional(),
 })
 
@@ -77,9 +84,10 @@ export function associatedData({
 }
 
 /**
- * SHA-256 over everything else the file holds. It tells a damaged file from
- * a wrong password; it is not keyed, so it proves nothing about who wrote
- * the file. Files written before it existed have none.
+ * SHA-256 over the password seal and its header. It tells a damaged file
+ * from a wrong password; it is not keyed, so it proves nothing about who
+ * wrote the file. Files written before it existed have none. The recovery
+ * record has a checksum of its own.
  */
 function checksum(file: VaultFile): Buffer {
   return createHash('sha256')
@@ -113,8 +121,8 @@ export function readVaultFile(
   }
   const parsed = schema.safeParse(json)
   if (!parsed.success) return null
-  const { generation, kdf, key, check } = parsed.data
-  const file = { generation, kdf, key }
+  const { generation, kdf, key, recovery, check } = parsed.data
+  const file = { generation, kdf, key, recovery }
   if (check === undefined) return { file, check: 'none' }
   const matches = check === checksum(file).toString('base64')
   return { file, check: matches ? 'matches' : 'differs' }
@@ -125,26 +133,32 @@ export function parseVaultFile(text: string): VaultFile | null {
   return readVaultFile(text)?.file ?? null
 }
 
+/** Argon2id settings and salt as vault.json stores them. */
+export const kdfJson = (kdf: VaultFile['kdf']) => ({
+  algorithm: 'argon2id',
+  memoryKiB: kdf.memoryKiB,
+  iterations: kdf.iterations,
+  parallelism: kdf.parallelism,
+  salt: kdf.salt.toString('base64'),
+})
+
+/** Without a recovery field, the file is as versions before it wrote it. */
 export function serializeVaultFile({
   generation,
   kdf,
   key,
+  recovery,
 }: VaultFile): string {
   return `${JSON.stringify(
     {
       version: 1,
       generation,
-      kdf: {
-        algorithm: 'argon2id',
-        memoryKiB: kdf.memoryKiB,
-        iterations: kdf.iterations,
-        parallelism: kdf.parallelism,
-        salt: kdf.salt.toString('base64'),
-      },
+      kdf: kdfJson(kdf),
       key: {
         nonce: key.nonce.toString('base64'),
         sealed: key.sealed.toString('base64'),
       },
+      recovery,
       check: checksum({ generation, kdf, key }).toString('base64'),
     },
     null,
