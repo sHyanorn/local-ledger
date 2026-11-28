@@ -17,7 +17,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
 
 ### Must have
 
-- Set a master password on first launch; unlock on every launch after that
+- Set a master password on first launch and save the recovery key shown; unlock on every launch after that, or set a new password with the recovery key
 - Account management: multiple bank or cash accounts
 - CSV import
   - Built-in templates for common Australian bank formats (CommBank, NAB, ANZ, Westpac), plus a generic column-mapping wizard
@@ -69,8 +69,8 @@ The vault host opens and reads the vault, and every lock ends it; the next page 
 Encryption scheme:
 
 - The whole database is encrypted with `better-sqlite3-multiple-ciphers` (SQLCipher v4 scheme) under a random 32-byte data key
-- A key derived from the master password with Argon2id seals the data key (AES-256-GCM); `vault.json` holds the salt, the Argon2id parameters and the sealed key, in plaintext
-- Changing the master password draws a new data key and re-encrypts the database into a new file; replacing `vault.json` commits the change (D013)
+- A key derived from the master password with Argon2id seals the data key (AES-256-GCM); when the vault has a recovery key, a key derived the same way from it seals the data key again; `vault.json` holds the salts, the Argon2id parameters and the sealed keys, in plaintext
+- Changing the master password, recovering with the recovery key, or making or removing one draws a new data key and re-encrypts the database into a new file; replacing `vault.json` commits the change (D013, D050)
 - A backup file is the encrypted database itself plus version information
 - Details and limits: `docs/SECURITY_DESIGN.md`
 

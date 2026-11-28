@@ -66,7 +66,9 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 
 ## Limits
 
-- There is no password recovery.
+- If you forget the master password, the recovery key lets you set a new one. Without the key there is no recovery.
+- Earlier versions of the app report a vault that has a recovery key as damaged.
+- A vault made by version 0.3.0 or earlier has no recovery key until you create one in Settings.
 - **Exported files are not encrypted.** They, and the CSV files you import, stay unencrypted wherever you keep them.
 - The CommBank, NAB, ANZ and Westpac layouts come from open-source parsers and their published sample files, since the banks do not document them. They have not been checked against real exports; a file the app does not recognize opens in the column wizard.
 - Undoing an import keeps the transactions a later import also contained, provided that import added at least one new transaction. Imports made before version 0.2.0 kept no record of the rows they skipped as duplicates: undoing an earlier import still removes the transactions such an import also contained.
