@@ -323,9 +323,10 @@ export class Vault {
     return this.#run(async (cancelled) => {
       if (cancelled()) return { ok: false, reason: 'locked' }
       if (this.#db) {
-        // A page that still asks is out of date; replace it.
+        // A page that still asks is out of date; replace it. Nothing was
+        // recovered, so it is refused as a page a lock replaces is.
         this.#emit()
-        return { ok: true }
+        return { ok: false, reason: 'locked' }
       }
       const opened = await this.#openRecord(recoveryKey)
       if (!opened.ok) return opened

@@ -105,6 +105,22 @@ it('is taken once after a recovery', async () => {
   vault.lock()
 })
 
+it('is not kept for a recovery asked by a page out of date', async () => {
+  const recoveryKey = newRecoveryKey()
+  const { vault, call } = await opened({ recoveryKey })
+  const changes = vi.fn()
+  vault.onChange(changes)
+  expect(await call('vault:recover', { recoveryKey, password: NEW })).toEqual({
+    ok: false,
+    reason: 'locked',
+  })
+  expect(changes).toHaveBeenCalledWith('unlocked')
+  expect(await call('vault:take-notice', undefined)).toBeNull()
+  vault.lock()
+  expect(await vault.unlock(OLD)).toEqual({ ok: true })
+  vault.lock()
+})
+
 it('opens Settings once after a recovery key change', async () => {
   const { vault, call } = await opened()
   expect(
