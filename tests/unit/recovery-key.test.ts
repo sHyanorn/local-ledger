@@ -190,4 +190,20 @@ describe('vault.json with a recovery field', () => {
     expect(await opened.unlock(PASSWORD)).toEqual({ ok: true })
     opened.lock()
   })
+
+  it('nested deeper than a schema can walk is a damaged record, not a damaged vault', async () => {
+    await created()
+    // JSON.parse reads any depth; a recursive walk of this one throws.
+    const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`
+    const text = readFileSync(path, 'utf8')
+    writeFileSync(
+      path,
+      text.replace('\n  "check"', `\n  "recovery": ${deep},\n  "check"`),
+    )
+    const opened = vault()
+    expect(opened.state).toBe('locked')
+    expect(opened.recovery).toBe('damaged')
+    expect(await opened.unlock(PASSWORD)).toEqual({ ok: true })
+    opened.lock()
+  })
 })

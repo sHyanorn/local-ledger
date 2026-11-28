@@ -58,7 +58,9 @@ const schema = z.strictObject({
   generation: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
   kdf: kdfSchema,
   key: sealedSchema,
-  recovery: z.json().optional(),
+  // Left to readRecovery: walking a deeply nested value here would throw
+  // and make the whole file unreadable, not only the record.
+  recovery: z.unknown().optional(),
   check: z.string().optional(),
 })
 
