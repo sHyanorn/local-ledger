@@ -47,6 +47,11 @@ ledgerTest('README screenshots', async ({ home }) => {
     await home.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
     for (const [name, label] of PAGES) {
       await sidebar(home).getByRole('button', { name: label }).click()
+      // The section waits for the vault host's answer.
+      if (name === 'settings')
+        await expect(
+          home.getByRole('button', { name: 'New Recovery Key…' }),
+        ).toBeVisible()
       await home.waitForTimeout(300)
       await home.screenshot({ path: join(OUT, `${name}-${scheme}.png`) })
     }
