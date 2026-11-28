@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
+import { newRecoveryKey } from '../../src/main/vault/recovery'
 import { chooseFile, expect, ledgerTest, sidebar } from '../e2e/fixtures'
 
 const OUT = resolve(__dirname, '../../docs/screenshots')
@@ -34,6 +35,9 @@ async function setBudgets(page: Page) {
     }
   })
 }
+
+// Settings shows the recovery key section as a vault made at setup has it.
+ledgerTest.use({ seedRecoveryKey: newRecoveryKey() })
 
 ledgerTest('README screenshots', async ({ home }) => {
   mkdirSync(OUT, { recursive: true })
