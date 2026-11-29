@@ -72,3 +72,4 @@
 - [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples
 - [x] Archive an account: hide it from lists while keeping its transactions (D048)
 - [x] Recovery key: a random key, shown once, that also seals the data key (D049, D050)
+- [x] A form that takes a password overwrites what Chromium and Windows keep of it, and, but for Restore at setup, closes with a new page (D051)

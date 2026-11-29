@@ -52,7 +52,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
 │ React + Zustand                              │
 │ window.ledger.* (typed API from preload)     │
 └──────────┬───────────────────────┬───────────┘
-           │ port (zod-validated)  │ IPC: a port, the lock
+           │ port (zod-validated)  │ IPC: port, lock, page
 ┌──────────▼─────────────────┐ ┌───▼────────────────────────┐
 │ Vault host (utility)       │ │ Main process               │
 │  vault: password →         │ │  windows, menus, auto-lock │
