@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import { matchKey } from '../../src/main/ledger/match-key'
 import { deriveHere, encodePassword } from '../../src/main/vault/kdf'
@@ -19,6 +19,7 @@ import {
   ledgerTest as test,
   rendererPid,
   replacedBy,
+  saveRecoveryKey,
   saveTo,
   sidebar,
   vaultHosts,
@@ -289,6 +290,184 @@ test('the main process holds no ledger data or key but typed text and a page pri
   )
   expect(residue).toEqual([])
 })
+
+// Types a new random password into each form of the locked page and of
+// Settings, by key, and closes each form: refused, cancelled, or done. The
+// page empties the form and, on Windows, overwrites what the system's text
+// input kept, before it sends a password or closes; a form closes with a
+// new page. After each new page and after a lock, the main process holds
+// no copy of any of them, whole or its second half: a copy overwritten
+// from its start keeps its end. Text goes into an empty field only, and a
+// field that holds text gets no locator action, so Playwright passes no
+// preview of it through the main process. Windows takes typed text only
+// while the window is active.
+test('the main process keeps no password typed into a form once it has closed', async ({
+  app,
+  page,
+}, testInfo) => {
+  test.setTimeout(300_000)
+  const mainPid = await app.evaluate(() => process.pid)
+  const typed: Record<string, string> = { 'recovery key': RECOVERY_KEY }
+  /** A new password of random letters, recorded under this name. */
+  const password = (name: string) =>
+    (typed[name] = Array.from(randomBytes(24), (byte) =>
+      String.fromCharCode(97 + (byte % 26)),
+    ).join(''))
+  const type = async (shown: Page, field: Locator, text: string) => {
+    await activate(app)
+    await field.focus()
+    await shown.keyboard.type(text)
+  }
+  const refused = (shown: Page, message: string) =>
+    shown.waitForFunction(
+      (message) =>
+        [...document.querySelectorAll('[role="alert"]')].some(
+          (alert) => alert.textContent === message,
+        ),
+      message,
+    )
+  const control = `Control ${randomUUID()}`
+  await app.evaluate((_electron, value) => {
+    Object.assign(globalThis, { memoryControl: value })
+  }, control)
+  const found: string[] = []
+  const measure = async (point: string) => {
+    await app.evaluate(() => {
+      process.getBuiltinModule('v8').setFlagsFromString('--expose-gc')
+      ;(process.getBuiltinModule('vm').runInNewContext('gc') as () => void)()
+    })
+    // Whole only: its second half, " passphrase", is also Chromium's.
+    const needles: Needles = {
+      ...encoded('control', control),
+      ...encoded('vault password', DEMO_PASSWORD),
+    }
+    for (const [name, text] of Object.entries(typed)) {
+      Object.assign(needles, encoded(name, text))
+      Object.assign(
+        needles,
+        encoded(`${name} tail`, text.slice(text.length / 2)),
+      )
+    }
+    const [main] = scanProcesses(
+      [{ pid: mainPid, type: 'main' }],
+      needles,
+      testInfo.outputPath('dumps'),
+    )
+    expect(main!.error, point).toBeUndefined()
+    expect(main!.counts['control ascii'], point).toBeGreaterThan(0)
+    found.push(...held(main!.counts).map((name) => `${point}: ${name}`))
+  }
+
+  // The locked page: a wrong recovery key, the right one, a new password
+  // not confirmed; a wrong master password, then the right one.
+  await page.getByRole('button', { name: 'Use Recovery Key…' }).click()
+  let dialog = page.getByRole('dialog', { name: 'Use Recovery Key' })
+  const keyField = dialog.getByLabel('Recovery key', { exact: true })
+  await type(page, keyField, password('wrong key'))
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  await refused(page, 'Wrong recovery key.')
+  await type(page, keyField, RECOVERY_KEY)
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  const newField = dialog.getByLabel('New master password')
+  await newField.waitFor()
+  await type(page, newField, password('recovered'))
+  let shown = await cancelForm(app, dialog)
+  await measure('recovery key cancelled')
+
+  const unlockField = shown.getByLabel('Master password')
+  await type(shown, unlockField, password('wrong unlock'))
+  await shown.getByRole('button', { name: 'Unlock' }).click()
+  await refused(shown, 'Wrong password.')
+  await type(shown, unlockField, DEMO_PASSWORD)
+  shown = await replacedBy(app, () =>
+    shown.getByRole('button', { name: 'Unlock' }).click(),
+  )
+  await measure('unlocked')
+
+  // Back up: a wrong password, then the right one.
+  await sidebar(shown).getByRole('button', { name: 'Settings' }).click()
+  const backup = testInfo.outputPath('vault.llbackup')
+  await saveTo(app, backup)
+  await shown.getByRole('button', { name: 'Back Up…' }).click()
+  dialog = shown.getByRole('dialog', { name: 'Back Up Vault' })
+  const backupField = dialog.getByLabel('Master password')
+  await type(shown, backupField, password('wrong backup'))
+  await dialog.getByRole('button', { name: 'Back Up…' }).click()
+  await refused(shown, 'Wrong password.')
+  await type(shown, backupField, DEMO_PASSWORD)
+  const backingUp = dialog.getByRole('button', { name: 'Back Up…' })
+  shown = await replacedBy(app, () => backingUp.click())
+  await measure('backed up')
+
+  // A new recovery key: a wrong password, then cancelled.
+  await shown.getByRole('button', { name: 'New Recovery Key…' }).click()
+  dialog = shown.getByRole('dialog', { name: 'New Recovery Key' })
+  await saveRecoveryKey(dialog)
+  const keyPassword = dialog.getByLabel('Master password')
+  await type(shown, keyPassword, password('wrong key password'))
+  await dialog.getByRole('button', { name: 'Create Key' }).click()
+  await refused(shown, 'Wrong password.')
+  await type(shown, keyPassword, password('key password cancelled'))
+  shown = await cancelForm(app, dialog)
+  await measure('new recovery key cancelled')
+
+  // Restore: a wrong backup password, then cancelled.
+  await chooseFile(app, backup)
+  await shown.getByRole('button', { name: 'Restore from Backup…' }).click()
+  dialog = shown.getByRole('dialog', { name: 'Restore from Backup' })
+  await dialog.getByRole('button', { name: 'Choose Backup…' }).click()
+  const backupPassword = dialog.getByLabel('Backup password')
+  await type(shown, backupPassword, password('wrong backup password'))
+  await dialog.getByRole('button', { name: 'Open Backup' }).click()
+  await refused(shown, 'Wrong password for this backup.')
+  await type(shown, backupPassword, password('backup password cancelled'))
+  shown = await cancelForm(app, dialog)
+  await measure('restore cancelled')
+
+  // Change the password: a wrong current one, then the change.
+  await shown.getByRole('button', { name: 'Change Master Password…' }).click()
+  await saveRecoveryKey(shown)
+  const fields = ['Current password', 'New password', 'Confirm new password']
+  const change = async (current: string, next: string) => {
+    for (const [field, text] of [
+      [fields[0]!, current],
+      [fields[1]!, next],
+      [fields[2]!, next],
+    ] as const) {
+      await type(shown, shown.getByLabel(field, { exact: true }), text)
+    }
+  }
+  await change(password('wrong current'), password('refused new'))
+  await shown.getByRole('button', { name: 'Change Password' }).click()
+  await refused(shown, 'Wrong password.')
+  await change(DEMO_PASSWORD, password('changed'))
+  const changing = shown.getByRole('button', { name: 'Change Password' })
+  shown = await replacedBy(app, () => changing.click())
+  await measure('password changed')
+
+  shown = await replacedBy(app, () =>
+    sidebar(shown).getByRole('button', { name: 'Lock' }).click(),
+  )
+  await expect(shown.getByLabel('Master password')).toBeVisible()
+  await measure('locked')
+  console.log(`Passwords in the main process, ${process.platform}:`, found)
+  expect(found).toEqual([])
+})
+
+/**
+ * Makes the window the active one and its page the focused view, as a click
+ * would: Windows' text input takes typed text only from an active window.
+ */
+async function activate(app: ElectronApplication): Promise<void> {
+  const focused = await app.evaluate(({ BaseWindow, WebContentsView }) => {
+    const [window] = BaseWindow.getAllWindows()
+    window!.focus()
+    const view = window!.contentView.children.at(-1)
+    if (view instanceof WebContentsView) view.webContents.focus()
+    return window!.isFocused()
+  })
+  if (process.platform === 'win32') expect(focused, 'window active').toBe(true)
+}
 
 /**
  * The recovery key the page shows, read there one character code at a time:
