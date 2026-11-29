@@ -7,10 +7,12 @@ import { matchKey } from '../../src/main/ledger/match-key'
 import { deriveHere, encodePassword } from '../../src/main/vault/kdf'
 import { openKey } from '../../src/main/vault/keys'
 import { newRecoveryKey, readRecovery } from '../../src/main/vault/recovery'
+import { Vault } from '../../src/main/vault/vault'
 import { parseVaultFile } from '../../src/main/vault/vault-file'
 import { readRecoveryKey } from '../../src/shared/recovery-key'
 import { appProcesses, encoded, scanProcesses } from '../support/memory'
 import type { Needles, ProcessScan } from '../support/memory'
+import { FAST } from '../support/vault'
 import {
   cancelForm,
   chooseFile,
@@ -21,6 +23,7 @@ import {
   replacedBy,
   saveRecoveryKey,
   saveTo,
+  test as setupTest,
   sidebar,
   vaultHosts,
 } from './fixtures'
@@ -291,39 +294,92 @@ test('the main process holds no ledger data or key but typed text and a page pri
   expect(residue).toEqual([])
 })
 
+/** A new password of random letters. */
+const newPassword = () =>
+  Array.from(randomBytes(24), (byte) =>
+    String.fromCharCode(97 + (byte % 26)),
+  ).join('')
+
+/**
+ * Types into an empty field, by key, with the window active. Text goes into
+ * an empty field only, and a field that holds text gets no locator action,
+ * so Playwright passes no preview of it through the main process.
+ */
+async function typeInto(
+  app: ElectronApplication,
+  shown: Page,
+  field: Locator,
+  text: string,
+): Promise<void> {
+  await activate(app)
+  await field.focus()
+  await shown.keyboard.type(text)
+  // A count only: the field's text stays on the page.
+  const length = await shown.evaluate(
+    () => (document.activeElement as HTMLInputElement).value.length,
+  )
+  expect(length, 'typed into the field').toBe(text.length)
+  await activate(app)
+}
+
+/**
+ * The passwords typed that the main process holds a copy of, whole or
+ * either half, after it has collected garbage. A control text put there
+ * shows the read found its memory.
+ */
+async function passwordsInMain(
+  app: ElectronApplication,
+  typed: Record<string, string>,
+  point: string,
+  dumps: string,
+): Promise<string[]> {
+  const control = `Control ${randomUUID()}`
+  const pid = await app.evaluate((_electron, value) => {
+    Object.assign(globalThis, { memoryControl: value })
+    process.getBuiltinModule('v8').setFlagsFromString('--expose-gc')
+    ;(process.getBuiltinModule('vm').runInNewContext('gc') as () => void)()
+    return process.pid
+  }, control)
+  // A copy overwritten from its start keeps its end, and one made while
+  // the text was typed holds its start. The vault password's halves are
+  // common words, " passphrase" among Chromium's own strings: it is
+  // counted without its first and its last word.
+  const needles: Needles = {
+    ...encoded('control', control),
+    ...encoded('vault password', DEMO_PASSWORD),
+    ...encoded('vault password end', DEMO_PASSWORD.slice(5)),
+    ...encoded('vault password start', DEMO_PASSWORD.slice(0, -11)),
+  }
+  for (const [name, text] of Object.entries(typed)) {
+    const half = text.length / 2
+    Object.assign(needles, encoded(name, text))
+    Object.assign(needles, encoded(`${name} start`, text.slice(0, half)))
+    Object.assign(needles, encoded(`${name} end`, text.slice(half)))
+  }
+  const [main] = scanProcesses([{ pid, type: 'main' }], needles, dumps)
+  expect(main!.error, point).toBeUndefined()
+  expect(main!.unread ?? 0, point).toBe(0)
+  expect(main!.counts['control ascii'], point).toBeGreaterThan(0)
+  return held(main!.counts)
+}
+
 // Types a new random password into the forms of the locked page and of
 // Settings, by key, and closes each form: refused, cancelled, or done. The
-// page empties the form and, on Windows, overwrites what the system's text
-// input kept, before it sends a password or closes; a form closes with a
-// new page. After each new page and after a lock, the main process holds
-// no copy of any of them, whole or either half. Text goes into an empty
-// field only, and a
-// field that holds text gets no locator action, so Playwright passes no
-// preview of it through the main process. Windows takes typed text only
-// while the window is active.
+// page empties the form and overwrites what Chromium and, on Windows, the
+// system's text input kept, before it sends a password or closes; a form
+// closes with a new page. After each new page and after a lock, the main
+// process holds no copy of any of them, whole or either half. Windows takes
+// typed text only while the window is active.
 test('the main process keeps no password typed into a form once it has closed', async ({
   app,
   page,
 }, testInfo) => {
   test.setTimeout(300_000)
-  const mainPid = await app.evaluate(() => process.pid)
   const typed: Record<string, string> = { 'recovery key': RECOVERY_KEY }
-  /** A new password of random letters, recorded under this name. */
-  const password = (name: string) =>
-    (typed[name] = Array.from(randomBytes(24), (byte) =>
-      String.fromCharCode(97 + (byte % 26)),
-    ).join(''))
-  const type = async (shown: Page, field: Locator, text: string) => {
-    await activate(app)
-    await field.focus()
-    await shown.keyboard.type(text)
-    // A count only: the field's text stays on the page.
-    const length = await shown.evaluate(
-      () => (document.activeElement as HTMLInputElement).value.length,
-    )
-    expect(length, 'typed into the field').toBe(text.length)
-    await activate(app)
-  }
+  /** A new password, recorded under this name. */
+  const password = (name: string) => (typed[name] = newPassword())
+  const type = (shown: Page, field: Locator, text: string) =>
+    typeInto(app, shown, field, text)
   const refused = (shown: Page, message: string) =>
     shown.waitForFunction(
       (message) =>
@@ -332,41 +388,15 @@ test('the main process keeps no password typed into a form once it has closed', 
         ),
       message,
     )
-  const control = `Control ${randomUUID()}`
-  await app.evaluate((_electron, value) => {
-    Object.assign(globalThis, { memoryControl: value })
-  }, control)
   const found: string[] = []
   const measure = async (point: string) => {
-    await app.evaluate(() => {
-      process.getBuiltinModule('v8').setFlagsFromString('--expose-gc')
-      ;(process.getBuiltinModule('vm').runInNewContext('gc') as () => void)()
-    })
-    // A copy overwritten from its start keeps its end, and one made while
-    // the text was typed holds its start. The vault password's halves are
-    // common words, " passphrase" among Chromium's own strings: it is
-    // counted without its first and its last word.
-    const needles: Needles = {
-      ...encoded('control', control),
-      ...encoded('vault password', DEMO_PASSWORD),
-      ...encoded('vault password end', DEMO_PASSWORD.slice(5)),
-      ...encoded('vault password start', DEMO_PASSWORD.slice(0, -11)),
-    }
-    for (const [name, text] of Object.entries(typed)) {
-      const half = text.length / 2
-      Object.assign(needles, encoded(name, text))
-      Object.assign(needles, encoded(`${name} start`, text.slice(0, half)))
-      Object.assign(needles, encoded(`${name} end`, text.slice(half)))
-    }
-    const [main] = scanProcesses(
-      [{ pid: mainPid, type: 'main' }],
-      needles,
+    const names = await passwordsInMain(
+      app,
+      typed,
+      point,
       testInfo.outputPath('dumps'),
     )
-    expect(main!.error, point).toBeUndefined()
-    expect(main!.unread ?? 0, point).toBe(0)
-    expect(main!.counts['control ascii'], point).toBeGreaterThan(0)
-    found.push(...held(main!.counts).map((name) => `${point}: ${name}`))
+    found.push(...names.map((name) => `${point}: ${name}`))
   }
 
   // The locked page: a wrong recovery key, the right one, a new password
@@ -474,6 +504,48 @@ test('the main process keeps no password typed into a form once it has closed', 
   console.log(`Passwords in the main process, ${process.platform}:`, found)
   expect(found).toEqual([])
 })
+
+// The setup page stays when its Restore form closes, since a new page would
+// show a new recovery key; the password typed into the form leaves no copy
+// in the main process all the same.
+setupTest(
+  'the main process keeps no password typed into Restore at setup once it has closed',
+  async ({ app, page }, testInfo) => {
+    const source = new Vault(testInfo.outputPath('backup-source'), {
+      derive: deriveHere,
+      kdf: FAST,
+    })
+    const sourcePassword = newPassword()
+    expect(await source.create(sourcePassword, null)).toEqual({ ok: true })
+    const made = await source.backup(sourcePassword)
+    source.lock()
+    if (!made.ok) throw new Error(made.reason)
+    const backup = testInfo.outputPath('setup.llbackup')
+    writeFileSync(backup, made.file)
+
+    const typed = { 'backup password': newPassword() }
+    await chooseFile(app, backup)
+    await page.getByRole('button', { name: 'Restore from Backup…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Restore from Backup' })
+    await dialog.getByRole('button', { name: 'Choose Backup…' }).click()
+    await typeInto(
+      app,
+      page,
+      dialog.getByLabel('Backup password'),
+      typed['backup password'],
+    )
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    expect(
+      await passwordsInMain(
+        app,
+        typed,
+        'restore cancelled at setup',
+        testInfo.outputPath('dumps'),
+      ),
+    ).toEqual([])
+  },
+)
 
 /**
  * Makes the window the active one and its page the focused view, as a click
