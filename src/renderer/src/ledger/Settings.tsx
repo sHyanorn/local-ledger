@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { Category } from '../../../shared/ledger'
+import type { Place } from '../../../shared/places'
 import { useRecovery } from '../recovery-key'
 import { ChangePassword } from '../screens/ChangePassword'
 import { RestoreDialog } from '../screens/RestoreDialog'
@@ -15,18 +16,33 @@ type Editing = { category?: Category } | null
 
 export function Settings() {
   const categories = useLedger((store) => store.categories)
+  const place = useLedger((store) => store.place)
   const [editing, setEditing] = useState<Editing>(null)
   const [changingPassword, setChangingPassword] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
-  const [backedUp, setBackedUp] = useState(false)
+  const [backedUp, setBackedUp] = useState(place === 'backed-up')
+  const backupStatus = useId()
   const [restoring, setRestoring] = useState(false)
   const [changingKey, setChangingKey] = useState<KeyChange | null>(null)
   // A damaged record counts as a key, so it can be replaced or removed.
   const recovery = useRecovery()
   const keyed = recovery !== null && recovery !== 'none'
 
+  // A form that takes passwords closes with a new page, which keeps nothing
+  // of what was typed, and opens here.
+  const replaceAt = (place: Place) => () =>
+    void window.ledger.page.replace(place)
+  /** Focuses the button that opened the form the last page closed. */
+  const returnTo =
+    (...names: Place[]) =>
+    (button: HTMLButtonElement | null) => {
+      if (!button || !place || !names.includes(place)) return
+      button.focus()
+      useLedger.setState({ place: null })
+    }
+
   if (changingPassword) {
-    return <ChangePassword onCancel={() => setChangingPassword(false)} />
+    return <ChangePassword onCancel={replaceAt('change-password')} />
   }
 
   // A top-level category counts its subcategories' transactions too, as
@@ -84,8 +100,11 @@ export function Settings() {
             <h2 id="security-heading">Security</h2>
             <div className="actions start">
               <button
+                ref={returnTo('back-up', 'backed-up')}
                 type="button"
                 className="secondary"
+                // Read with the focus a new page gives it after a backup.
+                aria-describedby={backupStatus}
                 onClick={() => {
                   setBackedUp(false)
                   setBackingUp(true)
@@ -94,6 +113,7 @@ export function Settings() {
                 Back Up…
               </button>
               <button
+                ref={returnTo('restore')}
                 type="button"
                 className="secondary"
                 onClick={() => setRestoring(true)}
@@ -101,6 +121,7 @@ export function Settings() {
                 Restore from Backup…
               </button>
               <button
+                ref={returnTo('change-password')}
                 type="button"
                 className="secondary"
                 onClick={() => setChangingPassword(true)}
@@ -108,7 +129,7 @@ export function Settings() {
                 Change Master Password…
               </button>
             </div>
-            <p className="muted" role="status">
+            <p id={backupStatus} className="muted" role="status">
               {backedUp ? 'Backup saved.' : ''}
             </p>
           </section>
@@ -119,6 +140,7 @@ export function Settings() {
                 {keyed ? (
                   <>
                     <button
+                      ref={returnTo('new-recovery-key')}
                       type="button"
                       className="secondary"
                       onClick={() => setChangingKey('new')}
@@ -126,6 +148,7 @@ export function Settings() {
                       New Recovery Key…
                     </button>
                     <button
+                      ref={returnTo('remove-recovery-key')}
                       type="button"
                       className="secondary"
                       onClick={() => setChangingKey('remove')}
@@ -135,6 +158,7 @@ export function Settings() {
                   </>
                 ) : (
                   <button
+                    ref={returnTo('create-recovery-key')}
                     type="button"
                     className="secondary"
                     onClick={() => setChangingKey('create')}
@@ -151,21 +175,20 @@ export function Settings() {
         <RestoreDialog
           replacing
           issueKey={keyed}
-          onClose={() => setRestoring(false)}
+          onClose={replaceAt('restore')}
         />
       )}
       {changingKey && (
         <RecoveryKeyDialog
           change={changingKey}
-          onClose={() => setChangingKey(null)}
+          onClose={replaceAt(`${changingKey}-recovery-key`)}
         />
       )}
       {backingUp && (
         <BackupDialog
-          onDone={(saved) => {
-            setBackingUp(false)
-            setBackedUp(saved)
-          }}
+          onDone={(saved) =>
+            void window.ledger.page.replace(saved ? 'backed-up' : 'back-up')
+          }
         />
       )}
       {editing && (

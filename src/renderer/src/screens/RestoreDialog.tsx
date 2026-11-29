@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import type { BackupSummary } from '../../../shared/backup'
 import { PASSWORD_MAX, passwordLength } from '../../../shared/password'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { RecoveryKey } from '../components/RecoveryKey'
+import { usePasswordForm } from '../password-form'
 import { useIssuedKey } from '../recovery-key'
 import { formatDate } from '../ledger/format'
 import { count } from '../ledger/format'
@@ -69,14 +70,9 @@ export function RestoreDialog({
   const ready =
     (!replacing || current !== '') &&
     (!issueKey || (recoveryKey !== null && saved))
-
-  // What the vault host holds for this dialog goes when it closes.
-  useEffect(
-    () => () => {
-      void window.ledger.restore.discard().catch(() => undefined)
-    },
-    [],
-  )
+  const passwordField = useRef<HTMLInputElement>(null)
+  const currentField = useRef<HTMLInputElement>(null)
+  const flush = usePasswordForm()
 
   const run = async (step: () => Promise<void>) => {
     setWorking(true)
@@ -101,37 +97,43 @@ export function RestoreDialog({
       }
     })
 
-  const check = (event: FormEvent) => {
+  const check = async (event: FormEvent) => {
     event.preventDefault()
     if (!password) return
-    if (passwordLength(password) > PASSWORD_MAX) {
-      setPassword('')
+    const sent = password
+    await flush(passwordField.current, setPassword)
+    if (passwordLength(sent) > PASSWORD_MAX) {
       return setProblem(CHECK_PROBLEMS['wrong-password'])
     }
-    void run(async () => {
-      const result = await window.ledger.restore.check(password)
-      setPassword('')
+    await run(async () => {
+      const result = await window.ledger.restore.check(sent)
       if (result.ok) setSummary(result.summary)
       else setProblem(CHECK_PROBLEMS[result.reason])
     })
   }
 
-  const restore = (event: FormEvent) => {
+  const restore = async (event: FormEvent) => {
     event.preventDefault()
     if (!ready) return
-    void run(async () => {
+    const sent = current
+    await flush(currentField.current, setCurrent)
+    await run(async () => {
       const result = await window.ledger.restore.commit(
-        replacing ? current : null,
+        replacing ? sent : null,
         issueKey ? recoveryKey : null,
       )
-      setCurrent('')
       // On success this page is replaced.
       if (!result.ok) setProblem(COMMIT_PROBLEMS[result.reason])
     })
   }
 
-  const close = () => {
-    if (!working) onClose()
+  // What the vault host holds for this dialog goes when it closes.
+  const close = async () => {
+    if (working) return
+    if (summary) await flush(currentField.current, setCurrent)
+    else await flush(passwordField.current, setPassword)
+    await window.ledger.restore.discard().catch(() => undefined)
+    onClose()
   }
 
   const contents = summary
@@ -139,9 +141,9 @@ export function RestoreDialog({
     : null
 
   return (
-    <Dialog title="Restore from Backup" onClose={close}>
+    <Dialog title="Restore from Backup" onClose={() => void close()}>
       {!summary ? (
-        <form className="form" onSubmit={check}>
+        <form className="form" onSubmit={(event) => void check(event)}>
           <div className="file-choice">
             <button
               type="button"
@@ -157,6 +159,7 @@ export function RestoreDialog({
             <label>
               Backup password
               <input
+                ref={passwordField}
                 type="password"
                 autoComplete="off"
                 value={password}
@@ -171,7 +174,7 @@ export function RestoreDialog({
             <button
               type="button"
               className="secondary"
-              onClick={close}
+              onClick={() => void close()}
               disabled={working}
             >
               Cancel
@@ -182,7 +185,7 @@ export function RestoreDialog({
           </div>
         </form>
       ) : (
-        <form className="form" onSubmit={restore}>
+        <form className="form" onSubmit={(event) => void restore(event)}>
           <p>The backup holds {contents}.</p>
           {replacing ? (
             <p className="consequence">
@@ -220,6 +223,7 @@ export function RestoreDialog({
             <label>
               Current master password
               <input
+                ref={currentField}
                 type="password"
                 autoComplete="current-password"
                 value={current}
@@ -234,7 +238,7 @@ export function RestoreDialog({
             <button
               type="button"
               className="secondary"
-              onClick={close}
+              onClick={() => void close()}
               disabled={working}
             >
               Cancel

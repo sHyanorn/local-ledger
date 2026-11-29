@@ -4,6 +4,7 @@ import { PASSWORD_MAX, passwordLength } from '../../../shared/password'
 import { newPasswordProblem } from '../password-rules'
 import { ErrorText } from '../components/ErrorText'
 import { RecoveryKey } from '../components/RecoveryKey'
+import { usePasswordForm } from '../password-form'
 import { useIssuedKey, useRecovery } from '../recovery-key'
 
 export function ChangePassword({ onCancel }: { onCancel: () => void }) {
@@ -23,15 +24,20 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
   const ready = recovery === 'none' || (recoveryKey !== null && saved)
 
   const problem = newPasswordProblem(next, confirm)
-
-  // The page stays to report a failure, without the passwords on screen.
-  const fail = (message: string) => {
-    setRefused(message)
-    setCurrent('')
+  const flush = usePasswordForm()
+  /** Empties the fields, or shows text in the first; empty fields are not a problem to report. */
+  const show = (text: string) => {
+    setCurrent(text)
     setNext('')
     setConfirm('')
     setSubmitted(false)
   }
+  const cancel = async () => {
+    await flush(currentField.current, show)
+    onCancel()
+  }
+
+  // The page stays to report a failure; the fields were emptied before.
   useEffect(() => {
     if (refused) currentField.current?.focus()
   }, [refused])
@@ -42,24 +48,28 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
     // A refusal of the last attempt says nothing about this one.
     setRefused(null)
     if (problem || !current || !ready) return
+    const sent = { current, next }
+    await flush(currentField.current, show)
     // No password that long was ever accepted.
-    if (passwordLength(current) > PASSWORD_MAX) return fail('Wrong password.')
+    if (passwordLength(sent.current) > PASSWORD_MAX) {
+      return setRefused('Wrong password.')
+    }
     setBusy(true)
     try {
       // On success the main process replaces this page.
       const result = await window.ledger.vault.changePassword(
-        current,
-        next,
+        sent.current,
+        sent.next,
         keyed ? recoveryKey : null,
       )
       if (result.ok) return
-      fail(
+      setRefused(
         result.reason === 'wrong-password'
           ? 'Wrong password.'
           : 'The password could not be changed.',
       )
     } catch {
-      fail('The password could not be changed.')
+      setRefused('The password could not be changed.')
     } finally {
       setBusy(false)
     }
@@ -123,7 +133,7 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
           <button
             type="button"
             className="secondary"
-            onClick={onCancel}
+            onClick={() => void cancel()}
             disabled={busy}
           >
             Cancel

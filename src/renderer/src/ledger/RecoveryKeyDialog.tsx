@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { PASSWORD_MAX, passwordLength } from '../../../shared/password'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { RecoveryKey } from '../components/RecoveryKey'
+import { usePasswordForm } from '../password-form'
 import { useIssuedKey } from '../recovery-key'
 
 export type KeyChange = 'create' | 'new' | 'remove'
@@ -35,39 +36,40 @@ export function RecoveryKeyDialog({
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const ready = password !== '' && (removing || (recoveryKey !== null && saved))
+  const field = useRef<HTMLInputElement>(null)
+  const flush = usePasswordForm()
 
-  const close = () => {
-    if (!working) onClose()
+  const close = async () => {
+    if (working) return
+    await flush(field.current, setPassword)
+    onClose()
   }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!ready) return
+    const sent = password
+    await flush(field.current, setPassword)
     // No password that long was ever accepted.
-    if (passwordLength(password) > PASSWORD_MAX) {
-      setPassword('')
-      return setProblem(WRONG_PASSWORD)
-    }
+    if (passwordLength(sent) > PASSWORD_MAX) return setProblem(WRONG_PASSWORD)
     setWorking(true)
     setProblem(null)
     try {
       const result = await window.ledger.vault.setRecoveryKey(
-        password,
+        sent,
         removing ? null : recoveryKey,
       )
-      setPassword('')
       // A lock replaces this page too.
       if (result.ok || result.reason === 'locked') return
       setProblem(result.reason === 'wrong-password' ? WRONG_PASSWORD : FAILED)
     } catch {
-      setPassword('')
       setProblem(FAILED)
     }
     setWorking(false)
   }
 
   return (
-    <Dialog title={TITLES[change]} onClose={close}>
+    <Dialog title={TITLES[change]} onClose={() => void close()}>
       <form className="form" onSubmit={(event) => void submit(event)}>
         {change === 'new' && (
           <p className="consequence">
@@ -89,6 +91,7 @@ export function RecoveryKeyDialog({
         <label>
           Master password
           <input
+            ref={field}
             type="password"
             autoComplete="current-password"
             value={password}
@@ -102,7 +105,7 @@ export function RecoveryKeyDialog({
           <button
             type="button"
             className="secondary"
-            onClick={close}
+            onClick={() => void close()}
             disabled={working}
           >
             Cancel

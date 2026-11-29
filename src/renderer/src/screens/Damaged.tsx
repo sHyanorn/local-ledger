@@ -8,6 +8,8 @@ export function Damaged() {
   const [recovering, setRecovering] = useState(false)
   // A whole record still opens a vault whose password seal is damaged.
   const recovery = useRecovery()
+  // A dialog closes with a new page, which keeps nothing of what was typed.
+  const replacePage = () => void window.ledger.page.replace(null)
   return (
     <main className="gate">
       <section className="panel">
@@ -30,13 +32,9 @@ export function Damaged() {
         )}
       </section>
       {restoring && (
-        <RestoreDialog
-          replacing={false}
-          issueKey
-          onClose={() => setRestoring(false)}
-        />
+        <RestoreDialog replacing={false} issueKey onClose={replacePage} />
       )}
-      {recovering && <RecoverDialog onClose={() => setRecovering(false)} />}
+      {recovering && <RecoverDialog onClose={replacePage} />}
     </main>
   )
 }

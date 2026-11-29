@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useVault, type Reason } from '../store'
 import { ErrorText } from '../components/ErrorText'
+import { usePasswordForm } from '../password-form'
 import { useRecovery } from '../recovery-key'
 import { RecoverDialog } from './RecoverDialog'
 import { RestoreDialog } from './RestoreDialog'
@@ -28,19 +29,27 @@ export function Unlock() {
   // A damaged record counts as a key: it is offered, and says so.
   const recovery = useRecovery()
   const keyed = recovery !== null && recovery !== 'none'
+  const field = useRef<HTMLInputElement>(null)
+  const flush = usePasswordForm()
+  // A dialog closes with a new page, which keeps nothing of what was typed.
+  const replacePage = () => void window.ledger.page.replace(null)
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (password) void unlock(password)
+    if (!password) return
+    const sent = password
+    await flush(field.current, setPassword)
+    await unlock(sent)
   }
 
   return (
     <main className="gate">
-      <form className="panel" onSubmit={submit}>
+      <form className="panel" onSubmit={(event) => void submit(event)}>
         <h1>Local Ledger</h1>
         <label>
           Master password
           <input
+            ref={field}
             type="password"
             autoComplete="current-password"
             value={password}
@@ -77,10 +86,10 @@ export function Unlock() {
           replacing={false}
           locked
           issueKey={keyed}
-          onClose={() => setRestoring(false)}
+          onClose={replacePage}
         />
       )}
-      {recovering && <RecoverDialog onClose={() => setRecovering(false)} />}
+      {recovering && <RecoverDialog onClose={replacePage} />}
     </main>
   )
 }

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { usePasswordForm } from '../password-form'
 import { newPasswordProblem } from '../password-rules'
 import { useVault, type Reason } from '../store'
 import { RestoreDialog } from './RestoreDialog'
@@ -29,20 +30,34 @@ export function Setup() {
 
   const problem = newPasswordProblem(password, confirm)
   const message = submitted && problem ? problem : notice && MESSAGES[notice]
+  const field = useRef<HTMLInputElement>(null)
+  const flush = usePasswordForm()
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
-    if (!problem && recoveryKey && saved) void create(password, recoveryKey)
+    if (problem || !recoveryKey || !saved) return
+    const sent = password
+    await flush(field.current, (text) => {
+      setPassword(text)
+      setConfirm('')
+      setSubmitted(false)
+    })
+    await create(sent, recoveryKey)
   }
 
   return (
     <main className="gate">
-      <form className="panel" onSubmit={submit} noValidate>
+      <form
+        className="panel"
+        onSubmit={(event) => void submit(event)}
+        noValidate
+      >
         <h1>Create a master password</h1>
         <label>
           Master password
           <input
+            ref={field}
             type="password"
             autoComplete="new-password"
             placeholder="A sentence only you would know"
@@ -85,6 +100,7 @@ export function Setup() {
           Restore from Backup…
         </button>
       </form>
+      {/* Closing it keeps this page: a new one would show a new recovery key. */}
       {restoring && (
         <RestoreDialog
           replacing={false}

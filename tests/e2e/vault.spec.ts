@@ -8,6 +8,7 @@ import {
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
+  cancelForm,
   createVault,
   expect,
   expectExited,
@@ -306,9 +307,9 @@ test('a password change that fails says so, and the old password still works', a
   } finally {
     chmodSync(vaultDir(userData), 0o700)
   }
-  await home.getByRole('button', { name: 'Cancel' }).click()
+  const settings = await cancelForm(app, home)
   const locked = await replacedBy(app, () =>
-    home.getByRole('button', { name: 'Lock' }).click(),
+    settings.getByRole('button', { name: 'Lock' }).click(),
   )
   expect(
     await locked.evaluate((next) => window.ledger.vault.unlock(next), NEW),

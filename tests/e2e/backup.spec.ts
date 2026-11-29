@@ -16,6 +16,7 @@ import {
   launch,
   ledgerTest,
   lockScreen,
+  rendererPid,
   replacedBy,
   saveRecoveryKey,
   saveTo,
@@ -43,9 +44,16 @@ ledgerTest(
     await expect(dialog.getByLabel('Master password')).toHaveValue('')
 
     await dialog.getByLabel('Master password').fill(DEMO_PASSWORD)
-    await dialog.getByRole('button', { name: 'Back Up…' }).click()
-    await expect(dialog).toBeHidden()
-    await expect(home.getByRole('status')).toHaveText('Backup saved.')
+    // A backup saved closes the form with a new page, which says so.
+    const backing = await rendererPid(app)
+    const saved = await replacedBy(app, () =>
+      dialog.getByRole('button', { name: 'Back Up…' }).click(),
+    )
+    await expectExited(backing)
+    await expect(saved.getByRole('status')).toHaveText('Backup saved.')
+    const backUp = saved.getByRole('button', { name: 'Back Up…' })
+    await expect(backUp).toBeFocused()
+    await expect(backUp).toHaveAccessibleDescription('Backup saved.')
     const file = readFileSync(path)
     expect(file.subarray(0, 8).toString()).toBe('LLBACKUP')
     // Encrypted: no account names in it.
@@ -106,14 +114,15 @@ ledgerTest(
     // Once it can be saved, the new backup replaces the old one whole.
     await saveTo(app, path)
     await dialog.getByLabel('Master password').fill(DEMO_PASSWORD)
-    await dialog.getByRole('button', { name: 'Back Up…' }).click()
-    await expect(dialog).toBeHidden()
+    const saved = await replacedBy(app, () =>
+      dialog.getByRole('button', { name: 'Back Up…' }).click(),
+    )
     expect(readFileSync(path).equals(first)).toBe(false)
     expect(
       readdirSync(dirname(path)).filter((name) => /llbackup/.test(name)),
     ).toEqual(['kept.llbackup'])
     await chooseFile(app, path)
-    expect(await home.evaluate(() => window.ledger.restore.open())).toEqual({
+    expect(await saved.evaluate(() => window.ledger.restore.open())).toEqual({
       ok: true,
       name: 'kept.llbackup',
     })

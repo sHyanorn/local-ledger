@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { ElectronApplication, Page } from '@playwright/test'
+import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import {
+  cancelForm,
   chooseFile,
   createVault,
   expect,
@@ -106,50 +107,61 @@ for (const scheme of ['light', 'dark'] as const) {
       await newKey.click()
       await expect(keyShown(home)).toBeVisible()
       await scan(home, 'new recovery key')
-      await home.getByRole('button', { name: 'Cancel' }).click()
-      await home.getByRole('button', { name: 'Remove Recovery Key…' }).click()
-      await scan(home, 'remove recovery key')
-      await home.getByRole('button', { name: 'Cancel' }).click()
+      // Each password form closes with a new page.
+      let shown = home
+      const cancel = async (scope: Page | Locator = shown) => {
+        shown = await cancelForm(app, scope)
+        await shown.emulateMedia({ colorScheme: scheme })
+      }
+      await cancel()
+      await shown.getByRole('button', { name: 'Remove Recovery Key…' }).click()
+      await scan(shown, 'remove recovery key')
+      await cancel()
 
       const backup = testInfo.outputPath('a11y.llbackup')
       await saveTo(app, backup)
       expect(
-        await home.evaluate(
+        await shown.evaluate(
           (password) => window.ledger.backup.save(password),
           PASSWORD,
         ),
       ).toEqual({ ok: true })
       await chooseFile(app, backup)
-      await home.getByRole('button', { name: 'Restore from Backup…' }).click()
-      const restoring = home.getByRole('dialog', {
+      await shown.getByRole('button', { name: 'Restore from Backup…' }).click()
+      const restoring = shown.getByRole('dialog', {
         name: 'Restore from Backup',
       })
       await restoring.getByRole('button', { name: 'Choose Backup…' }).click()
       await restoring.getByLabel('Backup password').fill(PASSWORD)
       await restoring.getByRole('button', { name: 'Open Backup' }).click()
       await expect(keyShown(restoring)).toBeVisible()
-      await scan(home, 'restore with a recovery key, confirming')
-      await restoring.getByRole('button', { name: 'Cancel' }).click()
+      await scan(shown, 'restore with a recovery key, confirming')
+      await cancel(restoring)
 
-      await home
+      await shown
         .getByRole('button', { name: 'Change Master Password…' })
         .click()
-      await expect(keyShown(home)).toBeVisible()
-      await scan(home, 'change password with a recovery key')
+      await expect(keyShown(shown)).toBeVisible()
+      await scan(shown, 'change password with a recovery key')
 
-      const locked = await lockScreen(app)
-      await locked.emulateMedia({ colorScheme: scheme })
-      const useKey = locked.getByRole('button', { name: 'Use Recovery Key…' })
-      await expect(useKey).toBeVisible()
-      await scan(locked, 'locked with a recovery key')
-      await useKey.click()
-      const dialog = locked.getByRole('dialog', { name: 'Use Recovery Key' })
+      shown = await lockScreen(app)
+      await shown.emulateMedia({ colorScheme: scheme })
+      await expect(
+        shown.getByRole('button', { name: 'Use Recovery Key…' }),
+      ).toBeVisible()
+      await scan(shown, 'locked with a recovery key')
+      await shown.getByRole('button', { name: 'Use Recovery Key…' }).click()
+      const dialog = shown.getByRole('dialog', { name: 'Use Recovery Key' })
       await dialog.getByLabel('Recovery key', { exact: true }).fill(key)
-      await scan(locked, 'use recovery key')
+      await scan(shown, 'use recovery key')
       await dialog.getByRole('button', { name: 'Continue' }).click()
       await expect(dialog.getByLabel('New master password')).toBeVisible()
-      await scan(locked, 'use recovery key, new password')
-      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await scan(shown, 'use recovery key, new password')
+      await cancel(dialog)
+      const locked = shown
+      const useKey = locked.getByRole('button', { name: 'Use Recovery Key…' })
+      // The new page reads the vault's state once it has loaded.
+      await expect(useKey).toBeVisible()
 
       // A damaged password seal, with the record whole, takes the page to
       // the damaged vault, which offers the key.
@@ -217,49 +229,58 @@ for (const scheme of ['light', 'dark'] as const) {
         home.getByRole('button', { name: 'Create Recovery Key…' }),
       ).toBeVisible()
       await scan(home, 'Settings')
-      await home.getByRole('button', { name: 'Back Up…' }).click()
-      await scan(home, 'backup dialog')
-      await home.getByRole('button', { name: 'Cancel' }).click()
-      await home.getByRole('button', { name: 'Restore from Backup…' }).click()
-      await scan(home, 'restore dialog')
-      await home.getByRole('button', { name: 'Cancel' }).click()
-      await home
+      // Each password form closes with a new page, which opens Settings.
+      let page = home
+      const cancel = async () => {
+        page = await cancelForm(app, page)
+        await page.emulateMedia({ colorScheme: scheme })
+      }
+      await page.getByRole('button', { name: 'Back Up…' }).click()
+      await scan(page, 'backup dialog')
+      await cancel()
+      await page.getByRole('button', { name: 'Restore from Backup…' }).click()
+      await scan(page, 'restore dialog')
+      await cancel()
+      await page
         .getByRole('button', { name: 'Change Master Password…' })
         .click()
-      await scan(home, 'change password')
-      await home.getByRole('button', { name: 'Cancel' }).click()
-      await home.getByRole('button', { name: 'Create Recovery Key…' }).click()
-      await expect(keyShown(home)).toBeVisible()
-      await scan(home, 'create recovery key')
-      await home.getByRole('button', { name: 'Cancel' }).click()
+      await scan(page, 'change password')
+      await cancel()
+      await page.getByRole('button', { name: 'Create Recovery Key…' }).click()
+      await expect(keyShown(page)).toBeVisible()
+      await scan(page, 'create recovery key')
+      await cancel()
+      await scan(page, 'Settings after a form closed')
 
       await chooseFile(app, resolve(__dirname, '../fixtures/csv/westpac.csv'))
-      await nav.getByRole('button', { name: /^Everyday/ }).click()
-      await home.getByRole('button', { name: 'Import CSV…' }).click()
-      await home
+      await sidebar(page)
+        .getByRole('button', { name: /^Everyday/ })
+        .click()
+      await page.getByRole('button', { name: 'Import CSV…' }).click()
+      await page
         .getByRole('group', { name: 'Accounts' })
         .getByRole('combobox')
         .first()
         .selectOption({ label: 'Everyday' })
-      await expect(home.getByText('2 new transactions')).toBeVisible()
-      await scan(home, 'import')
-      await home.getByRole('button', { name: 'Import 2 Transactions' }).click()
+      await expect(page.getByText('2 new transactions')).toBeVisible()
+      await scan(page, 'import')
+      await page.getByRole('button', { name: 'Import 2 Transactions' }).click()
       // Once the rows are in, the page shows the account and Settings lists
       // the import; leaving sooner, the page would come back over Settings.
-      await expect(home.getByText('Imported 2 transactions.')).toBeVisible()
-      await nav.getByRole('button', { name: 'Settings' }).click()
-      await scan(home, 'Settings with an import')
-      await home.getByRole('button', { name: 'Undo…' }).click()
+      await expect(page.getByText('Imported 2 transactions.')).toBeVisible()
+      await sidebar(page).getByRole('button', { name: 'Settings' }).click()
+      await scan(page, 'Settings with an import')
+      await page.getByRole('button', { name: 'Undo…' }).click()
       await expect(
-        home.getByRole('alertdialog', { name: 'Undo Import?' }),
+        page.getByRole('alertdialog', { name: 'Undo Import?' }),
       ).toBeVisible()
-      await scan(home, 'undo import')
-      await home.getByRole('button', { name: 'Cancel' }).click()
+      await scan(page, 'undo import')
+      await page.getByRole('button', { name: 'Cancel' }).click()
 
       const backup = testInfo.outputPath('a11y.llbackup')
       await saveTo(app, backup)
       expect(
-        await home.evaluate(
+        await page.evaluate(
           (password) => window.ledger.backup.save(password),
           DEMO_PASSWORD,
         ),

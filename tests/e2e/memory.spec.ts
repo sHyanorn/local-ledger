@@ -12,6 +12,7 @@ import { readRecoveryKey } from '../../src/shared/recovery-key'
 import { appProcesses, encoded, scanProcesses } from '../support/memory'
 import type { Needles, ProcessScan } from '../support/memory'
 import {
+  cancelForm,
   chooseFile,
   expect,
   expectExited,
@@ -43,7 +44,8 @@ test('the main process holds no ledger data or key but typed text and a page pri
   // On Windows the process Playwright starts is the main process's parent.
   const mainPid = await app.evaluate(() => process.pid)
 
-  // The recovery key, typed and checked; the dialog then closes.
+  // The recovery key, typed and checked; the dialog then closes, with a
+  // new page.
   await page.getByRole('button', { name: 'Use Recovery Key…' }).click()
   const recovering = page.getByRole('dialog', { name: 'Use Recovery Key' })
   await recovering
@@ -51,17 +53,17 @@ test('the main process holds no ledger data or key but typed text and a page pri
     .pressSequentially(RECOVERY_KEY)
   await recovering.getByRole('button', { name: 'Continue' }).click()
   await expect(recovering.getByLabel('New master password')).toBeVisible()
-  await recovering.getByRole('button', { name: 'Cancel' }).click()
+  const relocked = await cancelForm(app, recovering)
 
-  await page.getByLabel('Master password').pressSequentially(DEMO_PASSWORD)
-  const home = await replacedBy(app, () =>
-    page.getByRole('button', { name: 'Unlock' }).click(),
+  await relocked.getByLabel('Master password').pressSequentially(DEMO_PASSWORD)
+  const opened = await replacedBy(app, () =>
+    relocked.getByRole('button', { name: 'Unlock' }).click(),
   )
   // A new recovery key, shown; the dialog closes without it.
-  await sidebar(home).getByRole('button', { name: 'Settings' }).click()
-  await home.getByRole('button', { name: 'New Recovery Key…' }).click()
-  const shownKey = await readKey(home)
-  await home.getByRole('button', { name: 'Cancel' }).click()
+  await sidebar(opened).getByRole('button', { name: 'Settings' }).click()
+  await opened.getByRole('button', { name: 'New Recovery Key…' }).click()
+  const shownKey = await readKey(opened)
+  const home = await cancelForm(app, opened)
   await sidebar(home).getByRole('button', { name: 'All Transactions' }).click()
 
   // Counted by their random part, which the app's lower-case copies keep.

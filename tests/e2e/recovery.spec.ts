@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import {
+  cancelForm,
   createVault,
   expect,
   ledgerTest,
@@ -104,9 +105,9 @@ test('a damaged record is reported by the dialog and pointed out after an unlock
   await expect(dialog.getByRole('alert')).toHaveText(
     'The recovery key record in this vault is damaged.',
   )
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  const relocked = await cancelForm(app, dialog)
 
-  const home = await unlock(app, locked, PASSWORD)
+  const home = await unlock(app, relocked, PASSWORD)
   const notice = home.getByRole('region', { name: 'Recovery key notice' })
   await expect(notice.getByRole('paragraph')).toHaveText(
     'The recovery key record in this vault is damaged. Make a new recovery key in Settings.',

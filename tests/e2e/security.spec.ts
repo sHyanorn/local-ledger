@@ -149,6 +149,7 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
       version: ledger.version,
       commands: methods('commands'),
       vault: methods('vault'),
+      page: methods('page'),
       accounts: methods('accounts'),
       categories: methods('categories'),
       transactions: methods('transactions'),
@@ -170,6 +171,7 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
       'platform',
       'commands',
       'vault',
+      'page',
       'accounts',
       'categories',
       'transactions',
@@ -198,6 +200,7 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
       'takeNotice',
       'unlock',
     ],
+    page: ['replace'],
     accounts: ['archive', 'create', 'delete', 'list', 'update'],
     categories: ['create', 'delete', 'list', 'update'],
     transactions: [

@@ -115,6 +115,13 @@ export async function replacedBy(
   return page
 }
 
+/**
+ * Closes the password form shown with its Cancel button and returns the
+ * page that replaces it.
+ */
+export const cancelForm = (app: ElectronApplication, scope: Page | Locator) =>
+  replacedBy(app, () => scope.getByRole('button', { name: 'Cancel' }).click())
+
 /** The app's sidebar. */
 export const sidebar = (page: Page) =>
   page.getByRole('navigation', { name: 'Ledger' })

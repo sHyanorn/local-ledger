@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { PASSWORD_MAX, passwordLength } from '../../../shared/password'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
+import { usePasswordForm } from '../password-form'
 
 const PROBLEMS = {
   'wrong-password': 'Wrong password.',
@@ -16,35 +17,38 @@ export function BackupDialog({ onDone }: { onDone: (saved: boolean) => void }) {
   const [password, setPassword] = useState('')
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const flush = usePasswordForm()
 
-  const close = () => {
-    if (!working) onDone(false)
+  const close = async () => {
+    if (working) return
+    await flush(field.current, setPassword)
+    onDone(false)
   }
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (!password) return
+    const sent = password
+    await flush(field.current, setPassword)
     // No password that long was ever accepted.
-    if (passwordLength(password) > PASSWORD_MAX) {
-      setPassword('')
+    if (passwordLength(sent) > PASSWORD_MAX) {
       return setProblem(PROBLEMS['wrong-password'])
     }
     setWorking(true)
     setProblem(null)
     try {
-      const result = await window.ledger.backup.save(password)
-      setPassword('')
+      const result = await window.ledger.backup.save(sent)
       if (result.ok) return onDone(true)
       if (result.reason !== 'cancelled') setProblem(PROBLEMS[result.reason])
     } catch {
-      setPassword('')
       setProblem('The backup could not be made.')
     }
     setWorking(false)
   }
 
   return (
-    <Dialog title="Back Up Vault" onClose={close}>
+    <Dialog title="Back Up Vault" onClose={() => void close()}>
       <form className="form" onSubmit={(event) => void save(event)}>
         <p className="muted">
           The backup is encrypted with your current master password. Keep it
@@ -53,6 +57,7 @@ export function BackupDialog({ onDone }: { onDone: (saved: boolean) => void }) {
         <label>
           Master password
           <input
+            ref={field}
             type="password"
             autoComplete="current-password"
             value={password}
@@ -67,7 +72,7 @@ export function BackupDialog({ onDone }: { onDone: (saved: boolean) => void }) {
             type="button"
             className="secondary"
             disabled={working}
-            onClick={close}
+            onClick={() => void close()}
           >
             Cancel
           </button>

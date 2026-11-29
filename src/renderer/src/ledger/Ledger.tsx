@@ -25,8 +25,9 @@ export function Ledger() {
   // Enter and leave fire for every child; count them to know when it left.
   const depth = useRef(0)
 
+  const passwordForm = useLedger((store) => store.passwordForm)
   const carriesFile = (event: DragEvent) =>
-    event.dataTransfer.types.includes('Files')
+    !passwordForm && event.dataTransfer.types.includes('Files')
   const dragEnter = (event: DragEvent) => {
     if (!carriesFile(event)) return
     depth.current++
@@ -82,7 +83,8 @@ export function Ledger() {
   useEffect(
     () =>
       window.ledger.commands.on((command) => {
-        const current = useLedger.getState().view
+        const { view: current, passwordForm } = useLedger.getState()
+        if (passwordForm) return
         switch (command) {
           case 'overview':
           case 'budgets':

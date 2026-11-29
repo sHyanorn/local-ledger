@@ -11,6 +11,7 @@ export function Sidebar() {
   const transfersToReview = useLedger((store) => store.transfersToReview)
   const overBudget = useLedger((store) => store.overBudget)
   const show = useLedger((store) => store.show)
+  const passwordForm = useLedger((store) => store.passwordForm)
   const lock = useVault((store) => store.lock)
   const [adding, setAdding] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -42,7 +43,7 @@ export function Sidebar() {
   )
 
   return (
-    <nav className="sidebar" aria-label="Ledger">
+    <nav className="sidebar" aria-label="Ledger" inert={passwordForm}>
       <NavItem
         selected={view.name === 'overview'}
         onClick={() => show({ name: 'overview' })}

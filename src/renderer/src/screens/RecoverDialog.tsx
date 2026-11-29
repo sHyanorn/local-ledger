@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import type { Results } from '../../../shared/ipc'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
+import { usePasswordForm } from '../password-form'
 import { newPasswordProblem } from '../password-rules'
-import { useVault } from '../store'
 
 const WRONG_KEY = 'Wrong recovery key.'
 const FAILED = 'The password could not be changed.'
@@ -23,15 +23,25 @@ type Refusal = Extract<Results['vault:recover'], { ok: false }>
  */
 export function RecoverDialog({ onClose }: { onClose: () => void }) {
   const [recoveryKey, setRecoveryKey] = useState('')
-  const [opened, setOpened] = useState(false)
+  /** The key, once the host has checked it. */
+  const [opened, setOpened] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [working, setWorking] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const keyField = useRef<HTMLInputElement>(null)
+  const passwordField = useRef<HTMLInputElement>(null)
+  const flush = usePasswordForm()
 
   const problem = newPasswordProblem(password, confirm)
   const message = refused ?? (submitted ? problem : null)
+  /** Empties the password fields, or shows text in the first; empty fields are not a problem to report. */
+  const showPassword = (text: string) => {
+    setPassword(text)
+    setConfirm('')
+    setSubmitted(false)
+  }
 
   const run = async (step: () => Promise<void>) => {
     setWorking(true)
@@ -49,47 +59,43 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
   // and a lock, or a vault that is already open, replaces this one.
   const refuse = ({ reason }: Refusal) => {
     if (reason === 'locked') return
-    if (reason === 'damaged') {
-      onClose()
-      return useVault.setState({ state: 'damaged' })
-    }
+    if (reason === 'damaged') return onClose()
     setRefused(PROBLEMS[reason])
   }
 
-  const check = (event: FormEvent) => {
+  const check = async (event: FormEvent) => {
     event.preventDefault()
     if (!recoveryKey) return
+    const sent = recoveryKey
+    await flush(keyField.current, setRecoveryKey)
     // The channel takes no more; no key is that long.
-    if (recoveryKey.length > 256) {
-      setRecoveryKey('')
-      return setRefused(WRONG_KEY)
-    }
-    void run(async () => {
-      const result = await window.ledger.vault.checkRecoveryKey(recoveryKey)
-      if (result.ok) return setOpened(true)
-      setRecoveryKey('')
+    if (sent.length > 256) return setRefused(WRONG_KEY)
+    await run(async () => {
+      const result = await window.ledger.vault.checkRecoveryKey(sent)
+      if (result.ok) return setOpened(sent)
       refuse(result)
     })
   }
 
-  const recover = (event: FormEvent) => {
+  const recover = async (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
     setRefused(null)
-    if (problem) return
-    void run(async () => {
+    if (problem || opened === null) return
+    const sent = password
+    await flush(passwordField.current, showPassword)
+    await run(async () => {
       // On success the main process replaces this page.
-      const result = await window.ledger.vault.recover(recoveryKey, password)
-      if (result.ok) return
-      setPassword('')
-      setConfirm('')
-      setSubmitted(false)
-      refuse(result)
+      const result = await window.ledger.vault.recover(opened, sent)
+      if (!result.ok) refuse(result)
     })
   }
 
-  const close = () => {
-    if (!working) onClose()
+  const close = async () => {
+    if (working) return
+    if (opened === null) await flush(keyField.current, setRecoveryKey)
+    else await flush(passwordField.current, showPassword)
+    onClose()
   }
 
   const actions = (label: string, enabled: boolean) => (
@@ -97,7 +103,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
       <button
         type="button"
         className="secondary"
-        onClick={close}
+        onClick={() => void close()}
         disabled={working}
       >
         Cancel
@@ -109,12 +115,13 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
   )
 
   return (
-    <Dialog title="Use Recovery Key" onClose={close}>
-      {!opened ? (
-        <form className="form" onSubmit={check}>
+    <Dialog title="Use Recovery Key" onClose={() => void close()}>
+      {opened === null ? (
+        <form className="form" onSubmit={(event) => void check(event)}>
           <label>
             Recovery key
             <input
+              ref={keyField}
               type="password"
               autoComplete="off"
               value={recoveryKey}
@@ -127,10 +134,15 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
           {actions('Continue', recoveryKey !== '')}
         </form>
       ) : (
-        <form className="form" onSubmit={recover} noValidate>
+        <form
+          className="form"
+          onSubmit={(event) => void recover(event)}
+          noValidate
+        >
           <label>
             New master password
             <input
+              ref={passwordField}
               type="password"
               autoComplete="new-password"
               placeholder="A sentence only you would know"
