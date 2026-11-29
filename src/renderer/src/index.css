@@ -238,6 +238,11 @@ textarea:focus {
   overflow-y: auto;
 }
 
+/* Waits for a form that takes passwords; a dialog's backdrop says so already. */
+.ledger:not(:has(dialog[open])) .sidebar[inert] > * {
+  opacity: 0.5;
+}
+
 .sidebar ul {
   display: grid;
   gap: 2px;
