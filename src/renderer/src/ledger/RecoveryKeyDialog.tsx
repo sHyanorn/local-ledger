@@ -41,15 +41,14 @@ export function RecoveryKeyDialog({
 
   const close = async () => {
     if (working) return
-    await flush(field.current, setPassword)
-    onClose()
+    if (await flush(field.current, setPassword)) onClose()
   }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!ready) return
     const sent = password
-    await flush(field.current, setPassword)
+    if (!(await flush(field.current, setPassword))) return
     // No password that long was ever accepted.
     if (passwordLength(sent) > PASSWORD_MAX) return setProblem(WRONG_PASSWORD)
     setWorking(true)

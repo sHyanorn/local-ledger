@@ -33,8 +33,7 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
     setSubmitted(false)
   }
   const cancel = async () => {
-    await flush(currentField.current, show)
-    onCancel()
+    if (await flush(currentField.current, show)) onCancel()
   }
 
   // The page stays to report a failure; the fields were emptied before.
@@ -49,7 +48,7 @@ export function ChangePassword({ onCancel }: { onCancel: () => void }) {
     setRefused(null)
     if (problem || !current || !ready) return
     const sent = { current, next }
-    await flush(currentField.current, show)
+    if (!(await flush(currentField.current, show))) return
     // No password that long was ever accepted.
     if (passwordLength(sent.current) > PASSWORD_MAX) {
       return setRefused('Wrong password.')

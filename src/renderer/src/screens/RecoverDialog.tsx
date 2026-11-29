@@ -59,7 +59,9 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
   // and a lock, or a vault that is already open, replaces this one.
   const refuse = ({ reason }: Refusal) => {
     if (reason === 'locked') return
-    if (reason === 'damaged') return onClose()
+    if (reason === 'damaged') {
+      return void window.ledger.page.replace('damaged')
+    }
     setRefused(PROBLEMS[reason])
   }
 
@@ -67,7 +69,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
     event.preventDefault()
     if (!recoveryKey) return
     const sent = recoveryKey
-    await flush(keyField.current, setRecoveryKey)
+    if (!(await flush(keyField.current, setRecoveryKey))) return
     // The channel takes no more; no key is that long.
     if (sent.length > 256) return setRefused(WRONG_KEY)
     await run(async () => {
@@ -83,7 +85,7 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
     setRefused(null)
     if (problem || opened === null) return
     const sent = password
-    await flush(passwordField.current, showPassword)
+    if (!(await flush(passwordField.current, showPassword))) return
     await run(async () => {
       // On success the main process replaces this page.
       const result = await window.ledger.vault.recover(opened, sent)
@@ -93,9 +95,11 @@ export function RecoverDialog({ onClose }: { onClose: () => void }) {
 
   const close = async () => {
     if (working) return
-    if (opened === null) await flush(keyField.current, setRecoveryKey)
-    else await flush(passwordField.current, showPassword)
-    onClose()
+    const flushed =
+      opened === null
+        ? await flush(keyField.current, setRecoveryKey)
+        : await flush(passwordField.current, showPassword)
+    if (flushed) onClose()
   }
 
   const actions = (label: string, enabled: boolean) => (

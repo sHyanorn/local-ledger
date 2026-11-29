@@ -101,7 +101,7 @@ export function RestoreDialog({
     event.preventDefault()
     if (!password) return
     const sent = password
-    await flush(passwordField.current, setPassword)
+    if (!(await flush(passwordField.current, setPassword))) return
     if (passwordLength(sent) > PASSWORD_MAX) {
       return setProblem(CHECK_PROBLEMS['wrong-password'])
     }
@@ -116,7 +116,7 @@ export function RestoreDialog({
     event.preventDefault()
     if (!ready) return
     const sent = current
-    await flush(currentField.current, setCurrent)
+    if (!(await flush(currentField.current, setCurrent))) return
     await run(async () => {
       const result = await window.ledger.restore.commit(
         replacing ? sent : null,
@@ -130,8 +130,10 @@ export function RestoreDialog({
   // What the vault host holds for this dialog goes when it closes.
   const close = async () => {
     if (working) return
-    if (summary) await flush(currentField.current, setCurrent)
-    else await flush(passwordField.current, setPassword)
+    const flushed = summary
+      ? await flush(currentField.current, setCurrent)
+      : await flush(passwordField.current, setPassword)
+    if (!flushed) return
     await window.ledger.restore.discard().catch(() => undefined)
     onClose()
   }

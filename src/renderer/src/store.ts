@@ -1,6 +1,11 @@
 import { create } from 'zustand'
 import type { Results, VaultState } from '../../shared/ipc'
 import { PASSWORD_MAX, passwordLength } from '../../shared/password'
+import { isPlace } from '../../shared/places'
+
+const fragment = location.hash.slice(1)
+/** Where this page opened, in place of one whose form closed. */
+export const opened = isPlace(fragment) ? fragment : null
 
 export type Reason<C extends 'vault:create' | 'vault:unlock'> = Extract<
   Results[C],
@@ -30,7 +35,11 @@ export const useVault = create<VaultStore>((set) => ({
   notice: null,
   load: async () => {
     try {
-      set({ state: await window.ledger.vault.status() })
+      const state = await window.ledger.vault.status()
+      // A vault an unlock found damaged can still read as locked.
+      set({
+        state: state === 'locked' && opened === 'damaged' ? 'damaged' : state,
+      })
     } catch {
       set({ state: 'unreadable' })
     }

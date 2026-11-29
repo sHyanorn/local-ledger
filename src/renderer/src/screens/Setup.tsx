@@ -38,12 +38,12 @@ export function Setup() {
     setSubmitted(true)
     if (problem || !recoveryKey || !saved) return
     const sent = password
-    await flush(field.current, (text) => {
+    const flushed = await flush(field.current, (text) => {
       setPassword(text)
       setConfirm('')
       setSubmitted(false)
     })
-    await create(sent, recoveryKey)
+    if (flushed) await create(sent, recoveryKey)
   }
 
   return (

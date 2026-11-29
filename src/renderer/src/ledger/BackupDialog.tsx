@@ -22,15 +22,14 @@ export function BackupDialog({ onDone }: { onDone: (saved: boolean) => void }) {
 
   const close = async () => {
     if (working) return
-    await flush(field.current, setPassword)
-    onDone(false)
+    if (await flush(field.current, setPassword)) onDone(false)
   }
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (!password) return
     const sent = password
-    await flush(field.current, setPassword)
+    if (!(await flush(field.current, setPassword))) return
     // No password that long was ever accepted.
     if (passwordLength(sent) > PASSWORD_MAX) {
       return setProblem(PROBLEMS['wrong-password'])

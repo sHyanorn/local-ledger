@@ -31,15 +31,18 @@ export function Unlock() {
   const keyed = recovery !== null && recovery !== 'none'
   const field = useRef<HTMLInputElement>(null)
   const flush = usePasswordForm()
-  // A dialog closes with a new page, which keeps nothing of what was typed.
+  // A dialog closes with a new page, which keeps nothing of what was typed;
+  // the field is emptied first, since the dialog makes it unreachable.
   const replacePage = () => void window.ledger.page.replace(null)
+  const open = async (dialog: (open: boolean) => void) => {
+    if (await flush(field.current, setPassword)) dialog(true)
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!password) return
     const sent = password
-    await flush(field.current, setPassword)
-    await unlock(sent)
+    if (await flush(field.current, setPassword)) await unlock(sent)
   }
 
   return (
@@ -66,7 +69,7 @@ export function Unlock() {
           <button
             type="button"
             className="link"
-            onClick={() => setRecovering(true)}
+            onClick={() => void open(setRecovering)}
             disabled={busy}
           >
             Use Recovery Key…
@@ -75,7 +78,7 @@ export function Unlock() {
         <button
           type="button"
           className="link"
-          onClick={() => setRestoring(true)}
+          onClick={() => void open(setRestoring)}
           disabled={busy}
         >
           Restore from Backup…

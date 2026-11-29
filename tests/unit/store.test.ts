@@ -11,6 +11,7 @@ const vault = {
   changePassword: vi.fn(),
 }
 vi.stubGlobal('window', { ledger: { version: 'test', vault } })
+vi.stubGlobal('location', { hash: '' })
 const { useVault } = await import('../../src/renderer/src/store')
 
 beforeEach(() => {

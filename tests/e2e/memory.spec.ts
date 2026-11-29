@@ -291,13 +291,13 @@ test('the main process holds no ledger data or key but typed text and a page pri
   expect(residue).toEqual([])
 })
 
-// Types a new random password into each form of the locked page and of
+// Types a new random password into the forms of the locked page and of
 // Settings, by key, and closes each form: refused, cancelled, or done. The
 // page empties the form and, on Windows, overwrites what the system's text
 // input kept, before it sends a password or closes; a form closes with a
 // new page. After each new page and after a lock, the main process holds
-// no copy of any of them, whole or its second half: a copy overwritten
-// from its start keeps its end. Text goes into an empty field only, and a
+// no copy of any of them, whole or either half. Text goes into an empty
+// field only, and a
 // field that holds text gets no locator action, so Playwright passes no
 // preview of it through the main process. Windows takes typed text only
 // while the window is active.
@@ -317,6 +317,12 @@ test('the main process keeps no password typed into a form once it has closed', 
     await activate(app)
     await field.focus()
     await shown.keyboard.type(text)
+    // A count only: the field's text stays on the page.
+    const length = await shown.evaluate(
+      () => (document.activeElement as HTMLInputElement).value.length,
+    )
+    expect(length, 'typed into the field').toBe(text.length)
+    await activate(app)
   }
   const refused = (shown: Page, message: string) =>
     shown.waitForFunction(
@@ -336,17 +342,21 @@ test('the main process keeps no password typed into a form once it has closed', 
       process.getBuiltinModule('v8').setFlagsFromString('--expose-gc')
       ;(process.getBuiltinModule('vm').runInNewContext('gc') as () => void)()
     })
-    // Whole only: its second half, " passphrase", is also Chromium's.
+    // A copy overwritten from its start keeps its end, and one made while
+    // the text was typed holds its start. The vault password's halves are
+    // common words, " passphrase" among Chromium's own strings: it is
+    // counted without its first and its last word.
     const needles: Needles = {
       ...encoded('control', control),
       ...encoded('vault password', DEMO_PASSWORD),
+      ...encoded('vault password end', DEMO_PASSWORD.slice(5)),
+      ...encoded('vault password start', DEMO_PASSWORD.slice(0, -11)),
     }
     for (const [name, text] of Object.entries(typed)) {
+      const half = text.length / 2
       Object.assign(needles, encoded(name, text))
-      Object.assign(
-        needles,
-        encoded(`${name} tail`, text.slice(text.length / 2)),
-      )
+      Object.assign(needles, encoded(`${name} start`, text.slice(0, half)))
+      Object.assign(needles, encoded(`${name} end`, text.slice(half)))
     }
     const [main] = scanProcesses(
       [{ pid: mainPid, type: 'main' }],
@@ -354,6 +364,7 @@ test('the main process keeps no password typed into a form once it has closed', 
       testInfo.outputPath('dumps'),
     )
     expect(main!.error, point).toBeUndefined()
+    expect(main!.unread ?? 0, point).toBe(0)
     expect(main!.counts['control ascii'], point).toBeGreaterThan(0)
     found.push(...held(main!.counts).map((name) => `${point}: ${name}`))
   }
@@ -373,6 +384,16 @@ test('the main process keeps no password typed into a form once it has closed', 
   await type(page, newField, password('recovered'))
   let shown = await cancelForm(app, dialog)
   await measure('recovery key cancelled')
+
+  // Typed, not sent, and left for a form that closes before it asks for any.
+  await type(
+    shown,
+    shown.getByLabel('Master password'),
+    password('unlock left'),
+  )
+  await shown.getByRole('button', { name: 'Restore from Backup…' }).click()
+  shown = await cancelForm(app, shown)
+  await measure('restore cancelled on the locked page')
 
   const unlockField = shown.getByLabel('Master password')
   await type(shown, unlockField, password('wrong unlock'))
@@ -463,10 +484,11 @@ async function activate(app: ElectronApplication): Promise<void> {
     const [window] = BaseWindow.getAllWindows()
     window!.focus()
     const view = window!.contentView.children.at(-1)
-    if (view instanceof WebContentsView) view.webContents.focus()
-    return window!.isFocused()
+    if (!(view instanceof WebContentsView)) return false
+    view.webContents.focus()
+    return window!.isFocused() && view.webContents.isFocused()
   })
-  if (process.platform === 'win32') expect(focused, 'window active').toBe(true)
+  if (process.platform === 'win32') expect(focused, 'page active').toBe(true)
 }
 
 /**

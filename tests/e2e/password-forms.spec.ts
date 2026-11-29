@@ -1,7 +1,10 @@
 // A form that takes passwords empties its fields before it sends them or
 // closes, and closes with a new page in a new process (SECURITY_DESIGN,
 // Memory), which opens where the form was opened.
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import { newRecoveryKey } from '../../src/main/vault/recovery'
 import {
   cancelForm,
@@ -22,7 +25,7 @@ const openSettings = (page: Page) =>
 
 const menu = (app: ElectronApplication, id: string) =>
   app.evaluate(({ Menu }, id) => {
-    Menu.getApplicationMenu()?.getMenuItemById(id)?.click()
+    Menu.getApplicationMenu()!.getMenuItemById(id)!.click()
   }, id)
 
 /** Closes the form with Cancel, or Escape, and checks the page that replaces it. */
@@ -83,6 +86,42 @@ ledgerTest.describe('with a recovery key', () => {
   )
 
   ledgerTest(
+    'the locked page empties its field before a form opens over it',
+    async ({ page }) => {
+      await page.getByLabel('Master password').fill('a fake typed')
+      await page.getByRole('button', { name: 'Restore from Backup…' }).click()
+      await expect(
+        page.getByRole('dialog', { name: 'Restore from Backup' }),
+      ).toBeVisible()
+      await expect(page.getByLabel('Master password')).toHaveValue('')
+    },
+  )
+
+  ledgerTest(
+    'the damaged page closes a form with a new damaged page',
+    async ({ app, page, userData }) => {
+      // A damaged password seal: the files read, and an unlock finds it.
+      const path = join(userData, 'vault', 'vault.json')
+      const json = JSON.parse(readFileSync(path, 'utf8')) as {
+        key: { sealed: string }
+      }
+      const { sealed } = json.key
+      json.key.sealed = `${sealed[0] === 'A' ? 'B' : 'A'}${sealed.slice(1)}`
+      writeFileSync(path, JSON.stringify(json))
+      await page.getByLabel('Master password').fill(DEMO_PASSWORD)
+      await page.getByRole('button', { name: 'Unlock' }).click()
+      const heading = { name: 'This vault cannot be opened' }
+      await expect(page.getByRole('heading', heading)).toBeVisible()
+      await page.getByRole('button', { name: 'Use Recovery Key…' }).click()
+      const damaged = await cancelForm(
+        app,
+        page.getByRole('dialog', { name: 'Use Recovery Key' }),
+      )
+      await expect(damaged.getByRole('heading', heading)).toBeVisible()
+    },
+  )
+
+  ledgerTest(
     'the locked page closes a recovery key form with a new locked page',
     async ({ app, page }) => {
       await page.getByRole('button', { name: 'Use Recovery Key…' }).click()
@@ -116,8 +155,23 @@ ledgerTest(
     })
     await expect(heading).toBeVisible()
     await expect(sidebar(home)).toHaveJSProperty('inert', true)
+    // Counts the commands the page receives, so the checks follow them.
+    await home.evaluate(() => {
+      const page = window as unknown as { commands: number }
+      page.commands = 0
+      window.ledger.commands.on(() => page.commands++)
+    })
     await menu(app, 'overview')
     await menu(app, 'new-transaction')
+    await home.waitForFunction(
+      () => (window as unknown as { commands: number }).commands === 2,
+    )
+    await home.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    )
     await expect(heading).toBeVisible()
     await expect(home.getByRole('dialog')).toHaveCount(0)
 

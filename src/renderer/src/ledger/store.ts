@@ -5,7 +5,8 @@ import type { ImportFile } from '../../../shared/imports'
 import { formatAmount } from '../../../shared/money'
 import { formatMonth, monthOf } from './format'
 import type { Account, Category } from '../../../shared/ledger'
-import { isPlace, type Place } from '../../../shared/places'
+import { inSettings, type SettingsPlace } from '../../../shared/places'
+import { opened } from '../store'
 
 type View =
   | { name: 'overview' }
@@ -37,7 +38,7 @@ interface LedgerStore {
   /** A form that takes passwords is open; the view stays until it closes. */
   passwordForm: boolean
   /** Where in Settings this page opened, in place of one a form closed. */
-  place: Place | null
+  place: SettingsPlace | null
   /** A menu command for the transaction list, waiting for it to act. */
   request: { command: 'new-transaction' | 'find'; id: number } | null
   ask(command: 'new-transaction' | 'find'): void
@@ -56,8 +57,7 @@ interface LedgerStore {
 
 let refreshes = 0
 
-const fragment = location.hash.slice(1)
-const opened = isPlace(fragment) ? fragment : null
+const place = inSettings(opened) ? opened : null
 
 export const useLedger = create<LedgerStore>((set, get) => ({
   accounts: [],
@@ -69,10 +69,10 @@ export const useLedger = create<LedgerStore>((set, get) => ({
   setNotice: (notice) => set({ notice }),
   budgetNotice: null,
   setBudgetNotice: (budgetNotice) => set({ budgetNotice }),
-  view: opened ? { name: 'settings' } : { name: 'overview' },
+  view: place ? { name: 'settings' } : { name: 'overview' },
   show: (view) => set({ view }),
   passwordForm: false,
-  place: opened,
+  place,
   request: null,
   ask: (command) =>
     set(({ request }) => ({

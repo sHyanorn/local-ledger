@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import type { Category } from '../../../shared/ledger'
-import type { Place } from '../../../shared/places'
+import type { SettingsPlace } from '../../../shared/places'
 import { useRecovery } from '../recovery-key'
 import { ChangePassword } from '../screens/ChangePassword'
 import { RestoreDialog } from '../screens/RestoreDialog'
@@ -30,11 +30,11 @@ export function Settings() {
 
   // A form that takes passwords closes with a new page, which keeps nothing
   // of what was typed, and opens here.
-  const replaceAt = (place: Place) => () =>
+  const replaceAt = (place: SettingsPlace) => () =>
     void window.ledger.page.replace(place)
   /** Focuses the button that opened the form the last page closed. */
   const returnTo =
-    (...names: Place[]) =>
+    (...names: SettingsPlace[]) =>
     (button: HTMLButtonElement | null) => {
       if (!button || !place || !names.includes(place)) return
       button.focus()
