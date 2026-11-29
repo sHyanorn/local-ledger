@@ -67,9 +67,12 @@
 - [x] A memory test reads every process of the app on Linux, Windows and macOS, unlocked, after a lock and 30 s later, and fails if the main process, or any process after a lock, holds vault data, the password or a key beyond the copies SECURITY_DESIGN lists
 - [x] Docs: what each process holds in memory, and what 0.2.1 left there after a lock
 
-## Nice to have
-- [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
-- [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples
+## 0.4.0 Archiving and the recovery key
 - [x] Archive an account: hide it from lists while keeping its transactions (D048)
 - [x] Recovery key: a random key, shown once, that also seals the data key (D049, D050)
 - [x] A form that takes a password overwrites what Chromium and Windows keep of it, and, but for Restore at setup, closes with a new page (D051)
+- [x] The code review's fixes: `vault.json` is written whole, and tests and checks fail when what they name breaks
+
+## Nice to have
+- [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
+- [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples
