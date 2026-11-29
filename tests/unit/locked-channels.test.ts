@@ -17,12 +17,13 @@ import { channels, type Channel, type Payload } from '../../src/shared/ipc'
 import { mainServices } from '../support/services'
 import { FAST, PASSWORD } from '../support/vault'
 
-/** Channels that answer while locked: the vault's own, and a restore. */
+/** Channels that answer while locked: the vault's own, a restore, and a new page. */
 const ANSWER_WHILE_LOCKED = [
   'vault:status',
   'vault:create',
   'vault:unlock',
   'vault:lock',
+  'page:replace',
   'vault:change-password',
   'vault:take-notice',
   'vault:new-recovery-key',

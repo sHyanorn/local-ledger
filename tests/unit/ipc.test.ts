@@ -119,26 +119,30 @@ describe('dispatch', () => {
 
 describe('ipcMain', () => {
   const lock = vi.fn()
+  const replace = vi.fn()
   const connect = vi.fn()
   /** The listeners the main process puts on ipcMain. */
   function listen(devOrigin?: string) {
     vi.mocked(ipcMain.handle).mockClear()
     vi.mocked(ipcMain.on).mockClear()
-    listenToPages(devOrigin, { lock, connect })
+    listenToPages(devOrigin, { lock, replace, connect })
     expect(vi.mocked(ipcMain.handle).mock.calls.map(([name]) => name)).toEqual([
       'vault:lock',
+      'page:replace',
     ])
     expect(vi.mocked(ipcMain.on).mock.calls.map(([name]) => name)).toEqual([
       'vault:port',
     ])
     return {
       lock: vi.mocked(ipcMain.handle).mock.calls[0]![1],
+      replace: vi.mocked(ipcMain.handle).mock.calls[1]![1],
       port: vi.mocked(ipcMain.on).mock.calls[0]![1],
     }
   }
   const frame = (origin: string) => ({ origin, postMessage: vi.fn() })
   beforeEach(() => {
     lock.mockClear()
+    replace.mockClear()
     connect.mockClear()
   })
 
@@ -147,16 +151,45 @@ describe('ipcMain', () => {
     expect(lock).toHaveBeenCalledOnce()
   })
 
+  it.each([null, 'back-up', 'remove-recovery-key'])(
+    'replaces the page that asks, to open at %s',
+    async (place) => {
+      const page = { id: 7 }
+      await listen().replace(
+        { senderFrame: frame(APP), sender: page } as never,
+        place,
+      )
+      expect(replace).toHaveBeenCalledExactlyOnceWith(page, place)
+    },
+  )
+
+  it.each([undefined, 'overview', 'settings', { place: 'back-up' }])(
+    'refuses to replace the page to open at %j',
+    (payload) => {
+      expect(() =>
+        listen().replace(
+          { senderFrame: frame(APP), sender: { id: 7 } } as never,
+          payload,
+        ),
+      ).toThrow(/^invalid-argument$/)
+      expect(replace).not.toHaveBeenCalled()
+    },
+  )
+
   it.each(['https://example.com', 'null', 'app://other', 'file://'])(
-    'refuses a lock or a port to a sender from %s',
+    'refuses a lock, a new page or a port to a sender from %s',
     async (origin) => {
       const listeners = listen()
       const sender = frame(origin)
       expect(() =>
         listeners.lock({ senderFrame: sender } as never, undefined),
       ).toThrow(/^forbidden$/)
+      expect(() =>
+        listeners.replace({ senderFrame: sender } as never, null),
+      ).toThrow(/^forbidden$/)
       listeners.port({ senderFrame: sender } as never)
       expect(lock).not.toHaveBeenCalled()
+      expect(replace).not.toHaveBeenCalled()
       expect(connect).not.toHaveBeenCalled()
       expect(sender.postMessage).not.toHaveBeenCalled()
     },

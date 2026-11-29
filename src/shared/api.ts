@@ -2,6 +2,7 @@ import type { ImportTarget, Mapping, Encoding } from './imports'
 import type { Results, VaultState } from './ipc'
 import type { RuleFields, RuleMatch } from './rules'
 import type { Command } from './commands'
+import type { Place } from './places'
 import type { ExportFormat } from './export'
 import type { Settings } from './settings'
 import type { Currency } from './money'
@@ -61,6 +62,14 @@ export interface LedgerApi {
       password: string,
       recoveryKey: string | null,
     ): Promise<Results['vault:set-recovery-key']>
+  }
+  readonly page: {
+    /**
+     * Has the main process show a new page in place of this one, which ends
+     * with its process; the new page opens at the place given, or with null
+     * where the vault's state puts it.
+     */
+    replace(place: Place | null): Promise<void>
   }
   readonly accounts: {
     list(): Promise<Results['accounts:list']>

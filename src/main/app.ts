@@ -62,7 +62,14 @@ export function startApp(): void {
         lock()
       })
     }
-    listenToPages(devOrigin, { lock, connect: (port) => host.connect(port) })
+    listenToPages(devOrigin, {
+      lock,
+      // Only the page shown: one that a lock has replaced may still ask.
+      replace: (page, place) => {
+        if (window && page.id === window.contents?.id) window.replaceView(place)
+      },
+      connect: (port) => host.connect(port),
+    })
     open()
     if (!app.isPackaged) {
       exposeTestHooks({

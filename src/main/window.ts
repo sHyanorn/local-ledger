@@ -1,5 +1,6 @@
 import { BaseWindow, nativeTheme, WebContentsView } from 'electron'
 import type { WebContents, WebPreferences } from 'electron'
+import type { Place } from '../shared/places'
 
 /**
  * The app window. Its page lives in a view that is replaced, renderer
@@ -44,9 +45,10 @@ export class AppWindow {
 
   /**
    * Loads the page in a new view and closes the old one with its process,
-   * also when the new one cannot be made.
+   * also when the new one cannot be made. The new page reads the place it
+   * opens at from the URL's fragment.
    */
-  replaceView(): void {
+  replaceView(place: Place | null = null): void {
     const old = this.#view
     this.#view = null
     try {
@@ -64,7 +66,9 @@ export class AppWindow {
           this.window.show()
         })
       }
-      void view.webContents.loadURL(this.#url)
+      void view.webContents.loadURL(
+        place === null ? this.#url : `${this.#url}#${place}`,
+      )
     } finally {
       if (old) {
         this.window.contentView.removeChildView(old)

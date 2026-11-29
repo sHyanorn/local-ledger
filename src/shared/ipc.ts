@@ -1,5 +1,6 @@
 // Channels between the preload and the vault host, with the schema the host
-// validates each payload against; vault:lock alone goes to the main process.
+// validates each payload against; vault:lock and page:replace go to the main
+// process.
 import { z } from 'zod'
 import {
   accountFields,
@@ -28,6 +29,7 @@ import type {
   TransactionPage,
 } from './ledger'
 import { PASSWORD_MAX, PASSWORD_MIN, passwordLength } from './password'
+import { PLACES } from './places'
 import { isRecoveryKey } from './recovery-key'
 
 // Bounds the work done before normalization; NFKC can lengthen a string.
@@ -62,6 +64,7 @@ export const channels = {
   }),
   'vault:unlock': z.strictObject({ password: givenPassword }),
   'vault:lock': z.undefined(),
+  'page:replace': z.enum(PLACES).nullable(),
   'vault:change-password': z.strictObject({
     current: givenPassword,
     next: newPassword,
@@ -178,6 +181,7 @@ export interface Results {
     'wrong-password' | 'no-vault' | 'damaged' | 'newer' | 'locked'
   >
   'vault:lock': void
+  'page:replace': void
   'vault:change-password': Outcome<'wrong-password' | 'locked' | 'damaged'>
   'vault:take-notice': Notice | null
   'vault:new-recovery-key': string

@@ -87,6 +87,9 @@ const api: LedgerApi = {
     setRecoveryKey: (password, recoveryKey) =>
       invoke('vault:set-recovery-key', { password, recoveryKey }),
   },
+  page: {
+    replace: (place) => ipcRenderer.invoke('page:replace', place),
+  },
   accounts: {
     list: () => invoke('accounts:list', undefined),
     create: (fields) => invoke('accounts:create', fields),
