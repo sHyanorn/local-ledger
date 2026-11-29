@@ -42,6 +42,15 @@ export function Dialog({
       role={description ? 'alertdialog' : undefined}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
+      // Escape goes to onClose, not to the browser: a dialog that refused a
+      // close with no user activation since cannot refuse the next, and would
+      // close under a form still at work.
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }}
       onCancel={(event) => {
         event.preventDefault()
         onClose()

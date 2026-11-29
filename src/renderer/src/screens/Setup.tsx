@@ -32,18 +32,24 @@ export function Setup() {
   const message = submitted && problem ? problem : notice && MESSAGES[notice]
   const field = useRef<HTMLInputElement>(null)
   const flush = usePasswordForm()
+  /** Shows text in the first field and empties the second. */
+  const show = (text: string) => {
+    setPassword(text)
+    setConfirm('')
+    setSubmitted(false)
+  }
+  // A restore that succeeds replaces this page, and Restore makes the fields
+  // unreachable, so they are emptied first.
+  const restore = async () => {
+    if (await flush(field.current, show)) setRestoring(true)
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setSubmitted(true)
     if (problem || !recoveryKey || !saved) return
     const sent = password
-    const flushed = await flush(field.current, (text) => {
-      setPassword(text)
-      setConfirm('')
-      setSubmitted(false)
-    })
-    if (flushed) await create(sent, recoveryKey)
+    if (await flush(field.current, show)) await create(sent, recoveryKey)
   }
 
   return (
@@ -94,7 +100,7 @@ export function Setup() {
         <button
           type="button"
           className="link"
-          onClick={() => setRestoring(true)}
+          onClick={() => void restore()}
           disabled={busy}
         >
           Restore from Backup…

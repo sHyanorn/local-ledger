@@ -22,15 +22,6 @@ document.addEventListener(
 )
 
 let flushing = false
-// A second Escape would close the dialog under the flush: one without user
-// activation between them cannot be cancelled.
-document.addEventListener(
-  'keydown',
-  (event) => {
-    if (flushing && event.key === 'Escape') event.preventDefault()
-  },
-  true,
-)
 
 /** Two frames: the page has drawn, and sent its text input state, since. */
 const frames = () =>
@@ -52,14 +43,14 @@ function show(input: HTMLInputElement, text: string): void {
  * kept outside the page. Chromium in the main process keeps, for each
  * field, the last text it showed while focused, written over in place; on
  * Windows the system's text input keeps the focused field's text too. Each
- * takes the next text a focused field shows. So each field typed into
- * shows a filler as long as anything typed into the form, focused, then
- * the first field shows it again, then nothing. Windows takes text only
- * while the window is active. `set` puts its text in the first field and
- * empties the others. Run it before a form sends its passwords or closes,
- * with the fields enabled; copies held for the page itself go only when the
- * page is replaced. Resolves false, at once, while another flush runs: the
- * action that asked is dropped.
+ * takes the next text a focused field shows. So every field typed into
+ * shows a filler as long as anything typed into the form and is focused in
+ * turn, then the first field shows it again, then nothing. Windows takes
+ * text only while the window is active. `set` puts its text in the first
+ * field and empties the others. Run it before a form sends its passwords
+ * or closes, with the fields enabled; copies held for the page itself go
+ * only when the page is replaced. Resolves false, at once, while another
+ * flush runs: the action that asked is dropped.
  */
 async function flush(
   field: HTMLInputElement | null,
@@ -76,10 +67,13 @@ async function flush(
   flushing = true
   const filler = 'x'.repeat(longest)
   try {
+    // In every field at once, so no check of the form sees two texts that
+    // differ; transparent, since the dots would flicker.
     for (const input of fields) {
-      // Shown for two frames; the dots would flicker.
       input.style.color = 'transparent'
       show(input, filler)
+    }
+    for (const input of fields) {
       input.focus()
       await frames()
     }
