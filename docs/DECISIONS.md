@@ -60,6 +60,7 @@
 - Date: 2026-11-08
 - Decision: as vault-share D011. npm dependencies at exact versions, GitHub Actions at commit SHAs of their latest major, runner images by name (ubuntu-24.04, windows-2025, macos-15), Dependabot weekly for npm and Actions, and `npm audit --audit-level=high` in CI
 - Known: `npm audit` reports a moderate ReDoS advisory for minimatch, which electron-builder uses at build time only
+- Update 2026-12-16: `overrides` in package.json holds tar at 8.1.9, since electron-builder 26 asks for tar 7, whose high advisories are fixed only in tar 8; the override goes once electron-builder accepts tar 8
 
 ## D012 Self-test switch
 - Date: 2026-11-08
