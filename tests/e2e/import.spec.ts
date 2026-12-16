@@ -161,6 +161,50 @@ ledgerTest(
 )
 
 ledgerTest(
+  'counts the possible duplicates left out, and asks before importing without them',
+  async ({ app, home }, testInfo) => {
+    const accountId = await everydayId(home)
+    await home.evaluate(async (accountId) => {
+      await window.ledger.transactions.create({
+        accountId,
+        date: '2026-05-12',
+        amountCents: -437,
+        description: 'Fake Coffee',
+        categoryId: null,
+        notes: '',
+      })
+    }, accountId)
+    const path = testInfo.outputPath('bus.csv')
+    writeFileSync(
+      path,
+      '13/05/2026,-4.37,Fake Bus Fare,100.00\n13/05/2026,-20.00,Fake Meal,100.00\n',
+    )
+    await chooseFile(app, path)
+    await sidebar(home)
+      .getByRole('button', { name: /^Everyday/ })
+      .click()
+    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await expect(
+      home.getByText('1 possible duplicate not selected · -$4.37'),
+    ).toBeVisible()
+
+    await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
+    const confirm = home.getByRole('alertdialog', {
+      name: 'Skip Possible Duplicates?',
+    })
+    await expect(confirm).toContainText(
+      '1 possible duplicate (-$4.37) will not be imported.',
+    )
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(confirm).toBeHidden()
+
+    await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
+    await confirm.getByRole('button', { name: 'Import 1 Transaction' }).click()
+    await expect(home.getByText('Imported 1 transaction.')).toBeVisible()
+  },
+)
+
+ledgerTest(
   'says why a file cannot be imported',
   async ({ app, home }, testInfo) => {
     const broken = testInfo.outputPath('broken.csv')

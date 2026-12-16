@@ -286,6 +286,122 @@ describe('classify', () => {
     expect(result.every((entry) => entry.status === 'possible')).toBe(true)
   })
 
+  const bus = {
+    index: 0,
+    date: '2026-01-09',
+    cents: -500,
+    description: 'Fake Bus Fare',
+  }
+  const meal = {
+    index: 1,
+    date: '2026-01-09',
+    cents: -2000,
+    description: 'Fake Meal',
+  }
+
+  it('leaves a row new when an imported row of its amount names another payee', () => {
+    const everyday = account()
+    const session = new ImportSession()
+    const first = opened(session, bytes('08/01/2026,-5.00,Fake Coffee,1'))
+    previewAndCommit(db, session, {
+      ...request(first, everyday),
+      selected: [0],
+    })
+    const rows = [bus, meal].map((row) => ({ ...row, accountId: everyday }))
+    expect(classify(db, rows).map((entry) => entry.status)).toEqual([
+      'new',
+      'new',
+    ])
+    const coffee = {
+      index: 0,
+      accountId: everyday,
+      date: '2026-01-08',
+      cents: -500,
+      description: 'Fake Coffee',
+    }
+    expect(
+      classify(db, [
+        coffee,
+        ...rows.map((row) => ({ ...row, index: row.index + 1 })),
+      ]).map((entry) => entry.status),
+    ).toEqual(['duplicate', 'new', 'new'])
+  })
+
+  it('flags a row against a hand-entered row of its amount, whatever its words', () => {
+    const everyday = account()
+    const coffee = manual(everyday, '2026-01-08', -500, 'Fake Coffee')
+    const result = classify(
+      db,
+      [bus, meal].map((row) => ({ ...row, accountId: everyday })),
+    )
+    expect(result.map((entry) => entry.status)).toEqual(['possible', 'new'])
+    expect(result[0]?.match?.id).toBe(coffee)
+
+    const typed = manual(everyday, '2026-05-02', -450, 'Coffee')
+    expect(
+      classify(db, [
+        {
+          index: 0,
+          accountId: everyday,
+          date: '2026-05-03',
+          cents: -450,
+          description: 'FAKE CAFE NEWTOWN',
+        },
+      ])[0],
+    ).toMatchObject({ status: 'possible', match: { id: typed } })
+  })
+
+  it('catches a duplicate the bank reformatted', () => {
+    const everyday = account()
+    const session = new ImportSession()
+    const first = opened(session, bytes('02/05/2026,-4.50,Fake Cafe Newtown,1'))
+    previewAndCommit(db, session, {
+      ...request(first, everyday),
+      selected: [0],
+    })
+    const result = classify(db, [
+      {
+        index: 0,
+        accountId: everyday,
+        date: '2026-05-03',
+        cents: -450,
+        description: 'EFTPOS  fake cafe NEWTOWN AU Card xx0000',
+      },
+    ])
+    expect(result[0]).toMatchObject({
+      status: 'possible',
+      match: { description: 'Fake Cafe Newtown' },
+    })
+  })
+
+  it('finds a payee past ten nearer imported rows of the same amount', () => {
+    const everyday = account()
+    const session = new ImportSession()
+    const first = opened(
+      session,
+      bytes(
+        `${'03/05/2026,-4.50,Fake Bus Fare,1\n'.repeat(10)}06/05/2026,-4.50,Fake Cafe,1\n`,
+      ),
+    )
+    previewAndCommit(db, session, {
+      ...request(first, everyday),
+      selected: [...Array(11).keys()],
+    })
+    const result = classify(db, [
+      {
+        index: 0,
+        accountId: everyday,
+        date: '2026-05-03',
+        cents: -450,
+        description: 'FAKE CAFE AU',
+      },
+    ])
+    expect(result[0]).toMatchObject({
+      status: 'possible',
+      match: { date: '2026-05-06', description: 'Fake Cafe' },
+    })
+  })
+
   it('ignores other amounts, other accounts, and dates more than four days apart', () => {
     const everyday = account()
     const savings = account('Fake Savings')

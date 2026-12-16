@@ -220,6 +220,10 @@ textarea:focus {
   justify-content: flex-start;
 }
 
+.actions .left-out {
+  align-self: center;
+}
+
 /* The unlocked ledger: a sidebar and the selected view. */
 
 .ledger {

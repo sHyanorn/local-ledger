@@ -4,15 +4,19 @@ import type { Currency } from './money'
 
 /**
  * A month's income and spending. Each top-level category, with its
- * subcategories, and the uncategorized are netted; a net below zero is
- * spending, above zero income. A refund so lowers its category's spending.
+ * subcategories, is netted; a net below zero is spending, above zero income.
+ * A refund so lowers its category's spending. Uncategorized money in counts
+ * as income and money out as spending, each on its own.
  */
 export interface MonthReport {
   month: string
   currency: Currency
   incomeCents: number
   spendingCents: number
-  /** Top-level categories (null: uncategorized) and their nets, spending negative. */
+  /**
+   * Top-level categories and their nets, spending negative; null is
+   * uncategorized, once for money in and once for money out.
+   */
   categories: { categoryId: number | null; netCents: number }[]
 }
 

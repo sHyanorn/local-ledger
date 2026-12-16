@@ -12,47 +12,50 @@ import type { Db } from '../vault/database'
 
 const MONTHS = 12
 
-/** Each month's top-level category nets, for months from `first` to `last`. */
+/** A top-level category's net, or uncategorized money in or out. */
+type Net = { categoryId: number | null; netCents: number }
+
+/**
+ * Each month's top-level category nets, for months from `first` to `last`.
+ * Uncategorized money in and out are two figures: netting them would hide
+ * spending behind income nobody has sorted yet.
+ */
 function nets(
   db: Db,
   currency: Currency,
   first: string,
   last: string,
-): Map<string, Map<number | null, number>> {
+): Map<string, Net[]> {
   const rows = db
     .prepare(
       `SELECT substr(t.date, 1, 7) AS month,
          coalesce(c.parent_id, c.id) AS categoryId,
-         sum(t.amount_cents) AS cents
+         sum(t.amount_cents) AS netCents
        FROM report_transactions t
        JOIN accounts a ON a.id = t.account_id
        LEFT JOIN categories c ON c.id = t.category_id
        WHERE a.currency = ? AND t.date >= ? AND t.date < ?
-       GROUP BY month, categoryId`,
+       GROUP BY month, categoryId,
+         CASE WHEN categoryId IS NULL THEN t.amount_cents > 0 END`,
     )
-    .all(currency, `${first}-01`, `${shiftMonth(last, 1)}-01`) as {
+    .all(currency, `${first}-01`, `${shiftMonth(last, 1)}-01`) as ({
     month: string
-    categoryId: number | null
-    cents: number
-  }[]
-  const byMonth = new Map<string, Map<number | null, number>>()
-  for (const row of rows) {
-    const month = byMonth.get(row.month) ?? new Map<number | null, number>()
-    month.set(row.categoryId, row.cents)
-    byMonth.set(row.month, month)
+  } & Net)[]
+  const byMonth = new Map<string, Net[]>()
+  for (const { month, ...net } of rows) {
+    const list = byMonth.get(month) ?? []
+    list.push(net)
+    byMonth.set(month, list)
   }
   return byMonth
 }
 
-function totals(
-  month: string,
-  net: Map<number | null, number> | undefined,
-): MonthTotals {
+function totals(month: string, net: Net[] | undefined): MonthTotals {
   let incomeCents = 0
   let spendingCents = 0
-  for (const cents of net?.values() ?? []) {
-    if (cents > 0) incomeCents += cents
-    else spendingCents -= cents
+  for (const { netCents } of net ?? []) {
+    if (netCents > 0) incomeCents += netCents
+    else spendingCents -= netCents
   }
   return { month, incomeCents, spendingCents }
 }
@@ -82,9 +85,7 @@ export function reportData(
     currency,
     incomeCents,
     spendingCents,
-    categories: [...(net ?? new Map<number | null, number>())]
-      .map(([categoryId, netCents]) => ({ categoryId, netCents }))
-      .sort((a, b) => a.netCents - b.netCents),
+    categories: [...(net ?? [])].sort((a, b) => a.netCents - b.netCents),
   }
   const months = Array.from({ length: MONTHS }, (_, index) => {
     const each = shiftMonth(first, index)

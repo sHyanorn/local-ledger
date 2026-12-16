@@ -7,18 +7,23 @@
 // 2, so both import; a later file that overlaps gives them the same
 // fingerprints, so neither repeats.
 //
-// A row without an exact match may still be a transaction entered by hand,
-// or one the bank has since reworded: the same amount in the same account
-// within a few days. Each existing transaction answers for one row at most,
-// so two alike rows against one transaction leave one of them new.
+// A row without an exact match may still be a transaction already there: one
+// of the same amount in the same account within a few days. An imported one
+// counts only when the words of one payee (payeeOf) include every word of the
+// other, so a bus fare beside an imported coffee of the same amount stays new
+// while a row the bank reformatted is caught; one entered by hand counts by
+// amount and date alone, since it is often typed in other words. Each
+// existing transaction answers for one row at most, so two alike rows against
+// one transaction leave one of them new.
 import { createHash } from 'node:crypto'
 import type { ExistingMatch, RowStatus } from '../../shared/imports'
 import { matchKey } from '../ledger/match-key'
+import { payeeOf } from '../ledger/rules'
 import type { Db } from '../vault/database'
 
 /** Days apart that a reworded or hand-entered transaction may be. */
 const MATCH_DAYS = 4
-/** Unclaimed existing transactions considered for each incoming row, nearest first. */
+/** Unclaimed candidates considered for each incoming row, nearest first. */
 const NEAREST = 10
 
 export interface IncomingRow {
@@ -79,12 +84,19 @@ export function similarity(
   return shared / (left.size + right.size - shared)
 }
 
+/** Whether every word of one set is in the other. */
+const within = (left: ReadonlySet<string>, right: ReadonlySet<string>) => {
+  const [small, large] = left.size <= right.size ? [left, right] : [right, left]
+  for (const word of small) if (!large.has(word)) return false
+  return true
+}
+
 export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   const prints = fingerprints(rows)
   const wordSets = new Map<string, Set<string>>()
   const wordsOf = (text: string) => {
     let set = wordSets.get(text)
-    if (!set) wordSets.set(text, (set = words(text)))
+    if (!set) wordSets.set(text, (set = words(payeeOf(text))))
     return set
   }
   const exact = db.prepare<[number, string], { id: number }>(
@@ -111,45 +123,61 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   for (const id of taken) take.run(id)
 
   // Each new row, in file order, takes the best of its nearest unclaimed
-  // candidates and claims it. Looking at a few each keeps many alike rows
-  // on alike days from comparing every one with every other, and claiming
-  // as it goes means no row runs short of candidates.
+  // candidates and claims it. Looking at a few each keeps
+  // many alike rows on alike days from comparing every one with every other,
+  // and claiming as it goes means no row runs short of candidates.
   const near = db.prepare<
-    [number, number, string, string, string],
-    { id: number; date: string; amountCents: number; description: string }
+    [number, number, string, string, string, number],
+    {
+      id: number
+      date: string
+      amountCents: number
+      description: string
+      imported: number
+    }
   >(
-    `SELECT id, date, amount_cents AS amountCents, description
+    `SELECT id, date, amount_cents AS amountCents, description,
+       hash IS NOT NULL AS imported
      FROM transactions
      WHERE account_id = ? AND amount_cents = ? AND date BETWEEN ? AND ?
        AND id NOT IN (SELECT id FROM temp.dedup_taken)
      ORDER BY abs(julianday(date) - julianday(?)), id
-     LIMIT ${NEAREST}`,
+     LIMIT ${NEAREST} OFFSET ?`,
   )
   rows.forEach((row, position) => {
     const entry = result[position]
     if (entry?.status !== 'new') return
+    const payee = wordsOf(row.description)
     let best: { match: ExistingMatch; days: number; alike: number } | null =
       null
-    for (const match of near.all(
-      row.accountId,
-      row.cents,
-      shiftDate(row.date, -MATCH_DAYS),
-      shiftDate(row.date, MATCH_DAYS),
-      row.date,
-    )) {
-      const days = Math.abs(dayNumber(match.date) - dayNumber(row.date))
-      const alike = similarity(
-        wordsOf(match.description),
-        wordsOf(row.description),
+    let considered = 0
+    // Imported rows of other payees are passed over, a page at a time.
+    for (let offset = 0; considered < NEAREST; offset += NEAREST) {
+      const page = near.all(
+        row.accountId,
+        row.cents,
+        shiftDate(row.date, -MATCH_DAYS),
+        shiftDate(row.date, MATCH_DAYS),
+        row.date,
+        offset,
       )
-      // Nearest date first, then the most alike; the query gives ties by id.
-      if (
-        !best ||
-        days < best.days ||
-        (days === best.days && alike > best.alike)
-      ) {
-        best = { match, days, alike }
+      for (const { imported, ...match } of page) {
+        if (considered === NEAREST) break
+        const other = wordsOf(match.description)
+        if (imported && !within(other, payee)) continue
+        considered++
+        const days = Math.abs(dayNumber(match.date) - dayNumber(row.date))
+        const alike = similarity(other, payee)
+        // Nearest date first, then the most alike; the query gives ties by id.
+        if (
+          !best ||
+          days < best.days ||
+          (days === best.days && alike > best.alike)
+        ) {
+          best = { match, days, alike }
+        }
       }
+      if (page.length < NEAREST) break
     }
     if (!best) return
     take.run(best.match.id)

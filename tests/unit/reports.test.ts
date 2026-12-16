@@ -105,6 +105,25 @@ describe('reports', () => {
     expect(reportData(db, '2026-11', 'CNY').report.spendingCents).toBe(99999)
   })
 
+  it('count uncategorized money in as income and out as spending', () => {
+    add('everyday', '2026-11-02', 300000, null)
+    add('everyday', '2026-11-03', -100000, null)
+    const { report, months } = reportData(db, '2026-11', 'AUD')
+    expect(report).toMatchObject({
+      incomeCents: 300000,
+      spendingCents: 100000,
+    })
+    expect(report.categories).toEqual([
+      { categoryId: null, netCents: -100000 },
+      { categoryId: null, netCents: 300000 },
+    ])
+    expect(months.at(-1)).toEqual({
+      month: '2026-11',
+      incomeCents: 300000,
+      spendingCents: 100000,
+    })
+  })
+
   it('trace a category with its subcategories over twelve months', () => {
     add('everyday', '2026-10-03', -3000, 'food')
     add('everyday', '2026-10-04', -450, 'coffee')

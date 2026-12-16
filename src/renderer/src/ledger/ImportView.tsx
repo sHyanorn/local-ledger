@@ -7,8 +7,10 @@ import type {
   ImportTarget,
   Mapping,
 } from '../../../shared/imports'
+import { formatAmount, type Currency } from '../../../shared/money'
 import { count } from './format'
 import { FILE_PROBLEMS, rowProblem, TEMPLATE_NAMES } from './importing'
+import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { useLedger } from './store'
 import { ColumnEditor } from './ColumnEditor'
@@ -75,6 +77,7 @@ export function ImportView({
   const [problem, setProblem] = useState('')
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [importing, setImporting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
 
   const request = useMemo(
     (): ImportRequest => ({ id: file.id, encoding, mapping, targets }),
@@ -133,6 +136,30 @@ export function ImportView({
     () => new Map(accounts.map((account) => [account.id, account.name])),
     [accounts],
   )
+  // Possible duplicates left unselected may be transactions of their own, so
+  // the page counts them and their total beside Import, money out and in apart.
+  const leftOut = useMemo(() => {
+    const rows = current
+      ? shown.filter(
+          (row) => row.status === 'possible' && !selected.has(row.index),
+        )
+      : []
+    const sums = new Map<string, { currency: Currency; cents: number }>()
+    for (const row of rows) {
+      const currency = currencies.get(row.accountId) ?? 'AUD'
+      const key = `${currency}${row.amountCents > 0 ? '+' : '-'}`
+      const sum = sums.get(key) ?? { currency, cents: 0 }
+      sums.set(key, { currency, cents: sum.cents + row.amountCents })
+    }
+    const total = [...sums.values()]
+      .map(({ currency, cents }) => formatAmount(cents, currency))
+      .join(', ')
+    return { count: rows.length, total }
+  }, [current, shown, selected, currencies])
+  const importLabel =
+    selected.size > 0
+      ? `Import ${count(selected.size, 'Transaction')}`
+      : 'Import'
 
   const close = () => {
     void window.ledger.imports.discard(file.id)
@@ -184,17 +211,23 @@ export function ImportView({
       <header className="toolbar">
         <h1>Import {file.fileName}</h1>
         <div className="actions">
+          {leftOut.count > 0 && (
+            <span className="muted left-out">
+              {count(leftOut.count, 'possible duplicate')} not selected ·{' '}
+              {leftOut.total}
+            </span>
+          )}
           <button type="button" className="secondary" onClick={close}>
             Cancel
           </button>
           <button
             type="button"
             disabled={importing || !current || selected.size === 0}
-            onClick={() => void commit()}
+            onClick={() =>
+              leftOut.count > 0 ? setConfirming(true) : void commit()
+            }
           >
-            {selected.size > 0
-              ? `Import ${count(selected.size, 'Transaction')}`
-              : 'Import'}
+            {importLabel}
           </button>
         </div>
       </header>
@@ -334,6 +367,33 @@ export function ImportView({
             ))}
           </ul>
         </details>
+      )}
+
+      {confirming && (
+        <Dialog
+          title="Skip Possible Duplicates?"
+          description={`${count(leftOut.count, 'possible duplicate')} (${leftOut.total}) will not be imported.`}
+          onClose={() => setConfirming(false)}
+        >
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false)
+                void commit()
+              }}
+            >
+              {importLabel}
+            </button>
+          </div>
+        </Dialog>
       )}
     </div>
   )
