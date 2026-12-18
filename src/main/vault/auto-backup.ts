@@ -54,6 +54,12 @@ export function autoBackupTarget(db: Db): AutoBackupTarget | null {
   return { folder, tag }
 }
 
+const drawTag = () =>
+  Array.from(
+    randomFillSync(Buffer.alloc(8)),
+    (byte) => RECOVERY_ALPHABET[byte & 31],
+  ).join('')
+
 /**
  * Turns automatic backups on in the folder, or off with null. The vault's
  * tag is drawn the first time and kept, as are the files already saved.
@@ -64,17 +70,18 @@ export function setAutoBackupFolder(db: Db, folder: string | null): void {
       db.prepare('DELETE FROM settings WHERE key = ?').run(KEYS.folder)
       return
     }
-    if (!TAG.test(read(db, KEYS.tag) ?? '')) {
-      const bytes = randomFillSync(Buffer.alloc(8))
-      write(
-        db,
-        KEYS.tag,
-        Array.from(bytes, (byte) => RECOVERY_ALPHABET[byte & 31]).join(''),
-      )
-    }
+    if (!TAG.test(read(db, KEYS.tag) ?? '')) write(db, KEYS.tag, drawTag())
     write(db, KEYS.folder, folder)
     write(db, KEYS.offered, '1')
   })()
+}
+
+/**
+ * Gives a restored database a tag of its own, so that it and the vault its
+ * backup came from never remove each other's files from a shared folder.
+ */
+export function newSeries(db: Db): void {
+  if (read(db, KEYS.tag) !== undefined) write(db, KEYS.tag, drawTag())
 }
 
 /**

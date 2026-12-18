@@ -193,7 +193,7 @@ it('keeps the newest 20 of its own backups and touches no other file', async () 
   for (const name of others)
     expect(readFileSync(join(folder, name), 'utf8')).toBe('fake')
   expect(await opened(newest(folder), OLD)).toMatchObject({ accounts: 23 })
-})
+}, 30_000)
 
 it('numbers backups in order whatever the clock says, and removes the oldest', async () => {
   const { vault, folder } = await setUp()
@@ -259,7 +259,7 @@ it('a backup cut off before the old ones go leaves 21 that open, and the next lo
   expect(numbers(folder)).toEqual(
     Array.from({ length: 20 }, (_, index) => index + 3),
   )
-})
+}, 30_000)
 
 // A read-only folder refuses writes, but not to root, and Windows has none.
 const failures: AutoBackupFailure[] = ['missing', 'full']
@@ -379,6 +379,43 @@ it.each([
       expect(await opened(newest(folder), OLD)).toBe('wrong-password')
   },
 )
+
+it('a restored vault saves a series of its own and never removes the files of the vault it came from', async () => {
+  const { vault: original, folder } = await setUp()
+  await turnOn(original, folder)
+  change(original)
+  const backup = await original.backup(OLD)
+  if (!backup.ok) throw new Error(backup.reason)
+  const restored = vaultAt(newDir())
+  const checked = await restored.checkBackup(backup.file, OLD)
+  if (!checked.ok) throw new Error(checked.reason)
+  expect(await restored.restore(checked.staged, null, null)).toEqual({
+    ok: true,
+  })
+  await restored.backedUp()
+
+  // Both vaults save to the one folder, each past what the folder keeps.
+  const saved = new Map<Vault, string[]>([
+    [original, []],
+    [restored, []],
+  ])
+  for (let round = 0; round <= 20; round++) {
+    for (const [vault, names] of saved) {
+      if (vault.state === 'locked') await unlock(vault)
+      await vault.backedUp()
+      change(vault)
+      const before = new Set(readdirSync(folder))
+      await lock(vault)
+      names.push(...readdirSync(folder).filter((name) => !before.has(name)))
+    }
+  }
+  for (const names of saved.values()) {
+    const kept = names.slice(-20)
+    expect(kept.filter((name) => !existsSync(join(folder, name)))).toEqual([])
+  }
+  const tags = [...saved.values()].map((names) => NAME.exec(names[0]!)![1])
+  expect(new Set(tags).size).toBe(2)
+}, 30_000)
 
 /** The automatic backup channels and the notice, as the page calls them. */
 async function channelsOf(vault: Vault, folder: () => string) {

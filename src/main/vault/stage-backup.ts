@@ -1,10 +1,12 @@
 // A backup's database staged for a restore: written to a directory of its
-// own under the user data directory, checked, and re-encrypted under a
-// fresh data key sealed with the backup's password.
+// own under the user data directory, checked, given a new automatic backup
+// tag, and re-encrypted under a fresh data key sealed with the backup's
+// password.
 import { randomFillSync } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BackupSummary } from '../../shared/backup'
+import { newSeries } from './auto-backup'
 import {
   changeKey,
   openDatabase,
@@ -72,6 +74,7 @@ export function stageBackup(
                (SELECT max(date) FROM transactions) AS lastDate`,
           )
           .get() as BackupSummary
+        newSeries(db)
         changeKey(db, fresh)
       } finally {
         db.close()
