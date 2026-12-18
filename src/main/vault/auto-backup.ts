@@ -158,10 +158,12 @@ export function backupName(tag: string, sequence: number, now: Date): string {
 
 /**
  * Saves the snapshot in the folder as the next of the series, unless the
- * newest there holds the same database. The order comes from the numbers,
- * never the clock. Once the new file reads back and its key opens, the
- * series' files beyond the newest KEEP go, and temporary files a save cut
- * short left; a failure deletes nothing.
+ * newest there holds the same database; one that cannot be read does not
+ * hold it. The order comes from the numbers, never the clock. A new file
+ * that does not read back with its key opening is removed, and the save
+ * fails. Once it does, the series' files beyond the newest KEEP go, and
+ * temporary files a save cut short left; one that cannot be removed stays
+ * until the next save. A failure deletes no other file.
  */
 export async function saveAutoBackup(
   { folder, tag }: AutoBackupTarget,
@@ -181,16 +183,20 @@ export async function saveAutoBackup(
       backupName(tag, (newest?.sequence ?? 0) + 1, new Date()),
     )
     await writeOwnerOnly(path, file)
-    const written = readBackup(await readFile(path))
-    const key = written && openBackupKey(written.header, sealingKey)
-    if (!key) return { ok: false, reason: 'failed' }
-    key.fill(0)
+    if (!(await opens(path, sealingKey))) {
+      // Left in place, it would stand as the newest of the series.
+      await rm(path, { force: true }).catch(() => {})
+      return { ok: false, reason: 'failed' }
+    }
     checkpoint('automatic backup written')
     const old = [
       ...backups.slice(KEEP - 1).map(({ name }) => name),
       ...temporary,
     ]
-    for (const name of old) await rm(join(folder, name), { force: true })
+    for (const name of old) {
+      // Held open by another program; tried again at the next save.
+      await rm(join(folder, name), { force: true }).catch(() => {})
+    }
     return { ok: true, date: new Date().toISOString() }
   } catch (error) {
     return { ok: false, reason: failure(error) }
@@ -219,7 +225,17 @@ async function series(folder: string, tag: string) {
 
 /** Whether a backup file holds the database with this SHA-256. */
 async function holds(path: string, sha256: Buffer): Promise<boolean> {
-  return readBackup(await readFile(path))?.header.sha256.equals(sha256) ?? false
+  const read = await readFile(path).catch(() => null)
+  return (read && readBackup(read)?.header.sha256.equals(sha256)) ?? false
+}
+
+/** Whether a backup file reads back and the sealing key opens its key. */
+async function opens(path: string, sealingKey: Uint8Array): Promise<boolean> {
+  const read = await readFile(path).catch(() => null)
+  const written = read && readBackup(read)
+  const key = written && openBackupKey(written.header, sealingKey)
+  key?.fill(0)
+  return Boolean(key)
 }
 
 function failure(error: unknown): AutoBackupFailure {

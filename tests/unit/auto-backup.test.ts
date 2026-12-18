@@ -1,8 +1,8 @@
 // Automatic backups (D057): each lock saves the vault to the folder the user
 // chose, as a backup made by hand, sealed under the key its password derived
 // at the open. A lock with no change saves none; the folder keeps the newest
-// 20 of the vault's own files; a failure deletes nothing and the next open
-// says why.
+// 20 of the vault's own files; a failure deletes no earlier one and the next
+// open says why.
 import {
   chmodSync,
   copyFileSync,
@@ -29,8 +29,15 @@ import { mainServices } from '../support/services'
 import { tempDirs } from '../support/temp-dir'
 import { FAST, NEW, OLD } from '../support/vault'
 
-/** Writes fail as on a full drive. */
-const injected = vi.hoisted(() => ({ full: false }))
+/**
+ * Writes fail as on a full drive, or keep other bytes than were written;
+ * removals fail as Windows fails them while another program holds a file.
+ */
+const injected = vi.hoisted(() => ({
+  full: false,
+  altered: false,
+  held: false,
+}))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
@@ -45,14 +52,30 @@ vi.mock('node:fs/promises', async (importOriginal) => {
             ),
         })
       }
+      if (injected.altered) {
+        const writeFile = handle.writeFile.bind(handle)
+        Object.assign(handle, {
+          writeFile: (bytes: Uint8Array) => {
+            const kept = Buffer.from(bytes)
+            kept[kept.length - 1]! ^= 1
+            return writeFile(kept)
+          },
+        })
+      }
       return handle
     },
+    rm: (...args: Parameters<typeof actual.rm>) =>
+      injected.held
+        ? Promise.reject(
+            Object.assign(new Error('resource busy'), { code: 'EBUSY' }),
+          )
+        : actual.rm(...args),
   }
 })
 
 const newDir = tempDirs('ledger-auto-')
 afterEach(() => {
-  injected.full = false
+  Object.assign(injected, { full: false, altered: false, held: false })
   vi.useRealTimers()
 })
 
@@ -113,6 +136,19 @@ const named = (folder: string, number: number) =>
 
 const newest = (folder: string) =>
   readFileSync(join(folder, named(folder, Math.max(...numbers(folder)))))
+
+/** Copies backup 1 as numbers 2 to 20, so the folder keeps no more. */
+function fill(folder: string) {
+  const first = named(folder, 1)
+  for (let number = 2; number <= 20; number++)
+    copyFileSync(
+      join(folder, first),
+      join(
+        folder,
+        first.replace(' 000001 ', ` ${String(number).padStart(6, '0')} `),
+      ),
+    )
+}
 
 /**
  * What a backup holds, checked as a restore checks it with the password,
@@ -239,17 +275,7 @@ it('a backup cut off before the old ones go leaves 21 that open, and the next lo
   await turnOn(vault, folder)
   change(vault)
   await lock(vault)
-  for (let number = 2; number <= 20; number++)
-    copyFileSync(
-      join(folder, named(folder, 1)),
-      join(
-        folder,
-        named(folder, 1).replace(
-          ' 000001 ',
-          ` ${String(number).padStart(6, '0')} `,
-        ),
-      ),
-    )
+  fill(folder)
   await unlock(vault)
   change(vault)
   crash = true
@@ -279,6 +305,8 @@ it.each(failures)(
     await turnOn(vault, folder)
     change(vault)
     await lock(vault)
+    // A save that went on would remove the oldest.
+    fill(folder)
     await unlock(vault)
     change(vault)
     const kept = join(newDir(), 'kept')
@@ -301,6 +329,56 @@ it.each(failures)(
     }
   },
 )
+
+it('a backup saved while an old one cannot be removed counts as saved, and the next save removes it', async () => {
+  const { vault, folder } = await setUp()
+  await turnOn(vault, folder)
+  change(vault)
+  await lock(vault)
+  fill(folder)
+  await unlock(vault)
+  change(vault)
+  injected.held = true
+  expect(await vault.backUp()).toEqual({ ok: true, date: expect.any(String) })
+  expect(numbers(folder)).toEqual(
+    Array.from({ length: 21 }, (_, index) => index + 1),
+  )
+  injected.held = false
+  change(vault)
+  await lock(vault)
+  expect(numbers(folder)).toEqual(
+    Array.from({ length: 20 }, (_, index) => index + 3),
+  )
+})
+
+it('a newest backup that cannot be read does not stop the next one', async () => {
+  const { vault, folder } = await setUp()
+  await turnOn(vault, folder)
+  change(vault)
+  await lock(vault)
+  // A folder in its place reads as an offline cloud file does: not at all.
+  mkdirSync(join(folder, named(folder, 1).replace(' 000001 ', ' 000002 ')))
+  await unlock(vault)
+  expect(await vault.lastBackup).toEqual({ ok: true, date: expect.any(String) })
+  expect(numbers(folder)).toEqual([1, 2, 3])
+  expect(await opened(newest(folder), OLD)).toMatchObject({ accounts: 1 })
+})
+
+it('a backup that does not read back is removed, and is not saved', async () => {
+  const { vault, folder } = await setUp()
+  await turnOn(vault, folder)
+  change(vault)
+  await lock(vault)
+  await unlock(vault)
+  change(vault)
+  injected.altered = true
+  expect(await vault.backUp()).toEqual({ ok: false, reason: 'failed' })
+  expect(readdirSync(folder)).toEqual([named(folder, 1)])
+  injected.altered = false
+  await lock(vault)
+  expect(numbers(folder)).toEqual([1, 2])
+  expect(await opened(newest(folder), OLD)).toMatchObject({ accounts: 2 })
+})
 
 it.each([
   [
