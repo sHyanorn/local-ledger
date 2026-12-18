@@ -96,6 +96,7 @@ const api: LedgerApi = {
     update: (fields) => invoke('accounts:update', fields),
     archive: (id, archived) => invoke('accounts:archive', { id, archived }),
     delete: (id) => invoke('accounts:delete', { id }),
+    balance: (id, date) => invoke('accounts:balance', { id, date }),
   },
   categories: {
     list: () => invoke('categories:list', undefined),

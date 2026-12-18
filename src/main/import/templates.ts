@@ -17,6 +17,8 @@ export interface Layout {
   mapping: Mapping
   /** The column naming the bank account, when one file holds several. */
   accountColumn: number | null
+  /** The column of the balance after each row, in the banks that write one. */
+  balanceColumn: number | null
   /** The date orders the dates fit; more than one means the user chooses. */
   dateOrders: DateOrder[]
 }
@@ -79,7 +81,10 @@ function layout(
   template: TemplateId | null,
   mapping: Omit<Mapping, 'dateOrder'>,
   rows: readonly Row[],
-  accountColumn: number | null = null,
+  {
+    accountColumn = null,
+    balanceColumn = null,
+  }: Partial<Pick<Layout, 'accountColumn' | 'balanceColumn'>> = {},
 ): Layout {
   const dates = (mapping.header ? rows.slice(1) : rows)
     .map((row) => row.cells[mapping.date] ?? '')
@@ -105,6 +110,7 @@ function layout(
     template,
     mapping: { ...mapping, dateOrder: best[0] ?? 'dmy' },
     accountColumn,
+    balanceColumn,
     dateOrders: most > 0 ? best : [],
   }
 }
@@ -124,6 +130,7 @@ function bankLayout(rows: readonly Row[]): Layout | null {
         amount: { kind: 'signed', column: 1, negate: false },
       },
       rows,
+      { balanceColumn: 6 },
     )
   }
   if (startsWith(first, WESTPAC_HEADER)) {
@@ -136,7 +143,7 @@ function bankLayout(rows: readonly Row[]): Layout | null {
         amount: { kind: 'split', debit: 3, credit: 4 },
       },
       rows,
-      0,
+      { accountColumn: 0, balanceColumn: 5 },
     )
   }
 
@@ -162,7 +169,7 @@ function bankLayout(rows: readonly Row[]): Layout | null {
   if (
     mostly(sample, (row) => width(row.cells) === 4 && isAmount(row.cells[3]))
   ) {
-    return layout('commbank', mapping, rows)
+    return layout('commbank', mapping, rows, { balanceColumn: 3 })
   }
   if (
     mostly(

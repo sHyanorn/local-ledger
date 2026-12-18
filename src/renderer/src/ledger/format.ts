@@ -1,4 +1,6 @@
 import { isoDate } from '../../../shared/dates'
+import type { BalanceCheck } from '../../../shared/ledger'
+import { formatAmount, type Currency } from '../../../shared/money'
 
 const DATE = new Intl.DateTimeFormat('en-AU', {
   day: 'numeric',
@@ -51,4 +53,19 @@ export { formatMonth, shiftMonth } from '../../../shared/months'
 /** "1 transaction", "1,204 transactions". */
 export function count(n: number, noun: string, plural = `${noun}s`): string {
   return `${n.toLocaleString('en-AU')} ${n === 1 ? noun : plural}`
+}
+
+/** The ledger's balance on a day against the bank's (D054), naming the account if given. */
+export function balanceText(
+  { date, bankCents, ledgerCents }: BalanceCheck,
+  currency: Currency,
+  account?: string,
+): string {
+  const subject = `The balance${account ? ` of ${account}` : ''} on ${formatDate(date)}`
+  if (ledgerCents === bankCents) {
+    return `${subject} matches the bank’s: ${formatAmount(bankCents, currency)}.`
+  }
+  const difference = formatAmount(Math.abs(ledgerCents - bankCents), currency)
+  const side = ledgerCents > bankCents ? 'more' : 'less'
+  return `${subject} is ${formatAmount(ledgerCents, currency)}, ${difference} ${side} than the bank’s.`
 }

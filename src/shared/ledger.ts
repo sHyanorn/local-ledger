@@ -56,6 +56,15 @@ export interface TransactionPage {
   next: TransactionCursor | null
 }
 
+/** The bank's balance of an account at the end of a day, and the ledger's (D054). */
+export interface BalanceCheck {
+  accountId: number
+  date: string
+  bankCents: number
+  /** The opening balance plus the account's transactions to the end of the day. */
+  ledgerCents: number
+}
+
 /** The sum of matching transactions in one currency; currencies never mix. */
 export interface CurrencyTotal {
   currency: Currency

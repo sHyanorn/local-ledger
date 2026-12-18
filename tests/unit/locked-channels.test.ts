@@ -78,6 +78,7 @@ const payloads: { [C in Refusing]: Payload<C> } = {
   'accounts:update': { ...account, id: 1 },
   'accounts:archive': { id: 1, archived: true },
   'accounts:delete': { id: 1 },
+  'accounts:balance': { id: 1, date: '2026-05-01' },
   'categories:list': undefined,
   'categories:create': { name: 'Fake', parentId: null },
   'categories:update': { name: 'Fake', parentId: null, id: 1 },

@@ -8,7 +8,7 @@ import type {
   Mapping,
 } from '../../../shared/imports'
 import { formatAmount, type Currency } from '../../../shared/money'
-import { count } from './format'
+import { balanceText, count } from './format'
 import { FILE_PROBLEMS, rowProblem, TEMPLATE_NAMES } from './importing'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
@@ -175,15 +175,22 @@ export function ImportView({
         return
       }
       await refresh()
+      const single = targets.filter((target) => target.accountId !== null)
       setNotice(
         [
           `Imported ${count(result.count, 'transaction')}.`,
           result.paired > 0 && `${count(result.paired, 'transfer')} paired.`,
+          ...result.balances.map((check) =>
+            balanceText(
+              check,
+              currencies.get(check.accountId) ?? 'AUD',
+              single.length > 1 ? names.get(check.accountId) : undefined,
+            ),
+          ),
         ]
           .filter(Boolean)
           .join(' '),
       )
-      const single = targets.filter((target) => target.accountId !== null)
       show({
         name: 'transactions',
         accountId: single.length === 1 ? (single[0]?.accountId ?? null) : null,

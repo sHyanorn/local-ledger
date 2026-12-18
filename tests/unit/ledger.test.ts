@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { statement } from '../../src/main/export/statement'
 import {
   archiveAccount,
+  balanceOn,
   createAccount,
   deleteAccount,
   listAccounts,
@@ -90,6 +91,20 @@ describe('accounts', () => {
         transactionCount: 2,
       }),
     ])
+  })
+
+  it('give their balance at the end of a day', () => {
+    const id = account({ openingBalanceCents: 10000 })
+    transaction({ accountId: id, date: '2026-05-01', amountCents: -450 })
+    transaction({ accountId: id, date: '2026-05-02', amountCents: -1000 })
+    transaction({
+      accountId: account({ name: 'Fake Other' }),
+      date: '2026-05-01',
+    })
+    expect(balanceOn(db, id, '2026-04-30')).toBe(10000)
+    expect(balanceOn(db, id, '2026-05-01')).toBe(9550)
+    expect(balanceOn(db, id, '2026-05-02')).toBe(8550)
+    expect(balanceOn(db, id + 2, '2026-05-02')).toBeNull()
   })
 
   it('keeps names unique, ignoring case', () => {

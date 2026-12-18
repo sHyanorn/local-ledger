@@ -206,6 +206,12 @@ for (const scheme of ['light', 'dark'] as const) {
         .nth(1)
         .hover()
       await scan(home, 'account, pointer on a transaction')
+      await home.getByRole('button', { name: 'Check Balance…' }).click()
+      await scan(home, 'check balance')
+      await home
+        .getByRole('dialog', { name: 'Check Balance' })
+        .getByRole('button', { name: 'Cancel' })
+        .click()
       await home.getByRole('button', { name: 'Edit Account…' }).click()
       await scan(home, 'edit account')
       await home

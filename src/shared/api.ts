@@ -77,6 +77,8 @@ export interface LedgerApi {
     update(fields: Updated<AccountFields>): Promise<Results['accounts:update']>
     archive(id: number, archived: boolean): Promise<Results['accounts:archive']>
     delete(id: number): Promise<Results['accounts:delete']>
+    /** The opening balance plus the transactions to the end of the day. */
+    balance(id: number, date: string): Promise<Results['accounts:balance']>
   }
   readonly categories: {
     list(): Promise<Results['categories:list']>

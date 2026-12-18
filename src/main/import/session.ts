@@ -12,15 +12,19 @@ import {
   type Mapping,
   type PreviewRow,
 } from '../../shared/imports'
+import type { BalanceCheck } from '../../shared/ledger'
 import { mapping as mappingSchema } from '../../shared/schemas'
+import { balanceOn } from '../ledger/accounts'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
+import { bankBalances, type StatedRow } from './balance'
 import { FileError, joinOverflow, readTable, type Table } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
 import { applyMapping } from './mapping'
 import { detectLayout, type Layout } from './templates'
+import { parseBankAmount } from './values'
 
 type Failure<Reason> = { ok: false; reason: Reason }
 
@@ -152,7 +156,13 @@ export class ImportSession {
     db: Db,
     request: ImportRequest,
   ):
-    | { ok: true; pending: Pending; preview: ImportPreview; prints: string[] }
+    | {
+        ok: true
+        pending: Pending
+        preview: ImportPreview
+        prints: string[]
+        stated: Omit<BalanceCheck, 'ledgerCents'>[]
+      }
     | Failure<FileProblem | 'not-found'> {
     const pending = this.#pending
     if (!pending || pending.id !== request.id) {
@@ -187,12 +197,11 @@ export class ImportSession {
       request.mapping.description[0],
     )
     const column = pending.layout?.accountColumn ?? null
+    const balanceColumn = pending.layout?.balanceColumn ?? null
     const cellsByLine = new Map(table.map((row) => [row.line, row.cells]))
-    const accountOf = (line: number) => {
-      const key =
-        column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
-      return targets.get(key) ?? null
-    }
+    const keyOf = (line: number) =>
+      column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
+    const accountOf = (line: number) => targets.get(keyOf(line)) ?? null
 
     const { rows, errors } = applyMapping(
       table,
@@ -214,9 +223,22 @@ export class ImportSession {
     })
     const classified = classify(db, incoming)
     const rules = listRules(db)
+    const stated =
+      balanceColumn === null
+        ? []
+        : bankBalances(
+            incoming.map((row): StatedRow => ({
+              ...row,
+              key: keyOf(row.line),
+              balance: parseBankAmount(
+                cellsByLine.get(row.line)?.[balanceColumn] ?? '',
+              ),
+            })),
+          )
     return {
       ok: true,
       pending,
+      stated,
       prints: classified.map((entry) => entry.fingerprint),
       preview: {
         rows: incoming.map((row, position): PreviewRow => ({
@@ -237,13 +259,20 @@ export class ImportSession {
 
   /**
    * Imports the selected rows in one transaction, never one already in the
-   * ledger, and remembers columns the user changed for files with this header.
+   * ledger, and remembers columns the user changed for files with this
+   * header. Compares the balance the file states at its end with the ledger's.
    */
   commit(
     db: Db,
     request: ImportRequest & { selected: number[] },
   ):
-    | { ok: true; id: number; count: number; paired: number }
+    | {
+        ok: true
+        id: number
+        count: number
+        paired: number
+        balances: BalanceCheck[]
+      }
     | Failure<FileProblem | 'not-found' | 'nothing' | 'changed'> {
     // The indexes name rows of the preview the user saw; settings changed
     // since would give them to other rows.
@@ -256,7 +285,7 @@ export class ImportSession {
     }
     const built = this.#build(db, request)
     if (!built.ok) return built
-    const { pending, preview, prints } = built
+    const { pending, preview, prints, stated } = built
     const selected = new Set(request.selected)
     const chosen = preview.rows.flatMap((row, position) =>
       selected.has(row.index) && row.status !== 'duplicate'
@@ -320,7 +349,11 @@ export class ImportSession {
         `UPDATE transactions SET category_id = NULL
          WHERE import_batch_id = ? AND id IN (SELECT id FROM transfer_members)`,
       ).run(batchId)
-      return { id: batchId, count, paired }
+      const balances = stated.flatMap((bank) => {
+        const ledgerCents = balanceOn(db, bank.accountId, bank.date)
+        return ledgerCents === null ? [] : [{ ...bank, ledgerCents }]
+      })
+      return { id: batchId, count, paired, balances }
     })()
     this.clear()
     return { ok: true, ...imported }

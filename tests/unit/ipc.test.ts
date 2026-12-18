@@ -409,6 +409,8 @@ describe('data channels', () => {
     ['accounts:archive', { id: 1, archived: true, extra: 1 }],
     ['accounts:delete', { id: 0 }],
     ['accounts:delete', { id: '1' }],
+    ['accounts:balance', { id: 1, date: '2026-02-30' }],
+    ['accounts:balance', { id: 1 }],
     ['categories:create', { name: 'Fake', parentId: -1 }],
     ['categories:create', { name: 'Fake' }],
     ['transactions:create', { ...transaction, date: '2026-02-30' }],

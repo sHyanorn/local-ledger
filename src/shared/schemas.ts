@@ -118,6 +118,7 @@ export const schemas = {
   id: z.strictObject({ id }),
   accountUpdate: accountFields.extend({ id }),
   accountArchive: z.strictObject({ id, archived: z.boolean() }),
+  accountBalance: z.strictObject({ id, date }),
   categoryUpdate: categoryFields.extend({ id }),
   transactionUpdate: transactionFields.extend({ id }),
   transactionCategory: z.strictObject({ id, categoryId: id.nullable() }),

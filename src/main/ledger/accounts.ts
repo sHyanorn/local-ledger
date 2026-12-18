@@ -76,6 +76,19 @@ export function archiveAccount(
   return found(changes)
 }
 
+/** The opening balance plus the transactions to the end of the day; null without the account. */
+export function balanceOn(db: Db, id: number, date: string): number | null {
+  const row = db
+    .prepare<[string, number], { cents: number }>(
+      `SELECT a.opening_balance_cents + ifnull(
+           (SELECT sum(amount_cents) FROM transactions
+            WHERE account_id = a.id AND date <= ?), 0) AS cents
+       FROM accounts a WHERE a.id = ?`,
+    )
+    .get(date, id)
+  return row?.cents ?? null
+}
+
 /** Only an account without transactions can be deleted. */
 export function deleteAccount(
   db: Db,

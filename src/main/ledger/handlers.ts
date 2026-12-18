@@ -5,6 +5,7 @@ import type { Settings } from '../../shared/settings'
 import type { Vault } from '../vault/vault'
 import {
   archiveAccount,
+  balanceOn,
   createAccount,
   deleteAccount,
   listAccounts,
@@ -60,6 +61,12 @@ export function handleLedger(
     archiveAccount(db(), id, archived),
   )
   handle('accounts:delete', ({ id }) => deleteAccount(db(), id))
+  handle('accounts:balance', ({ id, date }) => {
+    const cents = balanceOn(db(), id, date)
+    return cents === null
+      ? { ok: false, reason: 'not-found' }
+      : { ok: true, cents }
+  })
   handle('categories:list', () => listCategories(db()))
   handle('categories:create', (fields) => createCategory(db(), fields))
   handle('categories:update', (fields) => updateCategory(db(), fields))

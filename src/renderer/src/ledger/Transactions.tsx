@@ -11,6 +11,7 @@ import type { RuleSuggestion } from '../../../shared/rules'
 import { formatAmount } from '../../../shared/money'
 import { Confirm } from '../components/Dialog'
 import { AccountDialog } from './AccountDialog'
+import { BalanceDialog } from './BalanceDialog'
 import { CategoryOptions } from './CategoryOptions'
 import { count, periodRange, PERIODS } from './format'
 import { chooseImportFile } from './importing'
@@ -44,6 +45,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
   const [custom, setCustom] = useState({ from: '', to: '' })
   const [editing, setEditing] = useState<Editing>(null)
   const [editingAccount, setEditingAccount] = useState(false)
+  const [checkingBalance, setCheckingBalance] = useState(false)
   const searchField = useRef<HTMLInputElement>(null)
   // ⌘N and ⌘F from the menu, also when they brought this list up.
   useEffect(() => {
@@ -157,6 +159,15 @@ export function Transactions({ accountId }: { accountId: number | null }) {
               onClick={() => setEditingAccount(true)}
             >
               Edit Account…
+            </button>
+          )}
+          {account && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setCheckingBalance(true)}
+            >
+              Check Balance…
             </button>
           )}
           <button
@@ -292,6 +303,13 @@ export function Transactions({ accountId }: { accountId: number | null }) {
         <AccountDialog
           account={account}
           onClose={() => setEditingAccount(false)}
+        />
+      )}
+      {checkingBalance && account && (
+        <BalanceDialog
+          account={account}
+          onChecked={setNotice}
+          onClose={() => setCheckingBalance(false)}
         />
       )}
     </div>

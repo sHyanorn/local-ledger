@@ -68,7 +68,13 @@ ledgerTest(
     expect(result).toEqual({
       file: { name: 'anz.csv', template: 'anz' },
       statuses: ['new', 'new', 'new'],
-      committed: { ok: true, id: expect.any(Number), count: 3, paired: 0 },
+      committed: {
+        ok: true,
+        id: expect.any(Number),
+        count: 3,
+        paired: 0,
+        balances: [],
+      },
       batches: [{ fileName: 'anz.csv', count: 3, edited: 0 }],
       undone: { ok: true, count: 3, kept: 0 },
       after: [],
@@ -201,6 +207,53 @@ ledgerTest(
     await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
     await confirm.getByRole('button', { name: 'Import 1 Transaction' }).click()
     await expect(home.getByText('Imported 1 transaction.')).toBeVisible()
+  },
+)
+
+ledgerTest(
+  'compares the ledger’s balance with the one a bank file states, and one typed on the account page',
+  async ({ app, home }, testInfo) => {
+    await sidebar(home).getByRole('button', { name: 'Add Account' }).click()
+    const account = home.getByRole('dialog', { name: 'New Account' })
+    await account.getByLabel('Name').fill('Fake Statement')
+    await account.getByLabel('Opening balance').fill('100')
+    await account.getByRole('button', { name: 'Add Account' }).click()
+    await expect(
+      home.getByRole('heading', { name: 'Fake Statement' }),
+    ).toBeVisible()
+
+    // Newest first, with the balance after each row.
+    const path = testInfo.outputPath('statement.csv')
+    writeFileSync(
+      path,
+      '14/05/2026,-20.00,Fake Grocer,74.50\n13/05/2026,-5.50,Fake Cafe,94.50\n',
+    )
+    await chooseFile(app, path)
+    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home
+      .getByRole('table', { name: 'Rows to import' })
+      .getByRole('checkbox', { name: 'Import Fake Grocer' })
+      .uncheck()
+    await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
+    await expect(
+      home.getByText(
+        'Imported 1 transaction. The balance on 14 May 2026 is $94.50, $20.00 more than the bank’s.',
+      ),
+    ).toBeVisible()
+
+    await home.getByRole('button', { name: 'Check Balance…' }).click()
+    const check = home.getByRole('dialog', { name: 'Check Balance' })
+    await check.getByRole('button', { name: 'Check' }).click()
+    await expect(check.getByRole('alert')).toHaveText(
+      'Enter the balance as an amount, such as 1250.00.',
+    )
+    await check.getByLabel('Bank balance').fill('94.50')
+    await check.getByLabel('Date').fill('2026-05-13')
+    await check.getByRole('button', { name: 'Check' }).click()
+    await expect(check).toBeHidden()
+    await expect(
+      home.getByText('The balance on 13 May 2026 matches the bank’s: $94.50.'),
+    ).toBeVisible()
   },
 )
 

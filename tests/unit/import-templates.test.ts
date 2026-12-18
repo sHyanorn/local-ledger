@@ -137,6 +137,18 @@ describe('bank templates', () => {
     ])
   })
 
+  it.each([
+    ['commbank.csv', 3],
+    ['nab.csv', 6],
+    ['nab-2022.csv', 6],
+    ['westpac.csv', 5],
+    ['anz.csv', null],
+    ['anz-extended.csv', null],
+    ['other-bank.csv', null],
+  ])('knows the balance column of %s', (name, column) => {
+    expect(read(name).layout.balanceColumn).toBe(column)
+  })
+
   it('never reads a bank category column into the description', () => {
     for (const name of ['nab.csv', 'westpac.csv']) {
       const { layout } = read(name)

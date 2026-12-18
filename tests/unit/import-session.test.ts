@@ -7,12 +7,14 @@ import { ImportSession } from '../../src/main/import/session'
 import { archiveAccount, createAccount } from '../../src/main/ledger/accounts'
 import {
   createTransaction,
+  deleteTransaction,
   setTransactionCategory,
   updateTransaction,
 } from '../../src/main/ledger/transactions'
 import { createCategory } from '../../src/main/ledger/categories'
 import type { Db } from '../../src/main/vault/database'
 import type { ImportFile, Mapping } from '../../src/shared/imports'
+import { centsToDecimal } from '../../src/shared/money'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 import { previewAndCommit } from '../support/import'
 
@@ -465,7 +467,20 @@ describe('ImportSession', () => {
       ...request(file, everyday),
       selected: everything(session, file, everyday),
     })
-    expect(committed).toEqual({ ok: true, id: 1, count: 6, paired: 0 })
+    expect(committed).toEqual({
+      ok: true,
+      id: 1,
+      count: 6,
+      paired: 0,
+      balances: [
+        {
+          accountId: everyday,
+          date: '2026-05-29',
+          bankCents: 123456,
+          ledgerCents: 72124,
+        },
+      ],
+    })
     expect(rows()).toHaveLength(6)
     // Two alike purchases on 3 May are both kept.
     expect(
@@ -780,6 +795,174 @@ describe('ImportSession', () => {
       '{"header":true,"date":99}',
     )
     expect(opened(session, bytes(text)).mapping?.date).toBe(0)
+  })
+})
+
+describe('the balance check', () => {
+  /** CommBank rows, oldest first, each with the balance after it from `opening`. */
+  const statement = (opening: number, entries: [string, number, string][]) => {
+    let balance = opening
+    return bytes(
+      entries
+        .map(([date, cents, description]) => {
+          balance += cents
+          return `${date},${centsToDecimal(cents)},${description},${centsToDecimal(balance)}`
+        })
+        .join('\n'),
+    )
+  }
+  const first: [string, number, string][] = [
+    ['01/05/2026', -450, 'Fake Cafe'],
+    ['02/05/2026', 200000, 'Fake Employer'],
+    ['03/05/2026', -6000, 'Fake Grocer'],
+  ]
+  const second: [string, number, string][] = [
+    ['16/05/2026', -1200, 'Fake Bakery'],
+    ['17/05/2026', -2500, 'Fake Fuel'],
+  ]
+  const opening = (openingBalanceCents: number, name = 'Fake Everyday') => {
+    const result = createAccount(db, {
+      name,
+      type: 'bank',
+      currency: 'AUD',
+      openingBalanceCents,
+    })
+    if (!result.ok) throw new Error('no account')
+    return result.id
+  }
+  /** Imports every row of the file; gives the balance checks. */
+  const imported = (data: Uint8Array, accountId: number) => {
+    const session = new ImportSession()
+    const file = opened(session, data)
+    const committed = previewAndCommit(db, session, {
+      ...request(file, accountId),
+      selected: everything(session, file, accountId),
+    })
+    if (!committed.ok) throw new Error(committed.reason)
+    return committed.balances
+  }
+  const check = (
+    accountId: number,
+    date: string,
+    bankCents: number,
+    ledgerCents = bankCents,
+  ) => ({ accountId, date, bankCents, ledgerCents })
+
+  it('finds the ledger at the bank’s balance after each statement', () => {
+    const everyday = opening(10000)
+    expect(imported(statement(10000, first), everyday)).toEqual([
+      check(everyday, '2026-05-03', 203550),
+    ])
+    expect(imported(statement(203550, second), everyday)).toEqual([
+      check(everyday, '2026-05-17', 199850),
+    ])
+  })
+
+  it('differs by the amount of a transaction missing from the ledger', () => {
+    const everyday = opening(10000)
+    imported(statement(10000, first), everyday)
+    const grocer = db
+      .prepare("SELECT id FROM transactions WHERE description = 'Fake Grocer'")
+      .pluck()
+      .get() as number
+    deleteTransaction(db, grocer)
+    const [after] = imported(statement(203550, second), everyday)
+    expect(after).toEqual(check(everyday, '2026-05-17', 199850, 205850))
+    expect(after!.bankCents - after!.ledgerCents).toBe(-6000)
+    // The first statement imported again brings it back.
+    expect(imported(statement(10000, first), everyday)).toEqual([
+      check(everyday, '2026-05-03', 203550),
+    ])
+  })
+
+  it('reads a file listed newest first', () => {
+    const everyday = opening(51332)
+    expect(imported(sample('commbank.csv'), everyday)).toEqual([
+      check(everyday, '2026-05-29', 123456),
+    ])
+  })
+
+  it.each([
+    ['newest', '03/05/2026,-2.00,Fake B,97.00\n03/05/2026,-1.00,Fake A,99.00'],
+    ['oldest', '03/05/2026,-1.00,Fake A,99.00\n03/05/2026,-2.00,Fake B,97.00'],
+  ])(
+    'tells by the running balance that a file of one day lists its %s row first',
+    (_, text) => {
+      const everyday = opening(10000)
+      expect(imported(bytes(text), everyday)).toEqual([
+        check(everyday, '2026-05-03', 9700),
+      ])
+    },
+  )
+
+  it('adds the rows after the last balance stated, and checks nothing when none is', () => {
+    const header =
+      'Date,Amount,Account Number,,Transaction Type,Transaction Details,Balance,Category,Merchant Name'
+    const everyday = opening(10000)
+    expect(
+      imported(
+        bytes(
+          [
+            header,
+            '02 May 26,-3.00,0000,,DEBIT,FAKE C,,,',
+            '02 May 26,-2.00,0000,,DEBIT,FAKE B,,,',
+            '01 May 26,-1.00,0000,,DEBIT,FAKE A,99.00,,',
+          ].join('\n'),
+        ),
+        everyday,
+      ),
+    ).toEqual([check(everyday, '2026-05-02', 9400)])
+    expect(
+      imported(
+        bytes([header, '04 May 26,-4.00,0000,,DEBIT,FAKE D,,,'].join('\n')),
+        everyday,
+      ),
+    ).toEqual([])
+  })
+
+  it('counts the opening balance and earlier transactions, and none after the last day', () => {
+    const everyday = opening(5000)
+    manual(everyday, '2026-04-20', -2000, 'Fake Earlier')
+    manual(everyday, '2026-06-01', 50000, 'Fake Later')
+    expect(imported(statement(3000, first), everyday)).toEqual([
+      check(everyday, '2026-05-03', 196550),
+    ])
+  })
+
+  it('checks each account of a file apart, and none for an account given two', () => {
+    const everyday = opening(-75018)
+    const card = opening(0, 'Fake Card')
+    const session = new ImportSession()
+    const file = opened(session, sample('westpac.csv'))
+    const committed = previewAndCommit(db, session, {
+      ...request(file, everyday),
+      targets: [
+        { key: '000000000001', accountId: everyday },
+        { key: '0000', accountId: card },
+      ],
+      selected: [0, 1, 2, 3],
+    })
+    expect(committed.ok && committed.balances).toEqual([
+      check(everyday, '2026-05-29', 123456),
+      check(card, '2026-05-27', 0, 9550),
+    ])
+
+    const joint = opening(0, 'Fake Joint')
+    const again = opened(session, sample('westpac.csv'))
+    expect(
+      previewAndCommit(db, session, {
+        ...request(again, joint),
+        targets: [
+          { key: '000000000001', accountId: joint },
+          { key: '0000', accountId: joint },
+        ],
+        selected: [0, 1, 2, 3],
+      }),
+    ).toMatchObject({ ok: true, count: 4, balances: [] })
+  })
+
+  it('checks nothing in a file without a balance column', () => {
+    expect(imported(sample('anz.csv'), opening(0))).toEqual([])
   })
 })
 
