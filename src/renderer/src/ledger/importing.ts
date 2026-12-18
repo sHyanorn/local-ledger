@@ -4,9 +4,11 @@ import {
   type Encoding,
   type FileProblem,
   type ImportFile,
+  type ImportPreview,
   type RowError,
   type TemplateId,
 } from '../../../shared/imports'
+import type { BalanceCheck } from '../../../shared/ledger'
 
 export const FILE_PROBLEMS: Record<FileProblem, string> = {
   'too-large': 'The file is larger than 10 MB.',
@@ -50,6 +52,30 @@ export function rowProblem({ problem, value }: RowError): string {
     case 'description-too-long':
       return 'description longer than 500 characters'
   }
+}
+
+/**
+ * Each account's balance check as if the selected rows were imported, with
+ * the opening balances chosen (D055).
+ */
+export function balancesAfter(
+  { rows, balances }: ImportPreview,
+  selected: ReadonlySet<number>,
+  openings: ReadonlySet<number>,
+): BalanceCheck[] {
+  return balances.map(({ openingCents, ...check }) => ({
+    ...check,
+    ledgerCents: rows.reduce(
+      (cents, row) =>
+        row.accountId === check.accountId &&
+        row.date <= check.date &&
+        selected.has(row.index)
+          ? cents + row.amountCents
+          : cents,
+      check.ledgerCents +
+        (openings.has(check.accountId) ? (openingCents ?? 0) : 0),
+    ),
+  }))
 }
 
 /**

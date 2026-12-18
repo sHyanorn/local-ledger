@@ -49,6 +49,7 @@ ledgerTest(
       const committed = await imports.commit(
         request,
         preview.preview.rows.map((row) => row.index),
+        [],
       )
       const batches = await imports.batches()
       const undone = await imports.undo(batches[0]!.id)
@@ -258,6 +259,92 @@ ledgerTest(
 )
 
 ledgerTest(
+  'shows the balance check before the import, and offers a new account the bank’s opening balance',
+  async ({ app, home }, testInfo) => {
+    await sidebar(home).getByRole('button', { name: 'Add Account' }).click()
+    const account = home.getByRole('dialog', { name: 'New Account' })
+    await account.getByLabel('Name').fill('Fake Statement')
+    await account.getByRole('button', { name: 'Add Account' }).click()
+    await expect(
+      home.getByRole('heading', { name: 'Fake Statement' }),
+    ).toBeVisible()
+    const rows = home.getByRole('table', { name: 'Rows to import' })
+    const opening = home.getByRole('checkbox', {
+      name: /^Set the opening balance/,
+    })
+
+    // Newest first, from $100.00 before its first row.
+    const first = testInfo.outputPath('first.csv')
+    writeFileSync(
+      first,
+      '14/05/2026,-20.00,Fake Grocer,74.50\n13/05/2026,-5.50,Fake Cafe,94.50\n',
+    )
+    await chooseFile(app, first)
+    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await expect(
+      home.getByText(
+        'The balance on 14 May 2026 is -$25.50, $100.00 less than the bank’s.',
+      ),
+    ).toBeVisible()
+    await expect(opening).toHaveAccessibleName(
+      'Set the opening balance to $100.00 so the balance matches the bank’s',
+    )
+    await expect(opening).not.toBeChecked()
+    await rows.getByRole('checkbox', { name: 'Import Fake Grocer' }).uncheck()
+    await expect(
+      home.getByText(
+        'The balance on 14 May 2026 is -$5.50, $80.00 less than the bank’s.',
+      ),
+    ).toBeVisible()
+    await opening.check()
+    await expect(
+      home.getByText(
+        'The balance on 14 May 2026 is $94.50, $20.00 more than the bank’s.',
+      ),
+    ).toBeVisible()
+    await rows.getByRole('checkbox', { name: 'Import Fake Grocer' }).check()
+    await expect(
+      home.getByText('The balance on 14 May 2026 matches the bank’s: $74.50.'),
+    ).toBeVisible()
+    await home.getByRole('button', { name: 'Import 2 Transactions' }).click()
+    await expect(
+      home.getByText(
+        'Imported 2 transactions. The balance on 14 May 2026 matches the bank’s: $74.50.',
+      ),
+    ).toBeVisible()
+    await home.getByRole('button', { name: 'Edit Account…' }).click()
+    const edit = home.getByRole('dialog', { name: 'Edit Account' })
+    await expect(edit.getByLabel('Opening balance')).toHaveValue('100.00')
+    await edit.getByRole('button', { name: 'Cancel' }).click()
+
+    // The fare on 16 May looks like the one on 13 May, so it starts unselected.
+    const second = testInfo.outputPath('second.csv')
+    writeFileSync(
+      second,
+      '16/05/2026,-5.50,Fake Cafe,66.00\n15/05/2026,-3.00,Fake Bakery,71.50\n',
+    )
+    await chooseFile(app, second)
+    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await expect(
+      home.getByText(
+        'The balance on 16 May 2026 is $71.50, $5.50 more than the bank’s.',
+      ),
+    ).toBeVisible()
+    await expect(opening).toHaveCount(0)
+    await rows.getByRole('checkbox', { name: 'Import Fake Cafe' }).check()
+    await expect(
+      home.getByText('The balance on 16 May 2026 matches the bank’s: $66.00.'),
+    ).toBeVisible()
+    await home.getByRole('button', { name: 'Import 2 Transactions' }).click()
+    await expect(
+      home.getByText(
+        'Imported 2 transactions. The balance on 16 May 2026 matches the bank’s: $66.00.',
+      ),
+    ).toBeVisible()
+  },
+)
+
+ledgerTest(
   'says why a file cannot be imported',
   async ({ app, home }, testInfo) => {
     const broken = testInfo.outputPath('broken.csv')
@@ -313,7 +400,7 @@ ledgerTest(
       const { imports } = window.ledger
       await imports.preview(request)
       return {
-        result: await imports.commit(request, [0]),
+        result: await imports.commit(request, [0], []),
         batches: (await imports.batches()).length,
       }
     }, request)
@@ -462,6 +549,7 @@ ledgerTest(
           preview.preview.rows
             .filter((row) => row.status === 'new')
             .map((row) => row.index),
+          [],
         )
         if (!done.ok) throw new Error(done.reason)
         return done.count

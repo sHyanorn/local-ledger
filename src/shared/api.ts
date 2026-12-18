@@ -115,10 +115,14 @@ export interface LedgerApi {
       bytes: Uint8Array<ArrayBuffer>,
     ): Promise<Results['import:drop']>
     preview(request: ImportRequest): Promise<Results['import:preview']>
-    /** Imports the rows whose indexes are selected. */
+    /**
+     * Imports the rows whose indexes are selected, and gives the accounts in
+     * `openings` the opening balance the preview offers them.
+     */
     commit(
       request: ImportRequest,
       selected: number[],
+      openings: number[],
     ): Promise<Results['import:commit']>
     discard(id: string): Promise<void>
     batches(): Promise<Results['import:batches']>

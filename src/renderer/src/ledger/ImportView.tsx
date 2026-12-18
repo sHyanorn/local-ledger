@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ImportRequest } from '../../../shared/api'
 import type {
   Encoding,
@@ -9,7 +16,12 @@ import type {
 } from '../../../shared/imports'
 import { formatAmount, type Currency } from '../../../shared/money'
 import { balanceText, count } from './format'
-import { FILE_PROBLEMS, rowProblem, TEMPLATE_NAMES } from './importing'
+import {
+  balancesAfter,
+  FILE_PROBLEMS,
+  rowProblem,
+  TEMPLATE_NAMES,
+} from './importing'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { useLedger } from './store'
@@ -76,6 +88,8 @@ export function ImportView({
   } | null>(null)
   const [problem, setProblem] = useState('')
   const [selected, setSelected] = useState<Set<number>>(new Set())
+  // The accounts to take the opening balance the preview offers them.
+  const [openings, setOpenings] = useState<Set<number>>(new Set())
   const [importing, setImporting] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
@@ -113,6 +127,7 @@ export function ImportView({
               .map((row) => row.index),
           ),
         )
+        setOpenings(new Set())
       },
       () => {
         if (current === generation.current) {
@@ -156,6 +171,13 @@ export function ImportView({
       .join(', ')
     return { count: rows.length, total }
   }, [current, shown, selected, currencies])
+  // The balance a bank file states against the ledger's as Import would
+  // leave it, following the rows selected (D055).
+  const checks = useMemo(
+    () => (preview ? balancesAfter(preview, selected, openings) : []),
+    [preview, selected, openings],
+  )
+  const single = targets.filter((target) => target.accountId !== null)
   const importLabel =
     selected.size > 0
       ? `Import ${count(selected.size, 'Transaction')}`
@@ -169,13 +191,16 @@ export function ImportView({
   const commit = async () => {
     setImporting(true)
     try {
-      const result = await window.ledger.imports.commit(request, [...selected])
+      const result = await window.ledger.imports.commit(
+        request,
+        [...selected],
+        [...openings],
+      )
       if (!result.ok) {
         setProblem(IMPORT_PROBLEMS[result.reason])
         return
       }
       await refresh()
-      const single = targets.filter((target) => target.accountId !== null)
       setNotice(
         [
           `Imported ${count(result.count, 'transaction')}.`,
@@ -314,6 +339,37 @@ export function ImportView({
             .filter(Boolean)
             .join(' · ')}
         </p>
+      )}
+
+      {checks.length > 0 && (
+        <div className="import-balances">
+          {checks.map((check, at) => {
+            const currency = currencies.get(check.accountId) ?? 'AUD'
+            const name =
+              single.length > 1 ? names.get(check.accountId) : undefined
+            const openingCents = preview?.balances[at]?.openingCents ?? null
+            return (
+              <Fragment key={check.accountId}>
+                <p aria-live="polite">{balanceText(check, currency, name)}</p>
+                {openingCents !== null && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={openings.has(check.accountId)}
+                      onChange={(event) => {
+                        const next = new Set(openings)
+                        if (event.target.checked) next.add(check.accountId)
+                        else next.delete(check.accountId)
+                        setOpenings(next)
+                      }}
+                    />
+                    {`Set the opening balance${name ? ` of ${name}` : ''} to ${formatAmount(openingCents, currency)} so the balance matches the bank’s`}
+                  </label>
+                )}
+              </Fragment>
+            )
+          })}
+        </div>
       )}
 
       {preview && (

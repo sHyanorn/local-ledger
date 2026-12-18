@@ -122,8 +122,8 @@ const api: LedgerApi = {
     open: () => invoke('import:open', undefined),
     drop: (name, bytes) => invoke('import:drop', { name, bytes }),
     preview: (request) => invoke('import:preview', request),
-    commit: (request, selected) =>
-      invoke('import:commit', { ...request, selected }),
+    commit: (request, selected, openings) =>
+      invoke('import:commit', { ...request, selected, openings }),
     discard: (id) => invoke('import:discard', { id }),
     batches: () => invoke('import:batches', undefined),
     undo: (batchId) => invoke('import:undo', { id: batchId }),

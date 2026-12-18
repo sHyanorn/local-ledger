@@ -23,7 +23,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
   - Built-in templates for common Australian bank formats (CommBank, NAB, ANZ, Westpac), plus a generic column-mapping wizard
   - Date and amount format detection, with a preview before import
   - Duplicate transaction detection: matches on date, amount and description (case and spacing aside), and likely duplicates of the same amount within 4 days: any transaction entered by hand, or an imported one whose payee shares its words (D025, D052)
-  - Balance check: after an import, the ledger's balance compared with the one a CommBank, NAB or Westpac file states at the end of its last day; on an account's page, with a balance and date the user types (D054)
+  - Balance check: on the import page, following the rows selected, and after the import, the ledger's balance compared with the one a CommBank, NAB or Westpac file states at the end of its last day; a first import into an account with no transactions and no opening balance can set its opening balance to the bank's before the file; on an account's page, with a balance and date the user types (D054, D055)
 - Automatic categorization
   - User rules: if the description contains, starts with or is some text, assign it to a category
   - When the user changes a category manually, offer to create a new rule

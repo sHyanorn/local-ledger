@@ -768,13 +768,25 @@ select.inline:focus {
 }
 
 .import-summary,
-.import-problem {
+.import-problem,
+.import-balances {
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
 }
 
 .import-summary {
   color: var(--muted);
+}
+
+.import-balances {
+  display: grid;
+  gap: 4px;
+}
+
+.import-balances .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .tr.preview {

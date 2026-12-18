@@ -126,6 +126,8 @@ export const schemas = {
   importCommit: importRequest.extend({
     /** The indexes of the preview rows to import. */
     selected: z.array(z.number().int().min(0).max(50_000)).max(50_000),
+    /** The accounts whose opening balance becomes the one the preview offers. */
+    openings: z.array(id).max(50),
   }),
   importDiscard: z.strictObject({ id: z.uuid() }),
   ruleCreate: ruleFields.extend({

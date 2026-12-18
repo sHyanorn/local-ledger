@@ -461,7 +461,7 @@ ledgerTest(
         () => imports.open(),
         () => imports.drop('fake.csv', new Uint8Array(3)),
         () => imports.preview(request),
-        () => imports.commit(request, [0]),
+        () => imports.commit(request, [0], []),
         () => imports.batches(),
         () => imports.undo(1),
         () => imports.discard(request.id),

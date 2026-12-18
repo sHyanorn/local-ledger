@@ -17,6 +17,7 @@ import type { ImportFile, Mapping } from '../../src/shared/imports'
 import { centsToDecimal } from '../../src/shared/money'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 import { previewAndCommit } from '../support/import'
+import { balancesAfter } from '../../src/renderer/src/ledger/importing'
 
 let temp: TempDatabase
 let db: Db
@@ -97,7 +98,11 @@ const importAsProposed = (text: string, accountId: number) => {
   const selected = preview.preview.rows
     .filter((row) => row.status === 'new')
     .map((row) => row.index)
-  const done = session.commit(db, { ...request(file, accountId), selected })
+  const done = session.commit(db, {
+    ...request(file, accountId),
+    selected,
+    openings: [],
+  })
   if (!done.ok) throw new Error(done.reason)
   return statuses
 }
@@ -579,15 +584,27 @@ describe('ImportSession', () => {
     // Previewed for one account, sent for another: the indexes no longer
     // name what the user saw.
     expect(
-      session.commit(db, { ...request(file, everyday), selected: [0] }),
+      session.commit(db, {
+        ...request(file, everyday),
+        selected: [0],
+        openings: [],
+      }),
     ).toEqual({ ok: false, reason: 'changed' })
     const swapped: Mapping = { ...file.mapping!, dateOrder: 'mdy' }
     expect(
-      session.commit(db, { ...request(file, savings, swapped), selected: [0] }),
+      session.commit(db, {
+        ...request(file, savings, swapped),
+        selected: [0],
+        openings: [],
+      }),
     ).toEqual({ ok: false, reason: 'changed' })
     expect(rows()).toHaveLength(1)
     expect(
-      session.commit(db, { ...request(file, savings), selected: [0] }),
+      session.commit(db, {
+        ...request(file, savings),
+        selected: [0],
+        openings: [],
+      }),
     ).toMatchObject({ ok: true, count: 1 })
   })
 
@@ -719,7 +736,11 @@ describe('ImportSession', () => {
     const selected = everything(session, file, everyday)
     archiveAccount(db, everyday, true)
     expect(
-      session.commit(db, { ...request(file, everyday), selected }),
+      session.commit(db, {
+        ...request(file, everyday),
+        selected,
+        openings: [],
+      }),
     ).toEqual({ ok: false, reason: 'not-found' })
     expect(session.preview(db, request(file, everyday))).toEqual({
       ok: false,
@@ -963,6 +984,142 @@ describe('the balance check', () => {
 
   it('checks nothing in a file without a balance column', () => {
     expect(imported(sample('anz.csv'), opening(0))).toEqual([])
+  })
+
+  /** A file opened and previewed, as the import page receives it. */
+  const previewed = (
+    session: ImportSession,
+    data: Uint8Array,
+    accountId: number,
+  ) => {
+    const file = opened(session, data)
+    const shown = session.preview(db, request(file, accountId))
+    if (!shown.ok) throw new Error(shown.reason)
+    return { file, preview: shown.preview }
+  }
+  const openingOf = (id: number) =>
+    db
+      .prepare('SELECT opening_balance_cents FROM accounts WHERE id = ?')
+      .pluck()
+      .get(id)
+  // A fare on 16 May is a likely duplicate of the one on 14 May (D053).
+  const fares: [string, number, string][] = [
+    ['14/05/2026', -450, 'Fake Transit'],
+    ['15/05/2026', -1200, 'Fake Bakery'],
+  ]
+  const nextFares: [string, number, string][] = [
+    ['16/05/2026', -450, 'Fake Transit'],
+    ['17/05/2026', -2500, 'Fake Fuel'],
+  ]
+
+  it('shows before the import the amount of a likely duplicate left out, and a match with it', () => {
+    const everyday = opening(10000)
+    imported(statement(10000, fares), everyday)
+    const { preview } = previewed(
+      new ImportSession(),
+      statement(8350, nextFares),
+      everyday,
+    )
+    expect(preview.balances).toEqual([
+      { ...check(everyday, '2026-05-17', 5400, 8350), openingCents: null },
+    ])
+    expect(preview.rows.map((row) => row.status)).toEqual(['possible', 'new'])
+    // The page selects the new row only.
+    expect(balancesAfter(preview, new Set([1]), new Set())).toEqual([
+      check(everyday, '2026-05-17', 5400, 5850),
+    ])
+    expect(balancesAfter(preview, new Set([0, 1]), new Set())).toEqual([
+      check(everyday, '2026-05-17', 5400),
+    ])
+  })
+
+  it.each([
+    ['every row', [0, 1], 5400],
+    ['the likely duplicate left out', [1], 5850],
+  ])(
+    'gives before the import what the notice gives after it, with %s',
+    (_, selected, ledgerCents) => {
+      const everyday = opening(10000)
+      imported(statement(10000, fares), everyday)
+      const session = new ImportSession()
+      const { file, preview } = previewed(
+        session,
+        statement(8350, nextFares),
+        everyday,
+      )
+      const page = balancesAfter(preview, new Set(selected), new Set())
+      expect(page).toEqual([check(everyday, '2026-05-17', 5400, ledgerCents)])
+      const committed = session.commit(db, {
+        ...request(file, everyday),
+        selected,
+        openings: [],
+      })
+      expect(committed.ok && committed.balances).toEqual(page)
+    },
+  )
+
+  it.each([
+    ['oldest', statement(10000, first), '2026-05-03', 203550, 10000],
+    ['newest', sample('commbank.csv'), '2026-05-29', 123456, 51332],
+  ])(
+    'offers an empty account the bank’s balance before a file listed %s first as its opening balance',
+    (_, data, date, bankCents, openingCents) => {
+      const everyday = opening(0)
+      const session = new ImportSession()
+      const { file, preview } = previewed(session, data, everyday)
+      expect(preview.balances).toEqual([
+        { ...check(everyday, date, bankCents, 0), openingCents },
+      ])
+      const selected = preview.rows.map((row) => row.index)
+      expect(
+        balancesAfter(preview, new Set(selected), new Set([everyday])),
+      ).toEqual([check(everyday, date, bankCents)])
+      const committed = session.commit(db, {
+        ...request(file, everyday),
+        selected,
+        openings: [everyday],
+      })
+      expect(committed.ok && committed.balances).toEqual([
+        check(everyday, date, bankCents),
+      ])
+      expect(openingOf(everyday)).toBe(openingCents)
+    },
+  )
+
+  it('keeps an empty account’s opening balance unless asked', () => {
+    const everyday = opening(0)
+    expect(imported(statement(10000, first), everyday)).toEqual([
+      check(everyday, '2026-05-03', 203550, 193550),
+    ])
+    expect(openingOf(everyday)).toBe(0)
+  })
+
+  it('offers no opening balance to an account with transactions or one of its own, nor one of zero', () => {
+    const own = opening(5000, 'Fake Own')
+    const used = opening(0, 'Fake Used')
+    manual(used, '2026-06-01', -100, 'Fake Later')
+    const fresh = opening(0, 'Fake Fresh')
+    for (const [accountId, data] of [
+      [own, statement(10000, first)],
+      [used, statement(10000, first)],
+      [fresh, statement(0, first)],
+    ] as const) {
+      const { preview } = previewed(new ImportSession(), data, accountId)
+      expect(preview.balances).toMatchObject([
+        { accountId, openingCents: null },
+      ])
+    }
+    // The vault host sets only an opening balance it offers.
+    const session = new ImportSession()
+    const { file } = previewed(session, statement(10000, first), own)
+    expect(
+      session.commit(db, {
+        ...request(file, own),
+        selected: [0, 1, 2],
+        openings: [own],
+      }),
+    ).toMatchObject({ ok: true, count: 3 })
+    expect(openingOf(own)).toBe(5000)
   })
 })
 

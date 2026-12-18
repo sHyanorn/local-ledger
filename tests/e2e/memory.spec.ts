@@ -104,7 +104,7 @@ test('the main process holds no ledger data or key but typed text and a page pri
       targets: [{ key: '', accountId: account.id }],
     }
     await imports.preview(request)
-    const committed = await imports.commit(request, [0, 1])
+    const committed = await imports.commit(request, [0, 1], [])
     return committed.ok ? committed.count : committed.reason
   })
   expect(count).toBe(2)

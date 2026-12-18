@@ -19,7 +19,7 @@ The screenshots show made-up data from `npm run seed`.
 
 - **Encrypted vault.** One master password derives a key with Argon2id that unlocks the data key; the database is encrypted with SQLCipher. The vault locks after a set idle time (1 to 30 minutes), when the screen locks, and when the computer sleeps.
 - **Import.** CSV files from any bank, through a column wizard; CommBank, NAB, ANZ and Westpac files are recognized without it. Choose a file or drop it on the window. Duplicates are skipped, likely duplicates are left unselected, and an import can be undone.
-- **Balance check.** After an import, the ledger's balance is compared with the one a CommBank, NAB or Westpac file states for its last day; on an account's page, with a balance you type.
+- **Balance check.** On the import page, following the rows you select, and after the import, the ledger's balance is compared with the one a CommBank, NAB or Westpac file states for its last day. A first import into a new account can set its opening balance from the file. On an account's page, the check takes a balance you type.
 - **Categories and rules.** Rules categorize imported rows by their description. Transfers between your own accounts are paired and left out of income and spending.
 - **Budgets and reports.** A monthly budget per category in your home currency, twelve months of income and spending, spending by category, and a category's trend.
 - **Exports.** A month's statement as an Excel workbook or a PDF.

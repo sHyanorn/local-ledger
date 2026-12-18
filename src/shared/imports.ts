@@ -1,4 +1,5 @@
 // CSV import as the page sees it. Free of zod, like ledger.ts.
+import type { BalanceCheck } from './ledger'
 import type { Mapping } from './schemas'
 
 export type { Mapping, AmountColumns, ImportTarget } from './schemas'
@@ -92,9 +93,19 @@ export interface PreviewRow {
   categoryId: number | null
 }
 
+/** The bank's balance of an account, and the ledger's before the import (D055). */
+export interface PreviewBalance extends BalanceCheck {
+  /**
+   * The bank's balance before the file's first row, offered as the opening
+   * balance of an account with no transactions and none; otherwise null.
+   */
+  openingCents: number | null
+}
+
 export interface ImportPreview {
   rows: PreviewRow[]
   errors: RowError[]
+  balances: PreviewBalance[]
 }
 
 export interface ImportBatch {

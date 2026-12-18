@@ -10,6 +10,7 @@ import {
   type ImportFile,
   type ImportPreview,
   type Mapping,
+  type PreviewBalance,
   type PreviewRow,
 } from '../../shared/imports'
 import type { BalanceCheck } from '../../shared/ledger'
@@ -156,13 +157,7 @@ export class ImportSession {
     db: Db,
     request: ImportRequest,
   ):
-    | {
-        ok: true
-        pending: Pending
-        preview: ImportPreview
-        prints: string[]
-        stated: Omit<BalanceCheck, 'ledgerCents'>[]
-      }
+    | { ok: true; pending: Pending; preview: ImportPreview; prints: string[] }
     | Failure<FileProblem | 'not-found'> {
     const pending = this.#pending
     if (!pending || pending.id !== request.id) {
@@ -235,10 +230,28 @@ export class ImportSession {
               ),
             })),
           )
+    // An account with no transactions and no opening balance may take the
+    // bank's balance before the file as its opening balance.
+    const empty = db
+      .prepare<[number], number>(
+        `SELECT 1 FROM accounts a
+         WHERE a.id = ? AND a.opening_balance_cents = 0
+           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = a.id)`,
+      )
+      .pluck()
+    const balances = stated.flatMap(
+      ({ openingCents, ...bank }): PreviewBalance[] => {
+        const ledgerCents = balanceOn(db, bank.accountId, bank.date)
+        if (ledgerCents === null) return []
+        const offered = openingCents !== 0 && empty.get(bank.accountId)
+        return [
+          { ...bank, ledgerCents, openingCents: offered ? openingCents : null },
+        ]
+      },
+    )
     return {
       ok: true,
       pending,
-      stated,
       prints: classified.map((entry) => entry.fingerprint),
       preview: {
         rows: incoming.map((row, position): PreviewRow => ({
@@ -253,18 +266,20 @@ export class ImportSession {
           categoryId: firstRule(rules, row.description)?.categoryId ?? null,
         })),
         errors: errors.filter((error) => accountOf(error.line) !== null),
+        balances,
       },
     }
   }
 
   /**
    * Imports the selected rows in one transaction, never one already in the
-   * ledger, and remembers columns the user changed for files with this
-   * header. Compares the balance the file states at its end with the ledger's.
+   * ledger, with the opening balances chosen from those offered, and
+   * remembers columns the user changed for files with this header. Compares
+   * the balance the file states at its end with the ledger's.
    */
   commit(
     db: Db,
-    request: ImportRequest & { selected: number[] },
+    request: ImportRequest & { selected: number[]; openings: number[] },
   ):
     | {
         ok: true
@@ -285,7 +300,7 @@ export class ImportSession {
     }
     const built = this.#build(db, request)
     if (!built.ok) return built
-    const { pending, preview, prints, stated } = built
+    const { pending, preview, prints } = built
     const selected = new Set(request.selected)
     const chosen = preview.rows.flatMap((row, position) =>
       selected.has(row.index) && row.status !== 'duplicate'
@@ -295,6 +310,14 @@ export class ImportSession {
     if (chosen.length === 0) return { ok: false, reason: 'nothing' }
 
     const imported = db.transaction(() => {
+      const setOpening = db.prepare(
+        'UPDATE accounts SET opening_balance_cents = ? WHERE id = ?',
+      )
+      for (const { accountId, openingCents } of preview.balances) {
+        if (openingCents !== null && request.openings.includes(accountId)) {
+          setOpening.run(openingCents, accountId)
+        }
+      }
       const batchId = Number(
         db
           .prepare(
@@ -349,10 +372,14 @@ export class ImportSession {
         `UPDATE transactions SET category_id = NULL
          WHERE import_batch_id = ? AND id IN (SELECT id FROM transfer_members)`,
       ).run(batchId)
-      const balances = stated.flatMap((bank) => {
-        const ledgerCents = balanceOn(db, bank.accountId, bank.date)
-        return ledgerCents === null ? [] : [{ ...bank, ledgerCents }]
-      })
+      const balances = preview.balances.flatMap(
+        ({ accountId, date, bankCents }): BalanceCheck[] => {
+          const ledgerCents = balanceOn(db, accountId, date)
+          return ledgerCents === null
+            ? []
+            : [{ accountId, date, bankCents, ledgerCents }]
+        },
+      )
       return { id: batchId, count, paired, balances }
     })()
     this.clear()

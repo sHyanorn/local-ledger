@@ -68,6 +68,7 @@ function importFile(
   const done = session.commit(db, {
     ...request,
     selected: rows.filter((row) => keep(row.status)).map((row) => row.index),
+    openings: [],
   })
   if (!done.ok) throw new Error(done.reason)
   return { ...done, statuses: rows.map((row) => row.status) }

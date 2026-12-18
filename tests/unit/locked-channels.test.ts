@@ -92,7 +92,7 @@ const payloads: { [C in Refusing]: Payload<C> } = {
   'import:open': undefined,
   'import:drop': { name: 'fake.csv', bytes: new Uint8Array(3) },
   'import:preview': request,
-  'import:commit': { ...request, selected: [0] },
+  'import:commit': { ...request, selected: [0], openings: [] },
   'import:discard': { id: request.id },
   'import:batches': undefined,
   'import:undo': { id: 1 },
