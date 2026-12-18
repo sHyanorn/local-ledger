@@ -43,6 +43,10 @@ ledgerTest('README screenshots', async ({ home }) => {
   mkdirSync(OUT, { recursive: true })
   await home.setViewportSize(SIZE)
   await setBudgets(home)
+  await home
+    .getByRole('region', { name: 'Backup suggestion' })
+    .getByRole('button', { name: 'Dismiss' })
+    .click()
   for (const scheme of ['light', 'dark'] as const) {
     await home.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
     for (const [name, label] of PAGES) {

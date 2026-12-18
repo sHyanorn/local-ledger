@@ -1,12 +1,17 @@
 // Changing the password or the recovery key, recovering with the key, and
 // the notice that the page replacing the one that did it takes once; it is
 // gone when the vault locks. A damaged recovery record is pointed out to the
-// first page that asks after the vault opens.
+// first page that asks after the vault opens, or else what `afterOpen` has
+// it say.
 import type { Handle } from './dispatch'
 import type { Vault } from './vault/vault'
 import type { Notice } from '../shared/ipc'
 
-export function handlePasswordChange(vault: Vault, handle: Handle): void {
+export function handlePasswordChange(
+  vault: Vault,
+  handle: Handle,
+  afterOpen: () => Promise<Notice | null> = async () => null,
+): void {
   let notice: Notice | null = null
   /** Whether a page has asked since the vault last opened, locked or changed. */
   let asked = false
@@ -31,16 +36,15 @@ export function handlePasswordChange(vault: Vault, handle: Handle): void {
       'recovery-key-changed',
     ),
   )
-  handle('vault:take-notice', () => {
+  handle('vault:take-notice', async () => {
     // Read when asked, from the file the open vault has now.
+    const first = !asked
     const taken =
       notice ??
-      (!asked && vault.recovery === 'damaged'
-        ? 'recovery-record-damaged'
-        : null)
+      (first && vault.recovery === 'damaged' ? 'recovery-record-damaged' : null)
     notice = null
     asked = true
-    return taken
+    return taken ?? (first ? afterOpen() : null)
   })
   vault.onChange(() => {
     asked = false

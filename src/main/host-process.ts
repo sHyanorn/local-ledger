@@ -198,6 +198,8 @@ export class VaultHost {
         return this.#probes.shift()?.(message.probe)
       case 'open':
         return void reply(message.id, services.openPath(message.filter))
+      case 'folder':
+        return void reply(message.id, services.openFolder())
       case 'save':
         return void reply(
           message.id,

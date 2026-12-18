@@ -1,7 +1,9 @@
 // The vault: vault.json and the current database generation, in one
 // directory under the user data directory. Holds the open database while
-// unlocked. Operations run one at a time; a lock takes effect at once and
-// cancels the operations already called, except a backup check (D034).
+// unlocked, and the key the password derived to open it, which seals the
+// automatic backups (D057). Operations run one at a time; a lock takes
+// effect at once and cancels the operations already called, except a
+// backup check (D034).
 import {
   copyFileSync,
   existsSync,
@@ -12,6 +14,7 @@ import {
   rmSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import type { AutoBackupResult } from '../../shared/backup'
 import type { Outcome, VaultState } from '../../shared/ipc'
 import { errorCode } from '../error-code'
 import {
@@ -31,12 +34,19 @@ import {
   writeFileAtomic,
 } from './files'
 import type { Checkpoint } from './files'
+import {
+  autoBackupTarget,
+  saveAutoBackup,
+  snapshot,
+  type AutoBackupTarget,
+  type Snapshot,
+} from './auto-backup'
 import { openBackupKey, readBackup, writeBackup } from './backup'
 import { open } from './envelope'
 import { DEFAULT_KDF, encodePassword } from './kdf'
 import type { Derive, KdfParams } from './kdf'
-import { createKey, openKey, sealDataKey } from './keys'
-import type { NewKey } from './keys'
+import { createKey, openKeys, sealDataKey } from './keys'
+import type { Keys, NewKey } from './keys'
 import {
   databaseName,
   recoverStaged,
@@ -115,6 +125,11 @@ export class Vault {
   #listeners = new Set<Listener>()
   /** Connections whose close failed because a statement was still running. */
   #unclosed = new Set<Db>()
+  /** The sealing key of the open generation, from open until lock. */
+  #held: Buffer | null = null
+  /** Automatic backups, saved one at a time. */
+  #backups: Promise<unknown> = Promise.resolve()
+  #lastBackup: Promise<AutoBackupResult | null> = Promise.resolve(null)
 
   /** @param root the user data directory; the vault lives in its `vault` folder */
   constructor(
@@ -173,7 +188,7 @@ export class Vault {
       if (cancelled()) return { ok: false, reason: 'locked' }
       if (existsSync(this.dir)) return { ok: false, reason: 'exists' }
       const created = await createKey(password, 1, this.derive, this.kdf)
-      const { dataKey } = created
+      const { dataKey, sealingKey } = created
       try {
         const file = await this.#withRecovery(
           created.file,
@@ -196,7 +211,7 @@ export class Vault {
         // shows it either way.
         try {
           flushDirectory(this.root)
-          const opened = this.#openWithKey(file, dataKey)
+          const opened = this.#openWithKey(file, created)
           if (!opened.ok)
             throw new Error(`the new vault did not open: ${opened.reason}`)
         } finally {
@@ -205,6 +220,7 @@ export class Vault {
         return { ok: true }
       } finally {
         dataKey.fill(0)
+        sealingKey.fill(0)
       }
     })
   }
@@ -226,16 +242,16 @@ export class Vault {
       const read = this.#readFile()
       if (state === 'damaged' || !read) return { ok: false, reason: 'damaged' }
       const { file, check } = read
-      const dataKey = await openKey(file, password, this.derive)
-      if (!dataKey) return { ok: false, reason: unsealFailure(check) }
+      const keys = await openKeys(file, password, this.derive)
+      if (!keys) return { ok: false, reason: unsealFailure(check) }
       try {
         if (cancelled()) return { ok: false, reason: 'locked' }
-        const opened = this.#openWithKey(file, dataKey)
+        const opened = this.#openWithKey(file, keys)
         // The key unsealed, so the file is whole whatever its checksum says.
         if (opened.ok && check !== 'matches') this.#writeChecksum(file)
         return opened
       } finally {
-        dataKey.fill(0)
+        wipe(keys)
       }
     })
   }
@@ -244,7 +260,9 @@ export class Vault {
    * Closes the database now, without waiting for queued operations, and
    * cancels those already called: each stops at its next step. A backup
    * check runs on, and its caller drops what it staged. Returns whether
-   * anything was open or waiting, in which case listeners were told.
+   * anything was open or waiting, in which case listeners were told. Then
+   * an automatic backup of the closed database starts, which zeroes the
+   * held key once it is done; backedUp() tells when.
    */
   lock(): boolean {
     this.#locks++
@@ -252,9 +270,44 @@ export class Vault {
     const db = this.#db
     if (!db && this.#pending === 0) return false
     this.#db = null
-    if (db) this.#close(db)
+    this.#lastBackup = Promise.resolve(null)
+    const held = this.#held
+    this.#held = null
+    // Read while it is open. A connection that does not close may hold
+    // a write not yet in the file, which is then left to the next open.
+    const target = db && this.#target(db)
+    const closed = db !== null && this.#close(db)
     this.#emit()
+    if (held && target && closed) {
+      void this.#save(target, held).then((result) => {
+        if (!result.ok)
+          console.error(`automatic backup failed: ${result.reason}`)
+      })
+    } else held?.fill(0)
     return true
+  }
+
+  /**
+   * Saves an automatic backup of the open vault, unless the newest one
+   * holds the same database, as each open does; null while they are off.
+   */
+  backUp(): Promise<AutoBackupResult | null> {
+    const target = this.#db && this.#target(this.#db)
+    this.#lastBackup =
+      target && this.#held
+        ? this.#save(target, Buffer.from(this.#held))
+        : Promise.resolve(null)
+    return this.#lastBackup
+  }
+
+  /** The last automatic backup since the vault opened, once it is done. */
+  get lastBackup(): Promise<AutoBackupResult | null> {
+    return this.#lastBackup
+  }
+
+  /** Resolves once the automatic backups started so far are done. */
+  backedUp(): Promise<void> {
+    return this.#backups.then(() => {})
   }
 
   /**
@@ -356,10 +409,10 @@ export class Vault {
           recoveryKey,
         )
         if (cancelled()) return { ok: false, reason: 'locked' }
-        return this.#reencrypt(file, dataKey, created, true)
+        return this.#reencrypt(file, dataKey, created, null)
       } finally {
         dataKey.fill(0)
-        created?.dataKey.fill(0)
+        if (created) wipe(created)
       }
     })
   }
@@ -451,9 +504,10 @@ export class Vault {
     })
   }
 
-  /** Removes a staged backup and wipes its key. */
+  /** Removes a staged backup and wipes its keys. */
   discardBackup(staged: StagedBackup): void {
     staged.dataKey.fill(0)
+    staged.sealingKey.fill(0)
     rmSync(staged.dir, { recursive: true, force: true })
   }
 
@@ -470,16 +524,17 @@ export class Vault {
     currentPassword: string | null,
     recoveryKey: string | null,
   ): Promise<Outcome<'wrong-password' | 'exists' | 'locked' | 'damaged'>> {
-    // A copy, taken now, so nothing else can wipe the key before this runs;
-    // wiped however the call ends, also when the queue refuses it.
+    // Copies, taken now, so nothing else can wipe the keys before this
+    // runs; wiped however the call ends, also when the queue refuses it.
     const dataKey = Buffer.from(staged.dataKey)
+    const sealingKey = Buffer.from(staged.sealingKey)
     try {
       return await this.#run(async (cancelled) => {
         if (cancelled() || !existsSync(staged.dir)) {
           return { ok: false, reason: cancelled() ? 'locked' : 'damaged' }
         }
         let current: VaultFile | null = null
-        let currentKey: Buffer | null = null
+        let currentKeys: Keys | null = null
         try {
           let file = staged.file
           if (currentPassword === null) {
@@ -490,16 +545,20 @@ export class Vault {
             const read = this.#readFile()
             if (!read) return { ok: false, reason: 'damaged' }
             current = read.file
-            currentKey = await openKey(current, currentPassword, this.derive)
-            if (!currentKey)
+            currentKeys = await openKeys(current, currentPassword, this.derive)
+            if (!currentKeys)
               return { ok: false, reason: unsealFailure(read.check) }
-            file = await sealDataKey(
+            const sealed = await sealDataKey(
               currentPassword,
               dataKey,
               1,
               this.derive,
               this.kdf,
             )
+            file = sealed.file
+            // The restored vault opens under the current password's key.
+            sealingKey.set(sealed.sealingKey)
+            sealed.sealingKey.fill(0)
             if (cancelled() || !this.#db) return { ok: false, reason: 'locked' }
           }
           file = await this.#withRecovery(file, dataKey, recoveryKey)
@@ -517,8 +576,7 @@ export class Vault {
           renameSync(staged.dir, whole)
           flushDirectory(this.root)
           this.checkpoint('restore staged')
-          if (this.#db) this.#close(this.#db)
-          this.#db = null
+          this.#closeForChange()
           let aside: string | null = null
           try {
             if (existsSync(this.dir)) {
@@ -536,7 +594,8 @@ export class Vault {
             try {
               if (aside && !existsSync(this.dir)) renameSync(aside, this.dir)
               flushDirectory(this.root)
-              if (current && currentKey) this.#openWithKey(current, currentKey)
+              if (current && currentKeys)
+                this.#openWithKey(current, currentKeys)
               if (existsSync(this.dir))
                 rmSync(whole, { recursive: true, force: true })
             } catch {
@@ -548,22 +607,24 @@ export class Vault {
           // The restored vault is in place: the page shows it either way.
           try {
             flushDirectory(this.root)
-            const opened = this.#openWithKey(file, dataKey)
+            const opened = this.#openWithKey(file, { dataKey, sealingKey })
             if (!opened.ok)
               throw new Error(
                 `the restored vault did not open: ${opened.reason}`,
               )
           } finally {
             staged.dataKey.fill(0)
+            staged.sealingKey.fill(0)
             if (!this.#db) this.#emit()
           }
           return { ok: true }
         } finally {
-          currentKey?.fill(0)
+          if (currentKeys) wipe(currentKeys)
         }
       })
     } finally {
       dataKey.fill(0)
+      sealingKey.fill(0)
     }
   }
 
@@ -601,11 +662,11 @@ export class Vault {
       if (!read) return { ok: false, reason: 'damaged' }
       const { file, check } = read
       refuse(file)
-      let oldKey: Buffer | null = null
+      let old: Keys | null = null
       let created: NewKey | null = null
       try {
-        oldKey = await openKey(file, current, this.derive)
-        if (!oldKey) return { ok: false, reason: unsealFailure(check) }
+        old = await openKeys(file, current, this.derive)
+        if (!old) return { ok: false, reason: unsealFailure(check) }
         if (cancelled()) return { ok: false, reason: 'locked' }
         created = await createKey(
           next,
@@ -619,10 +680,10 @@ export class Vault {
           recoveryKey,
         )
         if (cancelled()) return { ok: false, reason: 'locked' }
-        return this.#reencrypt(file, oldKey, created)
+        return this.#reencrypt(file, old.dataKey, created, old.sealingKey)
       } finally {
-        oldKey?.fill(0)
-        created?.dataKey.fill(0)
+        if (old) wipe(old)
+        if (created) wipe(created)
       }
     })
   }
@@ -682,18 +743,20 @@ export class Vault {
    * commits it by renaming the new vault.json over the old one. A crash
    * before that rename leaves the old password working, after it the new
    * one; the other generation is removed on the next successful open.
+   * `oldSealingKey` reopens the old generation should the change fail
+   * before its commit; a recovery has none, as the vault stays locked.
    */
   #reencrypt(
     file: VaultFile,
     oldKey: Buffer,
     created: NewKey,
-    recovering = false,
+    oldSealingKey: Buffer | null,
   ): Outcome<'damaged'> {
+    const recovering = oldSealingKey === null
     const currentPath = join(this.dir, databaseName(file.generation))
     const nextPath = join(this.dir, databaseName(created.file.generation))
     const temporary = `${nextPath}.tmp`
-    if (this.#db) this.#close(this.#db)
-    this.#db = null
+    this.#closeForChange()
     try {
       rmSync(temporary, { force: true })
       copyFileSync(currentPath, temporary)
@@ -724,10 +787,10 @@ export class Vault {
       this.checkpoint('committed')
       // Other generations go only once a directory flush shows that
       // vault.json names this one.
-      const opened = this.#openWithKey(created.file, created.dataKey)
+      const opened = this.#openWithKey(created.file, created)
       return opened.ok ? opened : { ok: false, reason: 'damaged' }
     } catch (error) {
-      return this.#afterFailure(error, file, oldKey, created, recovering)
+      return this.#afterFailure(error, file, oldKey, created, oldSealingKey)
     } finally {
       // A recovery that did not commit leaves the locked page, to say so.
       if (!this.#db && (!recovering || this.#named(created.file.generation)))
@@ -748,32 +811,39 @@ export class Vault {
     file: VaultFile,
     oldKey: Buffer,
     created: NewKey,
-    recovering: boolean,
+    oldSealingKey: Buffer | null,
   ): Outcome<'damaged'> {
     const named = this.#readFile()?.file.generation
     if (named === created.file.generation) {
       console.error(`change committed, then failed: ${errorCode(error)}`)
       if (!this.#db)
-        this.#tryOpen(created.file, created.dataKey, { removeLeftovers: false })
+        this.#tryOpen(created.file, created, { removeLeftovers: false })
       return { ok: true }
     }
-    if (named === file.generation && !recovering)
-      this.#tryOpen(file, oldKey, { emit: false })
+    if (named === file.generation && oldSealingKey) {
+      const old = { dataKey: oldKey, sealingKey: oldSealingKey }
+      this.#tryOpen(file, old, { emit: false })
+    }
     throw error
   }
 
   /** Opens the generation, staying locked if it does not open. */
-  #tryOpen(file: VaultFile, dataKey: Uint8Array, options: OpenOptions): void {
+  #tryOpen(file: VaultFile, keys: Keys, options: OpenOptions): void {
     try {
-      this.#openWithKey(file, dataKey, options)
+      this.#openWithKey(file, keys, options)
     } catch {
       // Stays locked.
     }
   }
 
+  /**
+   * Opens the generation with its data key, holds a copy of the sealing
+   * key the password derived for it until the next lock or change, and
+   * starts an automatic backup if the newest does not hold the database.
+   */
   #openWithKey(
     file: VaultFile,
-    dataKey: Uint8Array,
+    { dataKey, sealingKey }: Keys,
     { removeLeftovers = true, emit = true }: OpenOptions = {},
   ): Outcome<'damaged' | 'newer'> {
     this.#closeUnclosed()
@@ -786,9 +856,64 @@ export class Vault {
       throw error
     }
     this.#db = db
+    this.#held?.fill(0)
+    this.#held = Buffer.from(sealingKey)
     if (removeLeftovers) this.#removeLeftovers(file.generation)
+    void this.backUp()
     if (emit) this.#emit()
     return { ok: true }
+  }
+
+  /** Closes the database for a change, which reopens it with its own key. */
+  #closeForChange(): void {
+    if (this.#db) this.#close(this.#db)
+    this.#db = null
+    this.#held?.fill(0)
+    this.#held = null
+  }
+
+  /**
+   * The automatic backups' folder and the database's schema version, or
+   * null when they are off or the database cannot be read.
+   */
+  #target(db: Db): (AutoBackupTarget & { schema: number }) | null {
+    try {
+      const target = autoBackupTarget(db)
+      if (!target) return null
+      const schema = db.pragma('user_version', { simple: true }) as number
+      return { ...target, schema }
+    } catch (error) {
+      console.error(`reading the backup folder failed: ${errorCode(error)}`)
+      return null
+    }
+  }
+
+  /**
+   * Seals the database file as it is now and saves it once the backups
+   * before it are done. Takes the key and zeroes it at the end.
+   */
+  #save(
+    target: AutoBackupTarget & { schema: number },
+    key: Buffer,
+  ): Promise<AutoBackupResult> {
+    let taken: Snapshot | null = null
+    try {
+      const file = this.#readFile()?.file
+      if (file) taken = snapshot(this.dir, file, target.schema, key)
+    } catch (error) {
+      console.error(
+        `reading the vault for a backup failed: ${errorCode(error)}`,
+      )
+    }
+    const saved = this.#backups
+      .then(() =>
+        taken
+          ? saveAutoBackup(target, taken, key, this.checkpoint)
+          : ({ ok: false, reason: 'failed' } as const),
+      )
+      .finally(() => key.fill(0))
+    this.#backups = saved
+    return saved
   }
 
   /** Whether vault.json on disk names the generation. */
@@ -848,16 +973,19 @@ export class Vault {
   }
 
   /**
-   * Closes a connection. One that is busy, with a statement still being
-   * stepped, cannot close now; it is kept and closed at the next lock or
-   * open. Nothing reaches it meanwhile, since the vault no longer hands it out.
+   * Closes a connection, returning whether it closed. One that is busy,
+   * with a statement still being stepped, cannot close now; it is kept and
+   * closed at the next lock or open. Nothing reaches it meanwhile, since
+   * the vault no longer hands it out.
    */
-  #close(db: Db): void {
+  #close(db: Db): boolean {
     try {
       db.close()
+      return true
     } catch (error) {
       this.#unclosed.add(db)
       console.error(`closing the database failed: ${errorCode(error)}`)
+      return false
     }
   }
 
@@ -896,6 +1024,11 @@ export function signalUntilChange(vault: Vault): () => AbortSignal {
     controller = new AbortController()
   })
   return () => controller.signal
+}
+
+const wipe = (keys: Keys) => {
+  keys.dataKey.fill(0)
+  keys.sealingKey.fill(0)
 }
 
 /**

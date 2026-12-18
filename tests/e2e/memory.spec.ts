@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
@@ -64,8 +64,17 @@ test('the main process holds no ledger data or key but typed text and a page pri
   const opened = await replacedBy(app, () =>
     relocked.getByRole('button', { name: 'Unlock' }).click(),
   )
-  // A new recovery key, shown; the dialog closes without it.
+  // Automatic backups on, so the host that ends at the lock saves one.
   await sidebar(opened).getByRole('button', { name: 'Settings' }).click()
+  const backups = testInfo.outputPath('backups')
+  mkdirSync(backups)
+  await chooseFile(app, backups)
+  const automatic = opened.getByRole('region', { name: 'Automatic Backups' })
+  await automatic.getByRole('button', { name: 'Choose Folder…' }).click()
+  await expect(automatic.getByRole('status')).toHaveText(
+    /^Last automatic backup: /,
+  )
+  // A new recovery key, shown; the dialog closes without it.
   await opened.getByRole('button', { name: 'New Recovery Key…' }).click()
   const shownKey = await readKey(opened)
   const home = await cancelForm(app, opened)
@@ -244,6 +253,8 @@ test('the main process holds no ledger data or key but typed text and a page pri
   )
   await expectExited(shown)
   await expectExited(host!)
+  // The lock saved the changes since the backup Choose Folder made.
+  expect(readdirSync(backups)).toHaveLength(2)
   await expect(locked.getByLabel('Master password')).toBeVisible()
   await app.evaluate(() => {
     process.getBuiltinModule('v8').setFlagsFromString('--expose-gc')

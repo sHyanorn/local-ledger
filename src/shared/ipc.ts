@@ -20,7 +20,7 @@ import type { Rule, RuleReach, RuleSuggestion } from './rules'
 import type { PossibleTransfer, TransferSide } from './transfers'
 import type { MonthBudgets } from './budgets'
 import type { ReportData, TrendPoint } from './reports'
-import type { BackupSummary } from './backup'
+import type { AutoBackupState, BackupSummary } from './backup'
 import type { Settings } from './settings'
 import type {
   Account,
@@ -133,6 +133,9 @@ export const channels = {
   'export:all': z.undefined(),
   'settings:get': z.undefined(),
   'backup:save': z.strictObject({ password: givenPassword }),
+  'backup:auto': z.undefined(),
+  'backup:auto-choose': z.undefined(),
+  'backup:auto-off': z.undefined(),
   'restore:open': z.undefined(),
   'restore:check': z.strictObject({ password: givenPassword }),
   'restore:commit': z.strictObject({
@@ -168,7 +171,11 @@ export type RecoveryState = 'none' | 'whole' | 'damaged'
  * recovery key opens Settings, where the change was made.
  */
 export type Notice =
-  'password-changed' | 'recovery-key-changed' | 'recovery-record-damaged'
+  | 'password-changed'
+  | 'recovery-key-changed'
+  | 'recovery-record-damaged'
+  | 'auto-backup-failed'
+  | 'auto-backup-offer'
 
 export type Outcome<Reason extends string> =
   { ok: true } | { ok: false; reason: Reason }
@@ -290,4 +297,7 @@ export interface Results {
     | 'unwritable-kept'
   >
   'settings:update': Settings
+  'backup:auto': AutoBackupState
+  'backup:auto-choose': Outcome<'cancelled' | 'inside'>
+  'backup:auto-off': void
 }

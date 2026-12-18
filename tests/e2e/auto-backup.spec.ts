@@ -1,0 +1,153 @@
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import type { ElectronApplication, Page } from '@playwright/test'
+import { DEMO_PASSWORD } from '../../scripts/seed/demo'
+import { deriveHere } from '../../src/main/vault/kdf'
+import { Vault } from '../../src/main/vault/vault'
+import { FAST } from '../support/vault'
+import {
+  chooseFile,
+  expect,
+  expectDialogsAsked,
+  expectExited,
+  launch,
+  ledgerTest as test,
+  replacedBy,
+  saveRecoveryKey,
+  sidebar,
+  vaultHosts,
+} from './fixtures'
+
+/** The folder's backups, oldest first. */
+const backups = (folder: string) =>
+  readdirSync(folder)
+    .filter((name) => name.endsWith('.llbackup'))
+    .sort()
+
+/**
+ * Turns automatic backups on in a new folder from the bar the first page
+ * after an unlock shows, and returns the folder.
+ */
+async function turnOn(
+  app: ElectronApplication,
+  home: Page,
+  folder: string,
+): Promise<string> {
+  mkdirSync(folder)
+  await home
+    .getByRole('region', { name: 'Backup suggestion' })
+    .getByRole('button', { name: 'Turn On…' })
+    .click()
+  const section = home.getByRole('region', { name: 'Automatic Backups' })
+  await chooseFile(app, folder)
+  await section.getByRole('button', { name: 'Choose Folder…' }).click()
+  await expect(section.getByRole('status')).toHaveText(
+    /^Last automatic backup: /,
+  )
+  expect(backups(folder)).toHaveLength(1)
+  return folder
+}
+
+/** Each account's name and balance. */
+const balances = (page: Page) =>
+  page.evaluate(async () =>
+    (await window.ledger.accounts.list()).map(({ name, balanceCents }) => ({
+      name,
+      balanceCents,
+    })),
+  )
+
+test('the backup a lock saves restores on a new computer with every balance', async ({
+  app,
+  home,
+}, testInfo) => {
+  const folder = await turnOn(app, home, testInfo.outputPath('backups'))
+  const atFirst = await balances(home)
+  await sidebar(home).getByRole('button', { name: 'All Transactions' }).click()
+  await home.getByRole('button', { name: 'Add Transaction' }).click()
+  const dialog = home.getByRole('dialog', { name: 'New Transaction' })
+  await dialog.getByLabel('Description').fill('Fake Added Before The Lock')
+  await dialog.getByLabel('Amount').fill('12.34')
+  await dialog.getByRole('button', { name: 'Add Transaction' }).click()
+  await expect(dialog).toBeHidden()
+  const atLock = await balances(home)
+  expect(atLock).not.toEqual(atFirst)
+
+  const [host] = await vaultHosts(app)
+  await replacedBy(app, () =>
+    sidebar(home).getByRole('button', { name: 'Lock' }).click(),
+  )
+  await expectExited(host!)
+  const saved = backups(folder)
+  expect(saved).toHaveLength(2)
+
+  const fresh = await launch(testInfo.outputPath('fresh-user-data'))
+  try {
+    const setup = await fresh.firstWindow()
+    await setup.getByRole('button', { name: 'Restore from Backup…' }).click()
+    const restoring = setup.getByRole('dialog', {
+      name: 'Restore from Backup',
+    })
+    // On a new computer the folder the backup names is not there.
+    const moved = testInfo.outputPath('moved.llbackup')
+    renameSync(join(folder, saved[1]!), moved)
+    rmSync(folder, { recursive: true })
+    await chooseFile(fresh, moved)
+    await restoring.getByRole('button', { name: 'Choose Backup…' }).click()
+    await restoring.getByLabel('Backup password').fill(DEMO_PASSWORD)
+    await restoring.getByRole('button', { name: 'Open Backup' }).click()
+    await saveRecoveryKey(restoring)
+    const restored = await replacedBy(fresh, () =>
+      restoring.getByRole('button', { name: 'Restore' }).click(),
+    )
+    await expect(sidebar(restored)).toBeVisible()
+    expect(await balances(restored)).toEqual(atLock)
+    await expect(
+      restored
+        .getByRole('region', { name: 'Backup notice' })
+        .getByRole('paragraph'),
+    ).toHaveText(
+      `Automatic backup not saved: the folder ${folder} is not there.`,
+    )
+    await expectDialogsAsked(fresh)
+  } finally {
+    await fresh.close()
+  }
+})
+
+test('quitting the app saves a backup of the changes since the last', async ({
+  app,
+  home,
+  ledger,
+}, testInfo) => {
+  const folder = await turnOn(app, home, testInfo.outputPath('backups'))
+  await home.evaluate(() =>
+    window.ledger.accounts.create({
+      name: 'Fake Added Before Quitting',
+      type: 'cash',
+      currency: 'AUD',
+      openingBalanceCents: 0,
+    }),
+  )
+  await app.close()
+  const saved = backups(folder)
+  expect(saved).toHaveLength(2)
+  mkdirSync(testInfo.outputPath('check'))
+  const checker = new Vault(testInfo.outputPath('check'), {
+    derive: deriveHere,
+    kdf: FAST,
+  })
+  const checked = await checker.checkBackup(
+    readFileSync(join(folder, saved[1]!)),
+    DEMO_PASSWORD,
+  )
+  if (!checked.ok) throw new Error(checked.reason)
+  checker.discardBackup(checked.staged)
+  expect(checked.staged.summary.accounts).toBe(ledger.accounts.length + 1)
+})

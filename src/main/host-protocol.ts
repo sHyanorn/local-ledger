@@ -38,6 +38,7 @@ export const fromHost = z.discriminatedUnion('type', [
     minutes: z.union(IDLE_LOCK_CHOICES.map((minutes) => z.literal(minutes))),
   }),
   z.strictObject({ type: z.literal('open'), id, filter }),
+  z.strictObject({ type: z.literal('folder'), id }),
   z.strictObject({
     type: z.literal('save'),
     id,

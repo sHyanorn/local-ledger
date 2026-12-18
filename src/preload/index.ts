@@ -150,6 +150,9 @@ const api: LedgerApi = {
   },
   backup: {
     save: (password) => invoke('backup:save', { password }),
+    auto: () => invoke('backup:auto', undefined),
+    chooseFolder: () => invoke('backup:auto-choose', undefined),
+    turnOff: () => invoke('backup:auto-off', undefined),
   },
   restore: {
     open: () => invoke('restore:open', undefined),

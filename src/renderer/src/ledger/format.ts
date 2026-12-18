@@ -1,3 +1,4 @@
+import type { AutoBackupState } from '../../../shared/backup'
 import { isoDate } from '../../../shared/dates'
 import type { BalanceCheck } from '../../../shared/ledger'
 import { formatAmount, type Currency } from '../../../shared/money'
@@ -12,6 +13,29 @@ const DATE = new Intl.DateTimeFormat('en-AU', {
 /** "8 Nov 2026" from "2026-11-08". */
 export function formatDate(iso: string): string {
   return DATE.format(new Date(`${iso}T00:00:00Z`))
+}
+
+const DATE_TIME = new Intl.DateTimeFormat('en-AU', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+const NOT_SAVED = {
+  missing: (folder: string) => `the folder ${folder} is not there.`,
+  unwritable: (folder: string) => `the folder ${folder} cannot be written to.`,
+  full: (folder: string) => `the drive that holds ${folder} is full.`,
+  failed: () => 'the backup did not finish.',
+}
+
+/** When the last automatic backup was saved, in local time, or why it was not. */
+export function lastBackupText({ folder, last }: AutoBackupState) {
+  if (!folder || !last) return null
+  if (last.ok)
+    return `Last automatic backup: ${DATE_TIME.format(new Date(last.date))}`
+  return `Automatic backup not saved: ${NOT_SAVED[last.reason](folder)}`
 }
 
 export const PERIODS = {

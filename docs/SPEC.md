@@ -32,7 +32,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
 - Search and filtering
 - Export: monthly reports in Excel and PDF; every transaction, with each account's opening balance, as one CSV file (D056)
 - Auto-lock when idle
-- Encrypted backup and restore
+- Encrypted backup and restore; automatic backups at each lock to a folder the user chooses, the newest 20 kept (D057)
 - Dark mode
 
 ### Nice to have

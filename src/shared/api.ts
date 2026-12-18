@@ -175,6 +175,15 @@ export interface LedgerApi {
      * one, and asks where to save it.
      */
     save(password: string): Promise<Results['backup:save']>
+    /** Where automatic backups go, and how the last one went. */
+    auto(): Promise<Results['backup:auto']>
+    /**
+     * Asks for a folder for automatic backups, turns them on there and
+     * saves one now; refuses a folder inside the app's own data folder.
+     */
+    chooseFolder(): Promise<Results['backup:auto-choose']>
+    /** Turns automatic backups off; the files saved stay. */
+    turnOff(): Promise<Results['backup:auto-off']>
   }
   readonly restore: {
     /** Asks for a backup file and keeps it in the vault host. */

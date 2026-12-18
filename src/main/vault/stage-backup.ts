@@ -22,13 +22,14 @@ import type { VaultFile } from './vault-file'
 
 /**
  * A backup checked and staged for a restore. Its database is opened, checked
- * and brought up to this app's schema; `file` seals its data key under the
- * backup's own password.
+ * and brought up to this app's schema; `file` seals its data key under
+ * `sealingKey`, which the backup's own password derived.
  */
 export interface StagedBackup {
   dir: string
   file: VaultFile
   dataKey: Buffer
+  sealingKey: Buffer
   summary: BackupSummary
 }
 
@@ -96,7 +97,13 @@ export function stageBackup(
       kdf,
       key: seal(sealingKey, dataKey, associatedData({ generation: 1, kdf })),
     }
-    const staged = { dir, file, dataKey, summary }
+    const staged = {
+      dir,
+      file,
+      dataKey,
+      sealingKey: Buffer.from(sealingKey),
+      summary,
+    }
     dir = null
     dataKey = null
     return { ok: true, staged }

@@ -235,7 +235,7 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
     reports: ['month', 'trend'],
     export: ['all', 'save'],
     settings: ['get', 'update'],
-    backup: ['save'],
+    backup: ['auto', 'chooseFolder', 'save', 'turnOff'],
     restore: ['check', 'commit', 'discard', 'open'],
     unlockReplaced: false,
   })
@@ -491,6 +491,9 @@ ledgerTest(
         () => window.ledger.export.all(),
         () => window.ledger.settings.get(),
         () => window.ledger.backup.save('fake password'),
+        () => window.ledger.backup.auto(),
+        () => window.ledger.backup.chooseFolder(),
+        () => window.ledger.backup.turnOff(),
         () => window.ledger.settings.update({ idleLockMinutes: 1 }),
       ]
       return Promise.all(
@@ -502,7 +505,7 @@ ledgerTest(
         ),
       )
     })
-    expect(results).toHaveLength(36)
+    expect(results).toHaveLength(39)
     for (const result of results) expect(result).toBe('locked')
   },
 )

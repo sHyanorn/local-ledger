@@ -4,6 +4,7 @@ import type { SettingsPlace } from '../../../shared/places'
 import { useRecovery } from '../recovery-key'
 import { ChangePassword } from '../screens/ChangePassword'
 import { RestoreDialog } from '../screens/RestoreDialog'
+import { AutoBackupSection } from './AutoBackupSection'
 import { BackupDialog } from './BackupDialog'
 import { CategoryDialog } from './CategoryDialog'
 import { GeneralSection } from './GeneralSection'
@@ -133,6 +134,7 @@ export function Settings() {
               {backedUp ? 'Backup saved.' : ''}
             </p>
           </section>
+          <AutoBackupSection />
           {recovery && (
             <section aria-labelledby="recovery-heading">
               <h2 id="recovery-heading">Recovery Key</h2>

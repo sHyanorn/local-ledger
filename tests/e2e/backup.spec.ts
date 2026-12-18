@@ -50,7 +50,9 @@ ledgerTest(
       dialog.getByRole('button', { name: 'Back Up…' }).click(),
     )
     await expectExited(backing)
-    await expect(saved.getByRole('status')).toHaveText('Backup saved.')
+    await expect(
+      saved.getByRole('region', { name: 'Security' }).getByRole('status'),
+    ).toHaveText('Backup saved.')
     const backUp = saved.getByRole('button', { name: 'Back Up…' })
     await expect(backUp).toBeFocused()
     await expect(backUp).toHaveAccessibleDescription('Backup saved.')

@@ -5,6 +5,7 @@
 import type { MessagePortMain } from 'electron'
 import type { PortAnswer, PortCall } from '../shared/ipc'
 import type { Settings } from '../shared/settings'
+import { handleAutoBackup } from './backup/auto'
 import { handleBackup } from './backup/handlers'
 import { createDispatcher, type Dispatch } from './dispatch'
 import { handleExport } from './export/handlers'
@@ -42,7 +43,7 @@ parent.once('message', ({ data }) => {
   handle('vault:check-recovery-key', ({ recoveryKey }) =>
     vault.checkRecoveryKey(recoveryKey),
   )
-  handlePasswordChange(vault, handle)
+  handlePasswordChange(vault, handle, handleAutoBackup(vault, main, handle))
   handleLedger(vault, handle, idle)
   handleImport(vault, main, handle)
   handleExport(vault, main, handle)
@@ -62,14 +63,15 @@ parent.once('message', ({ data }) => {
         // New calls are refused. Those running stop at their next step, as
         // vault.lock() says, or finish the step they are in: a save finishes
         // or removes its temporary file. One waiting for a dialog stops now,
-        // as it would once answered. The host exits once they settle.
+        // as it would once answered. The host exits once they settle and
+        // the automatic backup the lock started is saved.
         const settled = close()
         // Also at setup, where there is no vault to lock and so no change
         // for the backup handlers to hear of.
         backups.forget()
         vault.lock()
         main.cancel()
-        void settled.then(() => process.exit(0))
+        void settled.then(() => vault.backedUp()).then(() => process.exit(0))
         break
       }
       case 'answer':
@@ -138,6 +140,7 @@ function askMain(): MainServices & {
     })
   return {
     openPath: (filter) => ask({ type: 'open', id: next++, filter }),
+    openFolder: () => ask({ type: 'folder', id: next++ }),
     savePath: (name, filter) => ask({ type: 'save', id: next++, name, filter }),
     printPdf: async (html, css, signal) => {
       const pdf = await ask<Uint8Array>(

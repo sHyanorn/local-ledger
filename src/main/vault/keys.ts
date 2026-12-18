@@ -7,13 +7,20 @@ import type { Derive, KdfParams } from './kdf'
 import { associatedData } from './vault-file'
 import type { VaultFile } from './vault-file'
 
-export interface NewKey {
-  file: VaultFile
-  /** The caller zeroes it once the database holds it. */
+/** A data key and the key the password derives to seal it. */
+export interface Keys {
   dataKey: Buffer
+  sealingKey: Buffer
 }
 
-/** A fresh random data key, sealed under the password, for a generation. */
+export interface NewKey extends Keys {
+  file: VaultFile
+}
+
+/**
+ * A fresh random data key, sealed under the password, for a generation.
+ * The caller zeroes both keys once the database holds the data key.
+ */
 export async function createKey(
   password: string,
   generation: number,
@@ -22,17 +29,40 @@ export async function createKey(
 ): Promise<NewKey> {
   const dataKey = randomFillSync(Buffer.alloc(KEY_BYTES))
   try {
-    const file = await sealDataKey(
+    const sealed = await sealDataKey(
       password,
       dataKey,
       generation,
       derive,
       params,
     )
-    return { file, dataKey }
+    return { ...sealed, dataKey }
   } catch (error) {
     dataKey.fill(0)
     throw error
+  }
+}
+
+/**
+ * The data key and the sealing key that opened it, or null when the
+ * password is wrong or the file was altered. The caller zeroes both.
+ */
+export async function openKeys(
+  file: VaultFile,
+  password: string,
+  derive: Derive,
+): Promise<Keys | null> {
+  const sealingKey = await derive(
+    encodePassword(password),
+    file.kdf.salt,
+    file.kdf,
+  )
+  let dataKey: Buffer | null = null
+  try {
+    dataKey = open(sealingKey, file.key, associatedData(file))
+    return dataKey && { dataKey, sealingKey }
+  } finally {
+    if (!dataKey) sealingKey.fill(0)
   }
 }
 
@@ -42,32 +72,30 @@ export async function openKey(
   password: string,
   derive: Derive,
 ): Promise<Buffer | null> {
-  const sealingKey = await derive(
-    encodePassword(password),
-    file.kdf.salt,
-    file.kdf,
-  )
-  try {
-    return open(sealingKey, file.key, associatedData(file))
-  } finally {
-    sealingKey.fill(0)
-  }
+  const keys = await openKeys(file, password, derive)
+  keys?.sealingKey.fill(0)
+  return keys && keys.dataKey
 }
 
-/** A given data key sealed under the password with a fresh salt, for a generation. */
+/**
+ * A given data key sealed under the password with a fresh salt, for a
+ * generation, and the sealing key, which the caller zeroes.
+ */
 export async function sealDataKey(
   password: string,
   dataKey: Uint8Array,
   generation: number,
   derive: Derive,
   params: KdfParams,
-): Promise<VaultFile> {
+): Promise<{ file: VaultFile; sealingKey: Buffer }> {
   const salt = randomFillSync(Buffer.alloc(SALT_BYTES))
   const header = { generation, kdf: { ...params, salt } }
   const sealingKey = await derive(encodePassword(password), salt, params)
   try {
-    return { ...header, key: seal(sealingKey, dataKey, associatedData(header)) }
-  } finally {
+    const key = seal(sealingKey, dataKey, associatedData(header))
+    return { file: { ...header, key }, sealingKey }
+  } catch (error) {
     sealingKey.fill(0)
+    throw error
   }
 }

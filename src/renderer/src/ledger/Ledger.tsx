@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { NoticeBar } from '../components/NoticeBar'
+import { DismissButton, NoticeBar } from '../components/NoticeBar'
+import { lastBackupText } from './format'
 import { dropImportFile } from './importing'
 import { BudgetsView } from './BudgetsView'
 import { OverviewView } from './OverviewView'
@@ -70,11 +71,16 @@ export function Ledger() {
 
   const [passwordChanged, setPasswordChanged] = useState(false)
   const [recordDamaged, setRecordDamaged] = useState(false)
+  const [backupFailed, setBackupFailed] = useState<string | null>(null)
+  const [backupOffered, setBackupOffered] = useState(false)
   useEffect(() => {
-    void window.ledger.vault.takeNotice().then((notice) => {
+    void window.ledger.vault.takeNotice().then(async (notice) => {
       if (notice === 'password-changed') setPasswordChanged(true)
       if (notice === 'recovery-record-damaged') setRecordDamaged(true)
       if (notice === 'recovery-key-changed') show({ name: 'settings' })
+      if (notice === 'auto-backup-offer') setBackupOffered(true)
+      if (notice === 'auto-backup-failed')
+        setBackupFailed(lastBackupText(await window.ledger.backup.auto()))
     })
   }, [show])
 
@@ -145,6 +151,30 @@ export function Ledger() {
             }
             onDismiss={() => setPasswordChanged(false)}
           />
+          <NoticeBar
+            label="Backup notice"
+            message={backupFailed}
+            onDismiss={() => setBackupFailed(null)}
+          />
+          {backupOffered && (
+            <div
+              className="suggestion"
+              role="region"
+              aria-label="Backup suggestion"
+            >
+              <p>Save a backup to a folder each time the vault locks?</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBackupOffered(false)
+                  show({ name: 'settings' })
+                }}
+              >
+                Turn On…
+              </button>
+              <DismissButton onClick={() => setBackupOffered(false)} />
+            </div>
+          )}
           <NoticeBar
             label="Recovery key notice"
             message={

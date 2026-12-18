@@ -23,7 +23,7 @@ The screenshots show made-up data from `npm run seed`.
 - **Categories and rules.** Rules categorize imported rows by their description. Transfers between your own accounts are paired and left out of income and spending.
 - **Budgets and reports.** A monthly budget per category in your home currency, twelve months of income and spending, spending by category, and a category's trend.
 - **Exports.** A month's statement as an Excel workbook or a PDF, and every transaction of the ledger as one CSV file with each account's opening balance, to open in a spreadsheet or another app.
-- **Backups.** An encrypted `.llbackup` file of the whole vault, which opens only with the master password it was made under. Restoring one keeps the replaced vault beside it. A locked vault, or one that no longer opens, can be replaced from a backup with the backup's password.
+- **Backups.** An encrypted `.llbackup` file of the whole vault, which opens only with the master password it was made under. Turned on in Settings, one is saved to a folder you choose each time the vault locks, keeping the newest 20. Restoring one keeps the replaced vault beside it. A locked vault, or one that no longer opens, can be replaced from a backup with the backup's password.
 
 The [specification](docs/SPEC.md) and the [security design](docs/SECURITY_DESIGN.md) describe it.
 

@@ -15,6 +15,16 @@ export function mainServices(window: () => BaseWindow | null): MainServices {
         : await dialog.showOpenDialog(options)
       return chosen.canceled ? null : (chosen.filePaths[0] ?? null)
     },
+    openFolder: async () => {
+      const options = {
+        properties: ['openDirectory' as const, 'createDirectory' as const],
+      }
+      const parent = window()
+      const chosen = parent
+        ? await dialog.showOpenDialog(parent, options)
+        : await dialog.showOpenDialog(options)
+      return chosen.canceled ? null : (chosen.filePaths[0] ?? null)
+    },
     savePath: async (name, filter) => {
       const options = { defaultPath: name, filters: [filter] }
       const parent = window()

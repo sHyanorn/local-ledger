@@ -1,7 +1,9 @@
 // The key buffers of creating, unlocking, changing the password, using the
 // recovery key and checking a backup are zero once the operation returns,
-// whether it succeeded, failed or was cancelled. Each buffer is recorded with where it came from.
-import { mkdtempSync, rmSync } from 'node:fs'
+// whether it succeeded, failed or was cancelled, and the sealing key held
+// while the vault is open once the lock's automatic backup is saved. Each
+// buffer is recorded with where it came from.
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3-multiple-ciphers'
@@ -12,10 +14,11 @@ import { FAST, OLD, NEW } from '../support/vault'
 /**
  * derived: a sealing key; unsealed: a data key opened from a vault file or
  * a backup; created: a new data key; sealed: a key given to a seal that
- * failed; drawn: a fresh random key; literal: a raw key handed to SQLite.
+ * failed; drawn: a fresh random key; literal: a raw key handed to SQLite;
+ * backup: the key a backup file was sealed under.
  */
 type Source =
-  'derived' | 'unsealed' | 'created' | 'sealed' | 'drawn' | 'literal'
+  'derived' | 'unsealed' | 'created' | 'sealed' | 'drawn' | 'literal' | 'backup'
 
 const seen = vi.hoisted(() => ({
   keys: [] as { source: string; key: Uint8Array }[],
@@ -65,6 +68,17 @@ vi.mock('../../src/main/vault/envelope', async (importOriginal) => {
       const key = actual.open(...args)
       if (key) seen.keys.push({ source: 'unsealed', key })
       return key
+    },
+  }
+})
+vi.mock('../../src/main/vault/backup', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../src/main/vault/backup')>()
+  return {
+    ...actual,
+    writeBackup: (...args: Parameters<typeof actual.writeBackup>) => {
+      seen.keys.push({ source: 'backup', key: args[3] })
+      return actual.writeBackup(...args)
     },
   }
 })
@@ -260,4 +274,27 @@ it('after a backup check whose integrity check failed once the copy was rekeyed'
   // The sealing key, the backup's data key, the literals that opened and
   // rekeyed its copy, and the fresh key.
   expectAllWiped('derived', 'unsealed', 'literal', 'drawn')
+})
+
+it('after the backup a lock saves, the sealing key held since the open', async () => {
+  const { setAutoBackupFolder } =
+    await import('../../src/main/vault/auto-backup')
+  const folder = mkdtempSync(join(tmpdir(), 'ledger-wipe-backups-'))
+  try {
+    const vault = new Vault(root, { derive, kdf: FAST })
+    await vault.create(OLD, null)
+    setAutoBackupFolder(vault.database(), folder)
+    seen.keys = []
+    vault.lock()
+    await vault.backedUp()
+    expect(readdirSync(folder)).toHaveLength(1)
+    // The held key, which sealed the backup, the data key it unsealed from
+    // vault.json, and the one it unsealed from the file read back.
+    expectAllWiped('backup', 'unsealed')
+    expect(
+      seen.keys.filter(({ source }) => source === 'unsealed'),
+    ).toHaveLength(2)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
 })

@@ -6,6 +6,7 @@ export function mainServices(given: Partial<MainServices> = {}): MainServices {
     Promise.reject(new Error(`unexpected ${name}`))
   return {
     openPath: unexpected('open dialog'),
+    openFolder: unexpected('folder dialog'),
     savePath: unexpected('save dialog'),
     printPdf: unexpected('print'),
     ...given,

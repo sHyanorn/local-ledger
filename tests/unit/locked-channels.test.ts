@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { handleAutoBackup } from '../../src/main/backup/auto'
 import { handleBackup } from '../../src/main/backup/handlers'
 import { createDispatcher } from '../../src/main/dispatch'
 import { handleExport } from '../../src/main/export/handlers'
@@ -119,6 +120,9 @@ const payloads: { [C in Refusing]: Payload<C> } = {
   'settings:get': undefined,
   'settings:update': { idleLockMinutes: 1 },
   'backup:save': { password: PASSWORD },
+  'backup:auto': undefined,
+  'backup:auto-choose': undefined,
+  'backup:auto-off': undefined,
 }
 
 let root: string
@@ -128,7 +132,11 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'ledger-locked-'))
   const vault = new Vault(root, { derive: deriveHere, kdf: FAST })
   await vault.create(PASSWORD, null)
-  handlePasswordChange(vault, handle)
+  handlePasswordChange(
+    vault,
+    handle,
+    handleAutoBackup(vault, mainServices(), handle),
+  )
   handleLedger(vault, handle)
   handleImport(vault, mainServices(), handle)
   handleExport(vault, mainServices(), handle)
