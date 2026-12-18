@@ -1,4 +1,4 @@
-// IPC handlers for importing CSV files. The page never names a path: the
+// IPC handlers for importing bank files, CSV or OFX. The page never names a path: the
 // file comes from the system's open dialog, which the main process shows.
 import { fileLabel } from '../clean-text'
 import type { Handle } from '../dispatch'
@@ -22,8 +22,8 @@ export function handleImport(
   handle('import:open', async () => {
     db() // Fails when locked, before any dialog opens.
     const path = await main.openPath({
-      name: 'CSV files',
-      extensions: ['csv', 'txt'],
+      name: 'Bank files',
+      extensions: ['csv', 'txt', 'ofx', 'qfx'],
     })
     if (path === null) return { ok: false, reason: 'cancelled' } as const
     // The vault may have locked while the dialog was open.

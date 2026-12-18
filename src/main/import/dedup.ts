@@ -5,14 +5,20 @@
 // occurrence among identical rows of the file (YNAB's import_id has no
 // description). Two genuine purchases alike in every way are occurrences 1 and
 // 2, so both import; a later file that overlaps gives them the same
-// fingerprints, so neither repeats.
+// fingerprints, so neither repeats. A row of an OFX file with the bank's ID
+// for it, the FITID, is fingerprinted by that ID, date and amount instead,
+// marked `fitid:`; the date and amount keep apart rows a bank gives one ID,
+// such as the instalments of a purchase (D058).
 //
 // A row without an exact match may still be a transaction already there: one
 // of the same amount in the same account within a few days. An imported one
 // counts only when the words of one payee (payeeOf) include every word of the
 // other, so a bus fare beside an imported coffee of the same amount stays new
 // while a row the bank reformatted is caught; one entered by hand counts by
-// amount and date alone, since it is often typed in other words. Each
+// amount and date alone, since it is often typed in other words. A row with a
+// FITID is never a likely duplicate of a transaction with one, as a different
+// FITID is a different transaction; it takes any other by amount and date
+// alone, since CSV files and OFX files word descriptions differently. Each
 // existing transaction answers for one row at most, so two alike rows against
 // one transaction leave one of them new.
 import { createHash } from 'node:crypto'
@@ -25,6 +31,8 @@ import type { Db } from '../vault/database'
 const MATCH_DAYS = 4
 /** Unclaimed candidates considered for each incoming row, nearest first. */
 const NEAREST = 10
+/** Marks the fingerprint of a row with a FITID. */
+const FITID = 'fitid:'
 
 export interface IncomingRow {
   index: number
@@ -32,6 +40,8 @@ export interface IncomingRow {
   date: string
   cents: number
   description: string
+  /** The bank's ID of the transaction, given by an OFX file. */
+  fitid?: string | null
 }
 
 interface Classified {
@@ -44,19 +54,18 @@ interface Classified {
 export function fingerprints(rows: readonly IncomingRow[]): string[] {
   const seen = new Map<string, number>()
   return rows.map((row) => {
-    const key = [
-      row.accountId,
-      row.date,
-      row.cents,
-      matchKey(row.description),
-    ].join('\u001f')
+    const values = row.fitid
+      ? [row.fitid, row.date, row.cents]
+      : [row.date, row.cents, matchKey(row.description)]
+    const key = [row.accountId, row.fitid ? FITID : '', ...values].join(
+      '\u001f',
+    )
     const occurrence = (seen.get(key) ?? 0) + 1
     seen.set(key, occurrence)
-    return createHash('sha256')
-      .update(
-        `${row.date}\u001f${row.cents}\u001f${matchKey(row.description)}\u001f${occurrence}`,
-      )
+    const hash = createHash('sha256')
+      .update([...values, occurrence].join('\u001f'))
       .digest('hex')
+    return row.fitid ? FITID + hash : hash
   })
 }
 
@@ -127,7 +136,7 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   // many alike rows on alike days from comparing every one with every other,
   // and claiming as it goes means no row runs short of candidates.
   const near = db.prepare<
-    [number, number, string, string, string, number],
+    [number, number, string, string, number, string, number],
     {
       id: number
       date: string
@@ -141,6 +150,7 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
      FROM transactions
      WHERE account_id = ? AND amount_cents = ? AND date BETWEEN ? AND ?
        AND id NOT IN (SELECT id FROM temp.dedup_taken)
+       AND (? = 0 OR hash IS NULL OR substr(hash, 1, 6) <> '${FITID}')
      ORDER BY abs(julianday(date) - julianday(?)), id
      LIMIT ${NEAREST} OFFSET ?`,
   )
@@ -158,13 +168,14 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
         row.cents,
         shiftDate(row.date, -MATCH_DAYS),
         shiftDate(row.date, MATCH_DAYS),
+        row.fitid ? 1 : 0,
         row.date,
         offset,
       )
       for (const { imported, ...match } of page) {
         if (considered === NEAREST) break
         const other = wordsOf(match.description)
-        if (imported && !within(other, payee)) continue
+        if (imported && !row.fitid && !within(other, payee)) continue
         considered++
         const days = Math.abs(dayNumber(match.date) - dayNumber(row.date))
         const alike = similarity(other, payee)

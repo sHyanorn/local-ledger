@@ -65,7 +65,8 @@ export function ImportView({
   )
   // Opens when the columns are unknown, or the dates fit more than one order.
   const [editingColumns, setEditingColumns] = useState(
-    file.mapping === null || file.dateOrders.length > 1,
+    file.format === 'csv' &&
+      (file.mapping === null || file.dateOrders.length > 1),
   )
   // The page's account is the target, unless it is archived.
   const [targets, setTargets] = useState<ImportTarget[]>(() =>
@@ -299,18 +300,22 @@ export function ImportView({
         )}
         <div className="setup-end">
           <span className="muted">
-            {file.template
-              ? `${TEMPLATE_NAMES[file.template]} format`
-              : 'Other format'}
+            {file.format === 'ofx'
+              ? 'OFX format'
+              : file.template
+                ? `${TEMPLATE_NAMES[file.template]} format`
+                : 'Other format'}
           </span>
-          <button
-            type="button"
-            className="secondary"
-            aria-expanded={editingColumns}
-            onClick={() => setEditingColumns(!editingColumns)}
-          >
-            Columns…
-          </button>
+          {file.format === 'csv' && (
+            <button
+              type="button"
+              className="secondary"
+              aria-expanded={editingColumns}
+              onClick={() => setEditingColumns(!editingColumns)}
+            >
+              Columns…
+            </button>
+          )}
         </div>
       </div>
 
@@ -423,8 +428,8 @@ export function ImportView({
         <details className="import-errors">
           <summary>{count(preview.errors.length, 'row')} not readable</summary>
           <ul>
-            {preview.errors.map((error) => (
-              <li key={error.line}>
+            {preview.errors.map((error, index) => (
+              <li key={index}>
                 Line {error.line}: {rowProblem(error)}
               </li>
             ))}

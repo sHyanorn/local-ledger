@@ -72,7 +72,7 @@ ledgerTest(
     await sidebar(home)
       .getByRole('button', { name: /^Savings/ })
       .click()
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     const preview = home.getByRole('table', { name: 'Rows to import' })
     await expect(
       preview.getByRole('row').filter({ hasText: 'TRANSFER TO FAKE SAVINGS' }),

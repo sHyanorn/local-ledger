@@ -81,7 +81,7 @@ ledgerTest(
       await sidebar(home).getByRole('button', { name: 'Everyday' }).click()
       await shoot(2)
       await chooseFile(app, resolve(__dirname, '../fixtures/csv/commbank.csv'))
-      await home.getByRole('button', { name: 'Import CSV…' }).click()
+      await home.getByRole('button', { name: 'Import…' }).click()
       await expect(home.getByText('CommBank format')).toBeVisible()
       await shoot(3)
       await home

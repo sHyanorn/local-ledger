@@ -1,4 +1,5 @@
-// CSV import as the page sees it. Free of zod, like ledger.ts.
+// Importing bank files, CSV or OFX, as the page sees it. Free of zod, like
+// ledger.ts.
 import type { BalanceCheck } from './ledger'
 import type { Mapping } from './schemas'
 
@@ -26,11 +27,13 @@ export type FileProblem =
   | 'too-many-columns'
   | 'record-too-long'
   | 'not-csv'
+  | 'not-ofx'
   | 'empty'
   | 'unreadable'
 
 /** Why one row cannot be imported. */
-type RowProblem = 'date' | 'amount' | 'description' | 'description-too-long'
+type RowProblem =
+  'date' | 'amount' | 'currency' | 'description' | 'description-too-long'
 
 /** A file larger than this is refused before it is read. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -44,6 +47,8 @@ export interface ImportFile {
   /** Names the waiting file in later calls. */
   id: string
   fileName: string
+  /** An OFX file, QFX included, has no columns to choose. */
+  format: 'csv' | 'ofx'
   encoding: Encoding
   template: TemplateId | null
   /** The columns as detected, guessed or remembered; null if none could be. */

@@ -1,0 +1,472 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ImportSession } from '../../src/main/import/session'
+import { createAccount } from '../../src/main/ledger/accounts'
+import type { Db } from '../../src/main/vault/database'
+import type { ImportFile, Mapping } from '../../src/shared/imports'
+import type { Currency } from '../../src/shared/money'
+import { tempDatabase, type TempDatabase } from '../support/temp-database'
+
+let temp: TempDatabase
+let db: Db
+beforeEach(() => {
+  temp = tempDatabase('ledger-ofx-')
+  db = temp.db
+})
+afterEach(() => temp.dispose())
+
+const sample = (name: string) =>
+  readFileSync(join(__dirname, '../fixtures/ofx', name))
+const bytes = (text: string) => new TextEncoder().encode(text)
+
+const account = (name: string, currency: Currency = 'AUD') => {
+  const result = createAccount(db, {
+    name,
+    type: 'bank',
+    currency,
+    openingBalanceCents: 0,
+  })
+  if (!result.ok) throw new Error('no account')
+  return result.id
+}
+
+// The page sends columns for any file; an OFX file has none to choose.
+const NO_COLUMNS: Mapping = {
+  header: false,
+  date: 0,
+  dateOrder: 'dmy',
+  description: [0],
+  amount: { kind: 'signed', column: 0, negate: false },
+}
+
+function opened(session: ImportSession, data: Uint8Array): ImportFile {
+  const result = session.open(db, 'file.ofx', Uint8Array.from(data))
+  if (!result.ok) throw new Error(result.reason)
+  return result.file
+}
+
+/** Each group of the file to the account its key names, or a file of one account to `accounts['']`. */
+const request = (file: ImportFile, accounts: Record<string, number>) => ({
+  id: file.id,
+  encoding: file.encoding,
+  mapping: file.mapping ?? NO_COLUMNS,
+  targets: (file.groups ?? [{ key: '' }]).map(({ key }) => ({
+    key,
+    accountId: accounts[key] ?? null,
+  })),
+})
+
+function previewOf(
+  session: ImportSession,
+  file: ImportFile,
+  accounts: Record<string, number>,
+) {
+  const result = session.preview(db, request(file, accounts))
+  if (!result.ok) throw new Error(result.reason)
+  return result.preview
+}
+
+/** Opens and previews a file; `rows` as date, cents, description and status. */
+function preview(data: Uint8Array, accounts: Record<string, number>) {
+  const session = new ImportSession()
+  const file = opened(session, data)
+  const shown = previewOf(session, file, accounts)
+  return {
+    session,
+    file,
+    preview: shown,
+    rows: shown.rows.map((row) => [
+      row.date,
+      row.amountCents,
+      row.description,
+      row.status,
+    ]),
+  }
+}
+
+/** Imports a file as the page proposes: its new rows only. */
+function importAsProposed(data: Uint8Array, accounts: Record<string, number>) {
+  const { session, file, preview: shown, rows } = preview(data, accounts)
+  const done = session.commit(db, {
+    ...request(file, accounts),
+    selected: shown.rows
+      .filter((row) => row.status === 'new')
+      .map((row) => row.index),
+    openings: [],
+  })
+  return { rows, done }
+}
+
+const statement = (rows: string[]) =>
+  [
+    'OFXHEADER:100',
+    'DATA:OFXSGML',
+    'VERSION:102',
+    '',
+    '<OFX>',
+    '<BANKMSGSRSV1><STMTTRNRS><TRNUID>1<STMTRS><CURDEF>AUD',
+    '<BANKACCTFROM><BANKID>062000<ACCTID>12345678<ACCTTYPE>CHECKING</BANKACCTFROM>',
+    '<BANKTRANLIST><DTSTART>20260501<DTEND>20260531',
+    ...rows,
+    '</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1>',
+    '</OFX>',
+    '',
+  ].join('\r\n')
+const row = (
+  posted: string,
+  amount: string,
+  fitid: string,
+  name = 'FAKE SHOP',
+) =>
+  `<STMTTRN><TRNTYPE>OTHER<DTPOSTED>${posted}<TRNAMT>${amount}<FITID>${fitid}<NAME>${name}</STMTTRN>`
+
+const MAY = [
+  ['2026-05-01', -450, 'FAKE CAFE NEWTOWN EFTPOS PURCHASE Card xx1234'],
+  ['2026-05-02', 250000, 'FAKE EMPLOYER PTY LTD SALARY'],
+  ['2026-05-03', -8215, 'FAKE MARKET & DELI'],
+  ['2026-05-10', -1500, 'CAFÉ FAKE Card xx1234'],
+  ['2026-05-15', -12000, 'FAKE FURNITURE CO INSTALMENT 1 OF 3'],
+  ['2026-05-22', -320, 'FAKE TRANSIT Daily fare'],
+  ['2026-05-30', -320, 'FAKE TRANSIT Daily fare'],
+  ['2026-05-31', -320, 'FAKE TRANSIT Daily fare'],
+] as const
+
+describe('reading OFX files', () => {
+  it('reads an OFX 1.0.2 statement in Windows-1252', () => {
+    const everyday = account('Fake Everyday')
+    const {
+      file,
+      preview: shown,
+      rows,
+    } = preview(sample('bank-102.ofx'), {
+      '': everyday,
+    })
+    expect([file.format, file.template, file.groups]).toEqual([
+      'ofx',
+      null,
+      null,
+    ])
+    expect(rows).toEqual(MAY.map((cells) => [...cells, 'new']))
+    expect(shown.errors).toEqual([])
+  })
+
+  it('reads an OFX 2.1.1 card statement and lists a row in another currency', () => {
+    const card = account('Fake Card')
+    const { rows, preview: shown } = preview(sample('card-211.ofx'), {
+      '': card,
+    })
+    expect(rows).toEqual([
+      ['2026-05-03', -4590, 'FAKE BOOKSHOP', 'new'],
+      ['2026-05-04', -1250, 'FAKE STREAMING Monthly plan', 'new'],
+      ['2026-05-20', 50000, 'PAYMENT RECEIVED THANK YOU', 'new'],
+    ])
+    expect(shown.errors).toEqual([
+      { line: 38, problem: 'currency', value: 'USD' },
+    ])
+    // In an account of that currency, the other rows are the ones listed.
+    const dollars = account('Fake Dollars', 'USD')
+    const other = preview(sample('card-211.ofx'), { '': dollars })
+    expect(other.rows).toEqual([['2026-05-10', -2000, 'FAKE APP STORE', 'new']])
+    expect(other.preview.errors.map((error) => error.value)).toEqual([
+      'AUD',
+      'AUD',
+      'AUD',
+    ])
+  })
+
+  it('groups a QFX file by the account of each statement', () => {
+    const savings = account('Fake Savings')
+    const card = account('Fake Card')
+    const { file, rows } = preview(sample('two-accounts.qfx'), {
+      '87654321': savings,
+      '5555': card,
+    })
+    expect(file.groups).toEqual([
+      { key: '87654321', rows: 3 },
+      { key: '5555', rows: 3 },
+    ])
+    expect(rows).toEqual([
+      ['2026-05-01', 1234, 'INTEREST', 'new'],
+      ['2026-05-15', -20000, 'FAKE HOLIDAY FUND', 'new'],
+      ['2026-05-20', -500, 'ACCOUNT FEE', 'new'],
+      ['2026-05-05', -480, 'FAKE BAKERY', 'new'],
+      ['2026-05-05', -480, 'FAKE BAKERY', 'new'],
+      ['2026-05-12', -6000, 'FAKE FUEL Card 5555', 'new'],
+    ])
+  })
+
+  it('reads amounts in each form OFX allows, and lists any other', () => {
+    const everyday = account('Fake Everyday')
+    const valid = [
+      ['-4.50', -450],
+      ['4.50', 450],
+      ['+4.50', 450],
+      ['-4,50', -450],
+      ['4,5', 450],
+      ['-1200', -120000],
+      ['1200', 120000],
+      ['-.5', -50],
+      ['.5', 50],
+      ['-0,05', -5],
+      [',05', 5],
+      ['-12.500', -1250],
+      ['12.500', 1250],
+    ] as const
+    const invalid = ['1,234.56', '12.345', '4.50-', '1 200.00', '']
+    const amounts = [...valid.map(([text]) => text), ...invalid]
+    const { rows, preview: shown } = preview(
+      bytes(
+        statement(amounts.map((amount, n) => row('20260501', amount, `F${n}`))),
+      ),
+      { '': everyday },
+    )
+    expect(rows.map((cells) => cells[1])).toEqual(
+      valid.map(([, cents]) => cents),
+    )
+    expect(shown.errors.map(({ problem, value }) => [problem, value])).toEqual(
+      invalid.map((value) => ['amount', value]),
+    )
+  })
+
+  it('takes dates as the bank wrote them, in any time zone', () => {
+    const everyday = account('Fake Everyday')
+    const posted = [
+      '20260501',
+      '20260501000000',
+      '20260501230000[-5:EST]',
+      '20260501120000.000[+10:AEST]',
+      '20260501235959.999[-12]',
+    ]
+    const zone = process.env.TZ
+    try {
+      for (const tz of ['America/Los_Angeles', 'Australia/Melbourne']) {
+        process.env.TZ = tz
+        const { rows, preview: shown } = preview(
+          bytes(
+            statement([
+              ...posted.map((date, n) => row(date, '-1.00', `${tz}${n}`)),
+              row('20261301', '-1.00', 'bad'),
+            ]),
+          ),
+          { '': everyday },
+        )
+        expect(rows.map((cells) => cells[0])).toEqual(
+          posted.map(() => '2026-05-01'),
+        )
+        expect(
+          shown.errors.map(({ problem, value }) => [problem, value]),
+        ).toEqual([['date', '20261301']])
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ
+      else process.env.TZ = zone
+    }
+  })
+
+  it('refuses a damaged OFX file whole', () => {
+    const text = sample('bank-102.ofx').toString('latin1')
+    const damaged = [
+      text.slice(0, text.indexOf('<NAME>FAKE TRANSIT')),
+      text.slice(0, text.indexOf('</BANKTRANLIST>') + 5),
+      text.replace('</BANKTRANLIST>', '</BANKTRANLST>'),
+      text.replace('FAKE EMPLOYER', 'FAKE <EMPLOYER'),
+      text.replace('</STMTRS>', 'balance follows</STMTRS>'),
+    ]
+    for (const each of damaged) {
+      const session = new ImportSession()
+      const result = session.open(
+        db,
+        'damaged.ofx',
+        Buffer.from(each, 'latin1'),
+      )
+      expect(result.ok ? result.file.format : result.reason).toBe('not-ofx')
+    }
+  })
+})
+
+describe('duplicates by FITID', () => {
+  it('finds every row of a file imported again', () => {
+    const everyday = account('Fake Everyday')
+    const savings = account('Fake Savings')
+    const card = account('Fake Card')
+    expect(
+      importAsProposed(sample('bank-102.ofx'), { '': everyday }).done,
+    ).toMatchObject({ ok: true, count: 8 })
+    // Two rows alike in FITID, date and amount, and one without a FITID.
+    const accounts = { '87654321': savings, '5555': card }
+    expect(
+      importAsProposed(sample('two-accounts.qfx'), accounts).done,
+    ).toMatchObject({ ok: true, count: 6 })
+
+    const again = importAsProposed(sample('bank-102.ofx'), { '': everyday })
+    expect(again.rows.map((cells) => cells[3])).toEqual(
+      MAY.map(() => 'duplicate'),
+    )
+    expect(again.done).toEqual({ ok: false, reason: 'nothing' })
+    const twice = importAsProposed(sample('two-accounts.qfx'), accounts)
+    expect(twice.rows.map((cells) => cells[3])).toEqual(
+      Array(6).fill('duplicate'),
+    )
+  })
+
+  it('repeats no row of an overlapping statement and flags no new one', () => {
+    const everyday = account('Fake Everyday')
+    importAsProposed(sample('bank-102.ofx'), { '': everyday })
+    const { rows, preview: shown } = preview(sample('bank-102-june.ofx'), {
+      '': everyday,
+    })
+    expect(rows).toEqual([
+      ['2026-06-02', -320, 'FAKE TRANSIT Daily fare', 'new'],
+      ['2026-05-31', -320, 'FAKE TRANSIT Daily fare', 'duplicate'],
+      ['2026-06-01', -320, 'FAKE TRANSIT Daily fare', 'new'],
+      ['2026-05-30', -320, 'FAKE TRANSIT Daily fare', 'duplicate'],
+      // The second instalment has the first one's FITID.
+      ['2026-06-15', -12000, 'FAKE FURNITURE CO INSTALMENT 2 OF 3', 'new'],
+      ['2026-06-16', 250000, 'FAKE EMPLOYER PTY LTD SALARY', 'new'],
+    ])
+    expect(shown.rows.map((each) => each.match)).toEqual(Array(6).fill(null))
+  })
+
+  it('finds rows listed in another order and place', () => {
+    const savings = account('Fake Savings')
+    const card = account('Fake Card')
+    const accounts = { '87654321': savings, '5555': card }
+    importAsProposed(sample('two-accounts.qfx'), accounts)
+    // Each statement's rows reversed, the statements swapped, a new row first.
+    const text = sample('two-accounts.qfx')
+      .toString('latin1')
+      .replace(
+        /(<BANKTRANLIST>\n<DTSTART>\d+\n<DTEND>\d+\n)([\s\S]*?)(<\/BANKTRANLIST>)/g,
+        (_, head: string, list: string, end: string) =>
+          head +
+          (list.match(/<STMTTRN>[\s\S]*?<\/STMTTRN>\n/g) ?? [])
+            .toReversed()
+            .join('') +
+          end,
+      )
+      .replace(
+        /(<BANKMSGSRSV1>[\s\S]*<\/BANKMSGSRSV1>)\n(<CREDITCARDMSGSRSV1>[\s\S]*<\/CREDITCARDMSGSRSV1>)/,
+        '$2\n$1',
+      )
+      .replace(
+        '<CCSTMTRS>\n<CURDEF>AUD\n<CCACCTFROM>\n<ACCTID>5555\n</CCACCTFROM>\n<BANKTRANLIST>\n<DTSTART>20260501\n<DTEND>20260531\n',
+        (head) =>
+          `${head}${row('20260506', '-7.10', 'NEW1', 'FAKE NEWSAGENT')}\n`,
+      )
+    const { rows } = preview(Buffer.from(text, 'latin1'), accounts)
+    expect(rows).toEqual([
+      ['2026-05-06', -710, 'FAKE NEWSAGENT', 'new'],
+      ['2026-05-12', -6000, 'FAKE FUEL Card 5555', 'duplicate'],
+      ['2026-05-05', -480, 'FAKE BAKERY', 'duplicate'],
+      ['2026-05-05', -480, 'FAKE BAKERY', 'duplicate'],
+      ['2026-05-20', -500, 'ACCOUNT FEE', 'duplicate'],
+      ['2026-05-15', -20000, 'FAKE HOLIDAY FUND', 'duplicate'],
+      ['2026-05-01', 1234, 'INTEREST', 'duplicate'],
+    ])
+  })
+
+  it('takes rows imported from CSV as likely duplicates by amount and date', () => {
+    const everyday = account('Fake Everyday')
+    const csv = [
+      '10/05/2026,"-15.00","CAFE FAKE SURRY HILLS NS AUS Card xx1234 Value Date: 08/05/2026","+2398.35"',
+      '03/05/2026,"-82.15","FAKE MKT AND DELI SURRY HILLS NS AUS Card xx1234","+2413.35"',
+      '02/05/2026,"+2500.00","Salary FAKE EMPLOYER","+2495.50"',
+      '01/05/2026,"-4.50","FAKE CAFE NEWTOWN NS AUS Card xx1234 Value Date: 29/04/2026","-4.50"',
+    ].join('\n')
+    const session = new ImportSession()
+    const result = session.open(db, 'May.csv', bytes(csv))
+    if (!result.ok) throw new Error(result.reason)
+    expect(result.file.template).toBe('commbank')
+    const first = previewOf(session, result.file, { '': everyday })
+    expect(
+      session.commit(db, {
+        ...request(result.file, { '': everyday }),
+        selected: first.rows.map((each) => each.index),
+        openings: [],
+      }),
+    ).toMatchObject({ ok: true, count: 4 })
+
+    const { rows, preview: shown } = preview(sample('bank-102.ofx'), {
+      '': everyday,
+    })
+    expect(rows.map((cells) => cells[3])).toEqual([
+      'possible',
+      'possible',
+      'possible',
+      'possible',
+      'new',
+      'new',
+      'new',
+      'new',
+    ])
+    expect(
+      shown.rows.slice(0, 4).map((each) => each.match?.description),
+    ).toEqual([
+      'FAKE CAFE NEWTOWN NS AUS Card xx1234 Value Date: 29/04/2026',
+      'Salary FAKE EMPLOYER',
+      'FAKE MKT AND DELI SURRY HILLS NS AUS Card xx1234',
+      'CAFE FAKE SURRY HILLS NS AUS Card xx1234 Value Date: 08/05/2026',
+    ])
+  })
+})
+
+/** A deterministic generator (mulberry32), so a failure can be run again. */
+function random(seed: number) {
+  let state = seed
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+describe('damaged files', () => {
+  it('gives rows or refuses the file, for 2,100 damaged copies of the samples', () => {
+    const next = random(20261218)
+    const below = (n: number) => Math.floor(next() * n)
+    // The header stays, so each copy is still taken for OFX.
+    const KEEP = 120
+    const savings = account('Fake Savings')
+    const card = account('Fake Card')
+    const accounts = { '': savings, '87654321': savings, '5555': card }
+    const outcomes = new Map<string, number>()
+    for (const name of ['bank-102.ofx', 'card-211.ofx', 'two-accounts.qfx']) {
+      const original = sample(name)
+      for (let n = 0; n < 700; n++) {
+        // Cut short, or one to four bytes changed, or one to four runs
+        // of up to 20 bytes deleted.
+        let data = Uint8Array.from(original)
+        const at = () => KEEP + below(data.length - KEEP)
+        const kind = n % 3
+        if (kind === 0) data = data.slice(0, at())
+        for (let edits = kind === 0 ? 0 : 1 + below(4); edits > 0; edits--) {
+          const from = at()
+          if (kind === 1) data[from] = data[from]! ^ (1 + below(255))
+          else {
+            data = Uint8Array.from([
+              ...data.subarray(0, from),
+              ...data.subarray(from + 1 + below(20)),
+            ])
+          }
+        }
+        const session = new ImportSession()
+        const result = session.open(db, name, data)
+        if (!result.ok) {
+          expect(['not-ofx', 'empty']).toContain(result.reason)
+          outcomes.set(result.reason, (outcomes.get(result.reason) ?? 0) + 1)
+          continue
+        }
+        expect(result.file.format).toBe('ofx')
+        const shown = session.preview(db, request(result.file, accounts))
+        expect(shown.ok).toBe(true)
+        outcomes.set('rows', (outcomes.get('rows') ?? 0) + 1)
+        session.clear()
+      }
+    }
+    expect([...outcomes.values()].reduce((a, b) => a + b)).toBe(2100)
+    expect(outcomes.get('rows')).toBeGreaterThan(100)
+    expect(outcomes.get('not-ofx')).toBeGreaterThan(100)
+  }, 30_000)
+})

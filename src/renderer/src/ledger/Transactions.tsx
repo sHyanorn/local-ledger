@@ -176,7 +176,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
             disabled={!hasActive}
             onClick={() => void startImport()}
           >
-            Import CSV…
+            Import…
           </button>
           <button
             type="button"

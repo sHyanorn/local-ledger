@@ -28,7 +28,7 @@ ledgerTest(
     await sidebar(home)
       .getByRole('button', { name: /^Everyday/ })
       .click()
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await home
       .getByRole('group', { name: 'Accounts' })
       .getByRole('combobox')

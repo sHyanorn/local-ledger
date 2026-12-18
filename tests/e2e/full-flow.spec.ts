@@ -39,7 +39,7 @@ test('a new user sets a password, imports, categorizes, budgets and exports', as
   const sample = resolve(__dirname, '../fixtures/csv/commbank.csv')
   await chooseFile(app, sample)
   await sidebar(home).getByRole('button', { name: 'Fake Everyday' }).click()
-  await home.getByRole('button', { name: 'Import CSV…' }).click()
+  await home.getByRole('button', { name: 'Import…' }).click()
   await expect(home.getByText('CommBank format')).toBeVisible()
   await home.getByRole('button', { name: /^Import \d+ Transactions$/ }).click()
   await expect(

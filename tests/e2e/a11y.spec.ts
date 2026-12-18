@@ -262,7 +262,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await sidebar(page)
         .getByRole('button', { name: /^Everyday/ })
         .click()
-      await page.getByRole('button', { name: 'Import CSV…' }).click()
+      await page.getByRole('button', { name: 'Import…' }).click()
       await page
         .getByRole('group', { name: 'Accounts' })
         .getByRole('combobox')

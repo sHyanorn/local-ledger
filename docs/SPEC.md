@@ -2,7 +2,7 @@
 
 ## 1. One-line summary
 
-A personal finance desktop app whose data stays on the local machine in a database encrypted as a whole, beside a plaintext header that holds the key derivation settings and the sealed key: import bank CSVs, categorize automatically, set budgets, view monthly charts, and export to Excel, PDF and CSV.
+A personal finance desktop app whose data stays on the local machine in a database encrypted as a whole, beside a plaintext header that holds the key derivation settings and the sealed key: import bank CSV, OFX and QFX files, categorize automatically, set budgets, view monthly charts, and export to Excel, PDF and CSV.
 
 ## 2. Components
 
@@ -11,7 +11,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
 | Desktop shell | Electron main, preload and renderer processes, a utility process for the vault, typed IPC, native menus, macOS and Windows packaging |
 | Security | Whole-database encryption, Argon2id key derivation, Electron hardening, auto-lock |
 | Interface | React + Zustand, macOS-style design, dark mode, keyboard shortcuts |
-| Data processing | CSV parsing and column mapping, deduplication, rule-based categorization, export |
+| Data processing | CSV parsing and column mapping, OFX reading, deduplication, rule-based categorization, export |
 
 ## 3. Scope
 
@@ -19,10 +19,11 @@ A personal finance desktop app whose data stays on the local machine in a databa
 
 - Set a master password on first launch and save the recovery key shown; unlock on every launch after that, or set a new password with the recovery key
 - Account management: multiple bank or cash accounts
-- CSV import
+- CSV, OFX and QFX import
   - Built-in templates for common Australian bank formats (CommBank, NAB, ANZ, Westpac), plus a generic column-mapping wizard
+  - OFX 1.x and 2.x statements and QFX files, one account per statement, with dates as the bank wrote them; a row in another currency than the account's is not imported (D058)
   - Date and amount format detection, with a preview before import
-  - Duplicate transaction detection: matches on date, amount and description (case and spacing aside), and likely duplicates of the same amount within 4 days: any transaction entered by hand, or an imported one whose payee shares its words (D025, D052)
+  - Duplicate transaction detection: matches on date, amount and description (case and spacing aside), or on the bank's transaction ID (FITID), date and amount for a row that has one, and likely duplicates of the same amount within 4 days: any transaction entered by hand, or an imported one whose payee shares its words; for a row with a FITID, any transaction without one (D025, D052, D058)
   - Balance check: on the import page, following the rows selected, and after the import, the ledger's balance compared with the one a CommBank, NAB or Westpac file states at the end of its last day; a first import into an account with no transactions and no opening balance can set its opening balance to the bank's before the file; on an account's page, with a balance and date the user types (D054, D055)
 - Automatic categorization
   - User rules: if the description contains, starts with or is some text, assign it to a category
@@ -94,7 +95,7 @@ settings(key, value)
 report_transactions: transactions minus both sides of confirmed transfers
 ```
 
-All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint (D025); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
+All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint, which starts with `fitid:` when it comes from a FITID (D025, D058); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
 
 ## 6. Interface
 
@@ -105,7 +106,7 @@ All amounts are stored as integers (cents). An imported transaction's `hash` is 
 
 ## 7. Testing strategy
 
-- Unit tests: CSV parsing (sample files for each bank), deduplication, rule matching, amount calculations
+- Unit tests: CSV parsing (sample files for each bank), OFX reading (sample files of each version and damaged copies of them), deduplication, rule matching, amount calculations
 - Security tests: the renderer cannot access `require` or `process`; invalid IPC arguments are rejected; data is unreadable after locking
 - Encryption tests: the database file cannot be opened with plain SQLite; a wrong password cannot unlock it
 - End-to-end tests: the full flow of setting a password, importing, categorizing, budgeting and exporting

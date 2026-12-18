@@ -121,7 +121,7 @@ ledgerTest(
     const nav = sidebar(home)
     await chooseFile(app, sample('westpac.csv'))
     await nav.getByRole('button', { name: /^Everyday/ }).click()
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await expect(
       home.getByRole('heading', { name: 'Import westpac.csv' }),
     ).toBeVisible()
@@ -190,7 +190,7 @@ ledgerTest(
     await sidebar(home)
       .getByRole('button', { name: /^Everyday/ })
       .click()
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await expect(
       home.getByText('1 possible duplicate not selected · -$4.37'),
     ).toBeVisible()
@@ -230,7 +230,7 @@ ledgerTest(
       '14/05/2026,-20.00,Fake Grocer,74.50\n13/05/2026,-5.50,Fake Cafe,94.50\n',
     )
     await chooseFile(app, path)
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await home
       .getByRole('table', { name: 'Rows to import' })
       .getByRole('checkbox', { name: 'Import Fake Grocer' })
@@ -280,7 +280,7 @@ ledgerTest(
       '14/05/2026,-20.00,Fake Grocer,74.50\n13/05/2026,-5.50,Fake Cafe,94.50\n',
     )
     await chooseFile(app, first)
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await expect(
       home.getByText(
         'The balance on 14 May 2026 is -$25.50, $100.00 less than the bank’s.',
@@ -324,7 +324,7 @@ ledgerTest(
       '16/05/2026,-5.50,Fake Cafe,66.00\n15/05/2026,-3.00,Fake Bakery,71.50\n',
     )
     await chooseFile(app, second)
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await expect(
       home.getByText(
         'The balance on 16 May 2026 is $71.50, $5.50 more than the bank’s.',
@@ -350,7 +350,7 @@ ledgerTest(
     const broken = testInfo.outputPath('broken.csv')
     writeFileSync(broken, '01/05/2026,"-1.00,Fake\n')
     await chooseFile(app, broken)
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     const alert = home.getByRole('alertdialog', { name: 'Can’t Import File' })
     await expect(alert).toBeVisible()
     await expect(alert).toContainText('The file could not be read as CSV.')
@@ -358,7 +358,7 @@ ledgerTest(
 
     // Only a regular file is read.
     await chooseFile(app, testInfo.outputDir)
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await expect(alert).toContainText('The file could not be opened.')
     await alert.getByRole('button', { name: 'OK' }).click()
   },
@@ -476,6 +476,42 @@ ledgerTest(
 )
 
 ledgerTest(
+  'an OFX file imports through the same page, and only once',
+  async ({ app, home }) => {
+    // A new account, so no seeded transaction is a likely duplicate.
+    await sidebar(home).getByRole('button', { name: 'Add Account' }).click()
+    const dialog = home.getByRole('dialog', { name: 'New Account' })
+    await dialog.getByLabel('Name').fill('Fake Bank')
+    await dialog.getByRole('button', { name: 'Add Account' }).click()
+    await expect(home.getByRole('heading', { name: 'Fake Bank' })).toBeVisible()
+
+    const ofx = resolve(__dirname, '../fixtures/ofx/bank-102.ofx')
+    await chooseFile(app, ofx)
+    await home.getByRole('button', { name: 'Import…' }).click()
+    await expect(
+      home.getByRole('heading', { name: 'Import bank-102.ofx' }),
+    ).toBeVisible()
+    await expect(home.getByText('OFX format')).toBeVisible()
+    await expect(home.getByRole('button', { name: 'Columns…' })).toHaveCount(0)
+    await expect(home.getByText('8 new transactions')).toBeVisible()
+    await home.getByRole('button', { name: 'Import 8 Transactions' }).click()
+    await expect(home.getByRole('heading', { name: 'Fake Bank' })).toBeVisible()
+    await expect(
+      home.getByRole('table', { name: 'Transactions' }).getByText('CAFÉ FAKE'),
+    ).toBeVisible()
+
+    await chooseFile(app, ofx)
+    await home.getByRole('button', { name: 'Import…' }).click()
+    await expect(
+      home.getByText('0 new transactions · 8 rows already imported'),
+    ).toBeVisible()
+    await expect(
+      home.getByRole('button', { name: /^Import\b/ }).last(),
+    ).toBeDisabled()
+  },
+)
+
+ledgerTest(
   'a long file previews only the rows in view, and every row stays reachable',
   async ({ app, home }, testInfo) => {
     const path = testInfo.outputPath('long.csv')
@@ -486,7 +522,7 @@ ledgerTest(
     )
     writeFileSync(path, `${lines.join('\n')}\n`)
     await chooseFile(app, path)
-    await home.getByRole('button', { name: 'Import CSV…' }).click()
+    await home.getByRole('button', { name: 'Import…' }).click()
     await home
       .locator('label.inline-field select')
       .selectOption({ label: 'Everyday' })

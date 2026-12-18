@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sHyanorn/local-ledger/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/local-ledger/actions/workflows/ci.yml?query=branch%3Amain)
 
-A personal finance desktop app for macOS and Windows that keeps everything on your computer, in an encrypted database. Import bank CSV files, categorize transactions with rules, set monthly budgets, see charts, export a month to Excel or PDF, and export every transaction to CSV. The app makes no network requests. Files you export are not encrypted.
+A personal finance desktop app for macOS and Windows that keeps everything on your computer, in an encrypted database. Import bank CSV, OFX and QFX files, categorize transactions with rules, set monthly budgets, see charts, export a month to Excel or PDF, and export every transaction to CSV. The app makes no network requests. Files you export are not encrypted.
 
 ![Overview in light mode](docs/screenshots/overview-light.png)
 
@@ -18,7 +18,7 @@ The screenshots show made-up data from `npm run seed`.
 ## What it does
 
 - **Encrypted vault.** One master password derives a key with Argon2id that unlocks the data key; the database is encrypted with SQLCipher. The vault locks after a set idle time (1 to 30 minutes), when the screen locks, and when the computer sleeps.
-- **Import.** CSV files from any bank, through a column wizard; CommBank, NAB, ANZ and Westpac files are recognized without it. Choose a file or drop it on the window. Duplicates are skipped, likely duplicates are left unselected, and an import can be undone.
+- **Import.** CSV files from any bank, through a column wizard; CommBank, NAB, ANZ and Westpac files are recognized without it. OFX and QFX statements need no wizard, and their rows are matched to earlier imports by the bank's transaction ID. Choose a file or drop it on the window. Duplicates are skipped, likely duplicates are left unselected, and an import can be undone.
 - **Balance check.** On the import page, following the rows you select, and after the import, the ledger's balance is compared with the one a CommBank, NAB or Westpac file states for its last day. A first import into a new account can set its opening balance from the file. On an account's page, the check takes a balance you type.
 - **Categories and rules.** Rules categorize imported rows by their description. Transfers between your own accounts are paired and left out of income and spending.
 - **Budgets and reports.** A monthly budget per category in your home currency, twelve months of income and spending, spending by category, and a category's trend.
@@ -70,7 +70,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 - If you forget the master password, the recovery key lets you set a new one. Without the key there is no recovery.
 - Earlier versions of the app report a vault that has a recovery key as damaged.
 - A vault made by version 0.3.0 or earlier has no recovery key until you create one in Settings.
-- **Exported files are not encrypted.** They, and the CSV files you import, stay unencrypted wherever you keep them.
+- **Exported files are not encrypted.** They, and the bank files you import, stay unencrypted wherever you keep them.
 - The CommBank, NAB, ANZ and Westpac layouts come from open-source parsers and their published sample files, since the banks do not document them. They have not been checked against real exports; a file the app does not recognize opens in the column wizard.
 - Undoing an import keeps the transactions a later import also contained, provided that import added at least one new transaction. Imports made before version 0.2.0 kept no record of the rows they skipped as duplicates: undoing an earlier import still removes the transactions such an import also contained.
 - Budgets count one home currency; amounts in other currencies are listed, never converted.

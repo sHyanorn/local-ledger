@@ -1,0 +1,3 @@
+# Keep line endings and bytes exactly as written.
+*.ofx -text
+*.qfx -text

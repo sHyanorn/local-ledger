@@ -1,0 +1,254 @@
+// OFX and QFX files (QFX is Quicken's OFX). OFX 1.x is SGML, where an
+// element that holds a value may have no end tag; 2.x is XML. The npm
+// parsers refuse a whole file over one element with no value (D058), so the
+// elements are read here into a tree, which takes both forms.
+import { isIsoDate } from '../../shared/dates'
+import type { Encoding, RowError } from '../../shared/imports'
+import { DESCRIPTION_MAX } from '../../shared/ledger'
+import { parseAmount } from '../../shared/money'
+import { cleanText } from '../clean-text'
+import { matchKey } from '../ledger/match-key'
+import { FileError, MAX_FILE_BYTES, MAX_ROWS } from './csv'
+import { decode } from './decode'
+
+interface Element {
+  name: string
+  line: number
+  /** Set for an element that holds a value, empty when it has none. */
+  value?: string
+  children: Element[]
+}
+
+/** A transaction of the file, its values as the file writes them. */
+export interface OfxRow {
+  /** The line of its STMTTRN element. */
+  line: number
+  /** The account of its statement, or '' in a file of one account. */
+  key: string
+  fitid: string | null
+  posted: string
+  amount: string
+  name: string
+  memo: string
+  currency: string
+}
+
+/** A row read into the ledger's forms. */
+export interface OfxValues {
+  line: number
+  fitid: string | null
+  date: string
+  cents: number
+  description: string
+}
+
+// Processing instructions, comments, start, end and empty tags, and text.
+const TOKEN =
+  /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<(\/?)([A-Za-z][\w.]*)\s*(\/?)>|([^<]+)/y
+const ENTITY = /&(?:(amp|lt|gt|quot|apos)|#(\d{1,7})|#x([\da-f]{1,6}));/gi
+const NAMED: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+}
+
+function unescape(text: string): string {
+  return text.replace(
+    ENTITY,
+    (entity, name?: string, decimal?: string, hex?: string) => {
+      if (name) return NAMED[name.toLowerCase()] ?? entity
+      const code = decimal ? Number(decimal) : Number.parseInt(hex ?? '', 16)
+      return code <= 0x10ffff ? String.fromCodePoint(code) : entity
+    },
+  )
+}
+
+const lines = (text: string) => text.split('\n').length
+
+/**
+ * The OFX element and everything in it. An element followed by text holds
+ * that value, and ends at the next tag or at its own end tag. Any other
+ * element is an aggregate, which an end tag must close; an element an
+ * outer end tag closes instead held no value, and the elements after it
+ * that it took in are its parent's.
+ */
+function readTree(text: string, start: number): Element {
+  const root: Element = { name: '', line: 0, children: [] }
+  const open = [root]
+  // A value just read, whose end tag may follow.
+  let valued: Element | null = null
+  let line = lines(text.slice(0, start))
+  TOKEN.lastIndex = start
+  do {
+    const match = TOKEN.exec(text)
+    if (!match) throw new FileError('not-ofx')
+    const [token, end, tag, empty, chars] = match
+    const current = open.at(-1)!
+    if (chars !== undefined) {
+      if (chars.trim() !== '') {
+        if (current === root || current.children.length > 0) {
+          throw new FileError('not-ofx')
+        }
+        current.value = unescape(chars.trim())
+        valued = open.pop()!
+      }
+    } else if (tag && !end) {
+      const element: Element = { name: tag.toUpperCase(), line, children: [] }
+      current.children.push(element)
+      if (empty) element.value = ''
+      else open.push(element)
+      valued = null
+    } else if (tag) {
+      const name = tag.toUpperCase()
+      if (valued?.name !== name) {
+        const closed = open.findLastIndex((element) => element.name === name)
+        if (closed < 1) throw new FileError('not-ofx')
+        // Each element left open is the last child of the one below it.
+        const parent = open[closed]!
+        for (const element of open.splice(closed + 1)) {
+          for (const child of element.children) parent.children.push(child)
+          element.children = []
+          element.value = ''
+        }
+        open.pop()
+      }
+      valued = null
+    }
+    line += lines(token) - 1
+  } while (open.length > 1)
+  return root.children[0]!
+}
+
+const child = (element: Element | undefined, name: string) =>
+  element?.children.find((each) => each.name === name)
+
+/** The value at the path below the element, or '' when there is none. */
+function valueAt(element: Element | undefined, ...path: string[]): string {
+  let at = element
+  for (const name of path) at = child(at, name)
+  return at?.value ?? ''
+}
+
+/** Elements of these names in document order, without recursion. */
+function* elements(root: Element, names: ReadonlySet<string>) {
+  const stack = [root]
+  for (let element = stack.pop(); element; element = stack.pop()) {
+    if (names.has(element.name)) yield element
+    for (let at = element.children.length - 1; at >= 0; at--)
+      stack.push(element.children[at]!)
+  }
+}
+
+const STATEMENTS = new Set(['STMTRS', 'CCSTMTRS'])
+
+/**
+ * The transactions of the bank and card statements in an OFX file, or null
+ * if the file is not one: its first kilobyte names no OFX header or element.
+ */
+export function readOfx(
+  bytes: Uint8Array,
+): { encoding: Encoding; rows: OfxRow[] } | null {
+  if (bytes.byteLength > MAX_FILE_BYTES) throw new FileError('too-large')
+  // The header's charset is not needed: UTF-8 and Windows-1252 both decode
+  // as D023 detects them.
+  const { text, encoding } = decode(bytes)
+  if (!/OFXHEADER|<OFX>/i.test(text.slice(0, 1024))) return null
+  const start = text.search(/<OFX\s*>/i)
+  if (start === -1) throw new FileError('not-ofx')
+  const rows: OfxRow[] = []
+  for (const statement of elements(readTree(text, start), STATEMENTS)) {
+    const account =
+      child(statement, 'BANKACCTFROM') ?? child(statement, 'CCACCTFROM')
+    const key = cleanText(valueAt(account, 'ACCTID'))
+    const currency = valueAt(statement, 'CURDEF')
+    for (const row of child(statement, 'BANKTRANLIST')?.children ?? []) {
+      if (row.name !== 'STMTTRN') continue
+      if (rows.length === MAX_ROWS) throw new FileError('too-many-rows')
+      rows.push({
+        line: row.line,
+        key,
+        fitid: valueAt(row, 'FITID') || null,
+        posted: valueAt(row, 'DTPOSTED'),
+        amount: valueAt(row, 'TRNAMT'),
+        name: valueAt(row, 'NAME') || valueAt(row, 'PAYEE', 'NAME'),
+        memo: valueAt(row, 'MEMO'),
+        currency: (
+          valueAt(row, 'CURRENCY', 'CURSYM') || currency
+        ).toUpperCase(),
+      })
+    }
+  }
+  if (rows.length === 0) throw new FileError('empty')
+  // Rows of one account need no account chosen for each.
+  if (new Set(rows.map((row) => row.key)).size === 1) {
+    for (const row of rows) row.key = ''
+  }
+  return { encoding, rows }
+}
+
+// YYYYMMDD, then a time with optional seconds and fraction, and a zone.
+const POSTED =
+  /^(\d{4})(\d{2})(\d{2})(?:\d{4}(?:\d{2})?(?:\.\d+)?)?\s*(?:\[[^\]]*\])?$/
+
+/**
+ * The date as the bank wrote it. Its time and zone are left out: the
+ * statement shows the day in the bank's zone, and converting would move a
+ * transaction to another day on a computer elsewhere.
+ */
+function postedDate(text: string): string | null {
+  const match = POSTED.exec(text)
+  if (!match) return null
+  const date = `${match[1]}-${match[2]}-${match[3]}`
+  return isIsoDate(date) ? date : null
+}
+
+// A sign, digits, and a point or comma before the decimals; no grouping.
+const AMOUNT = /^([+-]?)(\d*)(?:[.,](\d*))?$/
+
+/** Cents from an OFX amount; null for anything else, or a fraction of a cent. */
+function amountCents(text: string): number | null {
+  const match = AMOUNT.exec(text)
+  if (!match) return null
+  const [, sign = '', whole = '', fraction = ''] = match
+  if ((whole === '' && fraction === '') || /[1-9]/.test(fraction.slice(2))) {
+    return null
+  }
+  return parseAmount(
+    `${sign}${whole || '0'}.${fraction.slice(0, 2).padEnd(2, '0')}`,
+  )
+}
+
+/** The name and the memo, the longer alone when it holds the other. */
+function describe(name: string, memo: string): string {
+  const [first, second] = [cleanText(name), cleanText(memo)]
+  if (matchKey(second).includes(matchKey(first))) return second
+  if (matchKey(first).includes(matchKey(second))) return first
+  return `${first} ${second}`
+}
+
+/** The row in the ledger's forms, or why it cannot be imported into an account in this currency. */
+export function readOfxRow(
+  row: OfxRow,
+  currency: string,
+): OfxValues | RowError {
+  const { line, fitid } = row
+  const date = postedDate(row.posted)
+  if (date === null) return { line, problem: 'date', value: row.posted }
+  const cents = amountCents(row.amount)
+  if (cents === null) return { line, problem: 'amount', value: row.amount }
+  if (row.currency !== currency) {
+    return { line, problem: 'currency', value: row.currency }
+  }
+  const description = describe(row.name, row.memo)
+  if (description === '') return { line, problem: 'description', value: '' }
+  if (description.length > DESCRIPTION_MAX) {
+    return {
+      line,
+      problem: 'description-too-long',
+      value: `${description.slice(0, 40)}…`,
+    }
+  }
+  return { line, fitid, date, cents, description }
+}

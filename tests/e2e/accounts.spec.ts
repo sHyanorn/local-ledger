@@ -201,7 +201,7 @@ test('an archived account leaves the sidebar and the pickers, and every total st
   await add.getByRole('button', { name: 'Cancel' }).click()
 
   await chooseFile(app, resolve(__dirname, '../fixtures/csv/commbank.csv'))
-  await home.getByRole('button', { name: 'Import CSV…' }).click()
+  await home.getByRole('button', { name: 'Import…' }).click()
   const target = home.getByRole('combobox', { name: /^Account/ })
   await expect(target).toHaveValue('')
   await expect(options(target)).toHaveText([
@@ -256,7 +256,7 @@ test('with every account archived, nothing can be added or imported', async ({
   await expect(
     home.getByRole('button', { name: 'Add Transaction' }),
   ).toBeDisabled()
-  await expect(home.getByRole('button', { name: 'Import CSV…' })).toBeDisabled()
+  await expect(home.getByRole('button', { name: 'Import…' })).toBeDisabled()
 })
 
 test('categories nest two levels, and a deleted one takes its subcategories', async ({

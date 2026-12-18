@@ -16,6 +16,7 @@ export const FILE_PROBLEMS: Record<FileProblem, string> = {
   'too-many-columns': 'The file has more than 64 columns.',
   'record-too-long': 'A row in the file is longer than 64 KB.',
   'not-csv': 'The file could not be read as CSV.',
+  'not-ofx': 'The file could not be read as OFX.',
   empty: 'The file has no rows.',
   unreadable: 'The file could not be opened.',
 }
@@ -47,6 +48,10 @@ export function rowProblem({ problem, value }: RowError): string {
       return value === '' ? 'no date' : `“${value}” is not a date`
     case 'amount':
       return value === '' ? 'no amount' : `“${value}” is not an amount`
+    case 'currency':
+      return value === ''
+        ? 'no currency'
+        : `“${value}” is not the account’s currency`
     case 'description':
       return 'no description'
     case 'description-too-long':

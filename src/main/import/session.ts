@@ -1,19 +1,22 @@
-// A file being imported. It waits here, in the vault host, between being
-// chosen and being imported; the page sees only what it needs to decide. It
-// is dropped when imported, when another file is chosen, and whenever the
-// vault locks or unlocks.
+// A file being imported, CSV or OFX. It waits here, in the vault host,
+// between being chosen and being imported; the page sees only what it needs
+// to decide. It is dropped when imported, when another file is chosen, and
+// whenever the vault locks or unlocks.
 import { randomUUID } from 'node:crypto'
 import type { ImportRequest } from '../../shared/api'
 import {
   SAMPLE_ROWS,
+  type Encoding,
   type FileProblem,
   type ImportFile,
   type ImportPreview,
   type Mapping,
   type PreviewBalance,
   type PreviewRow,
+  type RowError,
 } from '../../shared/imports'
 import type { BalanceCheck } from '../../shared/ledger'
+import type { Currency } from '../../shared/money'
 import { mapping as mappingSchema } from '../../shared/schemas'
 import { balanceOn } from '../ledger/accounts'
 import { firstRule, listRules } from '../ledger/rules'
@@ -24,19 +27,33 @@ import { FileError, joinOverflow, readTable, type Table } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
 import { applyMapping } from './mapping'
+import { readOfx, readOfxRow, type OfxRow } from './ofx'
 import { detectLayout, type Layout } from './templates'
 import { parseBankAmount } from './values'
 
 type Failure<Reason> = { ok: false; reason: Reason }
 
+type Source =
+  | { kind: 'csv'; table: Table; layout: Layout | null }
+  | { kind: 'ofx'; encoding: Encoding; rows: OfxRow[] }
+
 interface Pending {
   id: string
   fileName: string
   bytes: Uint8Array
-  table: Table
-  layout: Layout | null
+  source: Source
   /** The request last previewed: rows are chosen by index within it. */
   previewed: string | null
+}
+
+type Incoming = IncomingRow & { line: number }
+
+/** The rows of the file for the accounts chosen, and the rows that cannot be imported. */
+interface Read {
+  incoming: Incoming[]
+  errors: RowError[]
+  /** The rows with the bank's balance after each, for files that state one. */
+  stated: StatedRow[]
 }
 
 /** The settings that decide which row has which index, and its status. */
@@ -76,10 +93,14 @@ const sameMapping = (a: Mapping, b: Mapping) =>
  * Remembers columns the user changed for a file with a header, so the next
  * file with that header opens with them; choosing the detected ones forgets.
  */
-function rememberMapping(db: Db, pending: Pending, mapping: Mapping): void {
+function rememberMapping(
+  db: Db,
+  { table, layout }: { table: Table; layout: Layout | null },
+  mapping: Mapping,
+): void {
   if (!mapping.header) return
-  const signature = signatureOf(pending.table)
-  if (pending.layout && sameMapping(mapping, pending.layout.mapping)) {
+  const signature = signatureOf(table)
+  if (layout && sameMapping(mapping, layout.mapping)) {
     db.prepare('DELETE FROM import_mappings WHERE signature = ?').run(signature)
     return
   }
@@ -94,6 +115,84 @@ function problemOf(error: unknown): FileProblem {
   throw error
 }
 
+/** The rows of a CSV file through the request's columns. */
+function readCsv(
+  { table: read, layout }: { table: Table; layout: Layout | null },
+  mapping: Mapping,
+  accountOf: (key: string) => number | null,
+): Read {
+  const table = joinOverflow(read.rows, read.delimiter, mapping.description[0])
+  const column = layout?.accountColumn ?? null
+  const balanceColumn = layout?.balanceColumn ?? null
+  const cellsByLine = new Map(table.map((row) => [row.line, row.cells]))
+  const keyOf = (line: number) =>
+    column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
+
+  const { rows, errors } = applyMapping(table, mapping, read.delimiter)
+  const incoming: Incoming[] = []
+  rows.forEach((row, index) => {
+    const accountId = accountOf(keyOf(row.line))
+    if (accountId === null) return
+    incoming.push({
+      index,
+      line: row.line,
+      accountId,
+      date: row.date,
+      cents: row.cents,
+      description: row.description,
+    })
+  })
+  return {
+    incoming,
+    errors: errors.filter((error) => accountOf(keyOf(error.line)) !== null),
+    stated:
+      balanceColumn === null
+        ? []
+        : incoming.map((row) => ({
+            ...row,
+            key: keyOf(row.line),
+            balance: parseBankAmount(
+              cellsByLine.get(row.line)?.[balanceColumn] ?? '',
+            ),
+          })),
+  }
+}
+
+/**
+ * The transactions of an OFX file for the accounts chosen. A row in another
+ * currency than its account's cannot be imported into it.
+ */
+function readOfxRows(
+  rows: readonly OfxRow[],
+  accountOf: (key: string) => number | null,
+  currencyOf: (accountId: number) => Currency | undefined,
+): Read {
+  const incoming: Incoming[] = []
+  const errors: RowError[] = []
+  for (const row of rows) {
+    const accountId = accountOf(row.key)
+    if (accountId === null) continue
+    const read = readOfxRow(row, currencyOf(accountId) ?? '')
+    if ('problem' in read) errors.push(read)
+    else incoming.push({ ...read, index: incoming.length, accountId })
+  }
+  return { incoming, errors, stated: [] }
+}
+
+/** The bank accounts in a file that holds several, with their row counts. */
+function groupsOf(keys: readonly string[]): ImportFile['groups'] {
+  const counts = new Map<string, number>()
+  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1)
+  return [...counts].map(([key, rows]) => ({ key, rows }))
+}
+
+function csvGroups(table: Table, layout: Layout | null): ImportFile['groups'] {
+  if (layout?.accountColumn == null) return null
+  const column = layout.accountColumn
+  const rows = layout.mapping.header ? table.rows.slice(1) : table.rows
+  return groupsOf(rows.map((row) => cleanText(row.cells[column] ?? '')))
+}
+
 export class ImportSession {
   #pending: Pending | null = null
 
@@ -104,42 +203,58 @@ export class ImportSession {
     bytes: Uint8Array,
   ): { ok: true; file: ImportFile } | Failure<FileProblem> {
     this.clear()
-    let table: Table
+    let source: Source
     try {
-      table = readTable(bytes)
+      const ofx = readOfx(bytes)
+      if (ofx) source = { kind: 'ofx', ...ofx }
+      else {
+        const table = readTable(bytes)
+        source = { kind: 'csv', table, layout: detectLayout(table.rows) }
+      }
     } catch (error) {
       bytes.fill(0)
       return { ok: false, reason: problemOf(error) }
     }
-    const layout = detectLayout(table.rows)
     const id = randomUUID()
-    this.#pending = { id, fileName, bytes, table, layout, previewed: null }
+    this.#pending = { id, fileName, bytes, source, previewed: null }
+    if (source.kind === 'ofx') {
+      const { encoding, rows } = source
+      return {
+        ok: true,
+        file: {
+          id,
+          fileName,
+          format: 'ofx',
+          encoding,
+          template: null,
+          mapping: null,
+          dateOrders: [],
+          columns: 0,
+          sample: [],
+          // Rows of one account have no key (readOfx).
+          groups: rows.some((row) => row.key)
+            ? groupsOf(rows.map((row) => row.key))
+            : null,
+        },
+      }
+    }
+    const { table, layout } = source
     const mapping = rememberedMapping(db, table) ?? layout?.mapping ?? null
     return {
       ok: true,
       file: {
         id,
         fileName,
+        format: 'csv',
         encoding: table.encoding,
         template: layout?.template ?? null,
         mapping,
         dateOrders: layout?.dateOrders ?? [],
         columns: Math.max(...table.rows.map((row) => row.cells.length)),
         sample: table.rows.slice(0, SAMPLE_ROWS).map((row) => row.cells),
-        groups: this.#groups(table, layout),
+        groups: csvGroups(table, layout),
       },
     }
-  }
-
-  #groups(table: Table, layout: Layout | null): ImportFile['groups'] {
-    if (layout?.accountColumn == null) return null
-    const counts = new Map<string, number>()
-    const rows = layout.mapping.header ? table.rows.slice(1) : table.rows
-    for (const row of rows) {
-      const key = cleanText(row.cells[layout.accountColumn] ?? '')
-      counts.set(key, (counts.get(key) ?? 0) + 1)
-    }
-    return [...counts].map(([key, count]) => ({ key, rows: count }))
   }
 
   /** The rows as the request would import them, or why it cannot. */
@@ -163,9 +278,10 @@ export class ImportSession {
     if (!pending || pending.id !== request.id) {
       return { ok: false, reason: 'not-found' }
     }
-    if (request.encoding !== pending.table.encoding) {
+    const { source } = pending
+    if (source.kind === 'csv' && request.encoding !== source.table.encoding) {
       try {
-        pending.table = readTable(pending.bytes, request.encoding)
+        source.table = readTable(pending.bytes, request.encoding)
       } catch (error) {
         return { ok: false, reason: problemOf(error) }
       }
@@ -177,8 +293,8 @@ export class ImportSession {
       (id) => id !== null,
     )
     const known = db
-      .prepare<number[], { id: number }>(
-        `SELECT id FROM accounts
+      .prepare<number[], { id: number; currency: Currency }>(
+        `SELECT id, currency FROM accounts
          WHERE archived = 0 AND id IN (${accountIds.map(() => '?').join(',') || 'NULL'})`,
       )
       .all(...accountIds)
@@ -186,50 +302,14 @@ export class ImportSession {
       return { ok: false, reason: 'not-found' }
     }
 
-    const table = joinOverflow(
-      pending.table.rows,
-      pending.table.delimiter,
-      request.mapping.description[0],
-    )
-    const column = pending.layout?.accountColumn ?? null
-    const balanceColumn = pending.layout?.balanceColumn ?? null
-    const cellsByLine = new Map(table.map((row) => [row.line, row.cells]))
-    const keyOf = (line: number) =>
-      column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
-    const accountOf = (line: number) => targets.get(keyOf(line)) ?? null
-
-    const { rows, errors } = applyMapping(
-      table,
-      request.mapping,
-      pending.table.delimiter,
-    )
-    const incoming: (IncomingRow & { line: number })[] = []
-    rows.forEach((row, index) => {
-      const accountId = accountOf(row.line)
-      if (accountId === null) return
-      incoming.push({
-        index,
-        line: row.line,
-        accountId,
-        date: row.date,
-        cents: row.cents,
-        description: row.description,
-      })
-    })
+    const accountOf = (key: string) => targets.get(key) ?? null
+    const currencies = new Map(known.map(({ id, currency }) => [id, currency]))
+    const { incoming, errors, stated } =
+      source.kind === 'ofx'
+        ? readOfxRows(source.rows, accountOf, (id) => currencies.get(id))
+        : readCsv(source, request.mapping, accountOf)
     const classified = classify(db, incoming)
     const rules = listRules(db)
-    const stated =
-      balanceColumn === null
-        ? []
-        : bankBalances(
-            incoming.map((row): StatedRow => ({
-              ...row,
-              key: keyOf(row.line),
-              balance: parseBankAmount(
-                cellsByLine.get(row.line)?.[balanceColumn] ?? '',
-              ),
-            })),
-          )
     // An account with no transactions and no opening balance may take the
     // bank's balance before the file as its opening balance.
     const empty = db
@@ -239,7 +319,7 @@ export class ImportSession {
            AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = a.id)`,
       )
       .pluck()
-    const balances = stated.flatMap(
+    const balances = bankBalances(stated).flatMap(
       ({ openingCents, ...bank }): PreviewBalance[] => {
         const ledgerCents = balanceOn(db, bank.accountId, bank.date)
         if (ledgerCents === null) return []
@@ -265,7 +345,7 @@ export class ImportSession {
           match: classified[position]?.match ?? null,
           categoryId: firstRule(rules, row.description)?.categoryId ?? null,
         })),
-        errors: errors.filter((error) => accountOf(error.line) !== null),
+        errors,
         balances,
       },
     }
@@ -371,7 +451,9 @@ export class ImportSession {
         else if (row.match && !selected.has(row.index))
           skipMatch.run(batchId, row.match.id)
       })
-      rememberMapping(db, pending, request.mapping)
+      if (pending.source.kind === 'csv') {
+        rememberMapping(db, pending.source, request.mapping)
+      }
       const paired = pairTransfers(db, batchId)
       // A transfer needs no category; one a rule gave on import goes.
       db.prepare(

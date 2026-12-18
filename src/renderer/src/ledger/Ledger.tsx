@@ -202,7 +202,7 @@ export function Ledger() {
       </main>
       {dragging && (
         <div className="drop-target" aria-hidden="true">
-          <p>Drop a CSV file to import it</p>
+          <p>Drop a bank file to import it</p>
         </div>
       )}
     </div>
