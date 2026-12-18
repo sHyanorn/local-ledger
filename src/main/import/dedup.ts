@@ -15,10 +15,11 @@
 // counts only when the words of one payee (payeeOf) include every word of the
 // other, so a bus fare beside an imported coffee of the same amount stays new
 // while a row the bank reformatted is caught; one entered by hand counts by
-// amount and date alone, since it is often typed in other words. A row with a
-// FITID is never a likely duplicate of a transaction with one, as a different
-// FITID is a different transaction; it takes any other by amount and date
-// alone, since CSV files and OFX files word descriptions differently. Each
+// amount and date alone, since it is often typed in other words, and so does
+// one imported with a FITID, since CSV files and OFX files word descriptions
+// differently. A row with a FITID is never a likely duplicate of a
+// transaction with one, as a different FITID is a different transaction; it
+// takes any other by amount and date alone, for the same reason. Each
 // existing transaction answers for one row at most, so two alike rows against
 // one transaction leave one of them new.
 import { createHash } from 'node:crypto'
@@ -146,7 +147,7 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
     }
   >(
     `SELECT id, date, amount_cents AS amountCents, description,
-       hash IS NOT NULL AS imported
+       hash IS NOT NULL AND substr(hash, 1, 6) <> '${FITID}' AS imported
      FROM transactions
      WHERE account_id = ? AND amount_cents = ? AND date BETWEEN ? AND ?
        AND id NOT IN (SELECT id FROM temp.dedup_taken)

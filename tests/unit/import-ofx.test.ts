@@ -40,6 +40,12 @@ const NO_COLUMNS: Mapping = {
   amount: { kind: 'signed', column: 0, negate: false },
 }
 
+/** The format of a file that opens, or why it does not. */
+function outcome(data: Uint8Array) {
+  const result = new ImportSession().open(db, 'file.ofx', data)
+  return result.ok ? result.file.format : result.reason
+}
+
 function opened(session: ImportSession, data: Uint8Array): ImportFile {
   const result = session.open(db, 'file.ofx', Uint8Array.from(data))
   if (!result.ok) throw new Error(result.reason)
@@ -131,6 +137,14 @@ const MAY = [
   ['2026-05-30', -320, 'FAKE TRANSIT Daily fare'],
   ['2026-05-31', -320, 'FAKE TRANSIT Daily fare'],
 ] as const
+
+/** May's first four rows, as CommBank writes them. */
+const MAY_CSV = [
+  '10/05/2026,"-15.00","CAFE FAKE SURRY HILLS NS AUS Card xx1234 Value Date: 08/05/2026","+2398.35"',
+  '03/05/2026,"-82.15","FAKE MKT AND DELI SURRY HILLS NS AUS Card xx1234","+2413.35"',
+  '02/05/2026,"+2500.00","Salary FAKE EMPLOYER","+2495.50"',
+  '01/05/2026,"-4.50","FAKE CAFE NEWTOWN NS AUS Card xx1234 Value Date: 29/04/2026","-4.50"',
+].join('\n')
 
 describe('reading OFX files', () => {
   it('reads an OFX 1.0.2 statement in Windows-1252', () => {
@@ -229,6 +243,22 @@ describe('reading OFX files', () => {
     )
   })
 
+  it('takes a comma before three digits for a thousands separator', () => {
+    const everyday = account('Fake Everyday')
+    const amounts = ['-1,200', '1,200', '-4,50', '4,5', '12.500']
+    const { rows, preview: shown } = preview(
+      bytes(
+        statement(amounts.map((amount, n) => row('20260501', amount, `F${n}`))),
+      ),
+      { '': everyday },
+    )
+    expect(rows.map((cells) => cells[1])).toEqual([-450, 450, 1250])
+    expect(shown.errors.map(({ problem, value }) => [problem, value])).toEqual([
+      ['amount', '-1,200'],
+      ['amount', '1,200'],
+    ])
+  })
+
   it('takes dates as the bank wrote them, in any time zone', () => {
     const everyday = account('Fake Everyday')
     const posted = [
@@ -274,14 +304,39 @@ describe('reading OFX files', () => {
       text.replace('</STMTRS>', 'balance follows</STMTRS>'),
     ]
     for (const each of damaged) {
-      const session = new ImportSession()
-      const result = session.open(
-        db,
-        'damaged.ofx',
-        Buffer.from(each, 'latin1'),
-      )
-      expect(result.ok ? result.file.format : result.reason).toBe('not-ofx')
+      expect(outcome(Buffer.from(each, 'latin1'))).toBe('not-ofx')
     }
+  })
+
+  it('refuses a file whose statement, list or row is left open', () => {
+    const qfx = sample('two-accounts.qfx').toString('latin1')
+    const ofx = sample('bank-102.ofx').toString('latin1')
+    const damaged = [
+      qfx.replace('</BANKTRANLIST>', ''),
+      qfx.replace('</STMTRS>', ''),
+      ofx.replace('</BANKTRANLIST>', ''),
+      ofx.replace('</STMTTRN>', ''),
+    ]
+    expect(damaged.map((each) => outcome(Buffer.from(each, 'latin1')))).toEqual(
+      Array(4).fill('not-ofx'),
+    )
+  })
+
+  it('refuses a file with more than 64 elements open at once', () => {
+    const nested = (depth: number) =>
+      bytes(`OFXHEADER:100\r\n\r\n<OFX>${'<A>'.repeat(depth)}</OFX>`)
+    // The OFX element and 63 inside it hold no statement.
+    expect(outcome(nested(63))).toBe('empty')
+    expect(outcome(nested(64))).toBe('not-ofx')
+    expect(outcome(nested(3000))).toBe('not-ofx')
+  })
+
+  it('refuses a file with a second OFX document', () => {
+    const qfx = sample('two-accounts.qfx').toString('latin1')
+    const second = Buffer.from(qfx.slice(qfx.indexOf('<OFX>')), 'latin1')
+    expect(outcome(Buffer.concat([sample('bank-102.ofx'), second]))).toBe(
+      'not-ofx',
+    )
   })
 })
 
@@ -326,6 +381,35 @@ describe('duplicates by FITID', () => {
       ['2026-06-16', 250000, 'FAKE EMPLOYER PTY LTD SALARY', 'new'],
     ])
     expect(shown.rows.map((each) => each.match)).toEqual(Array(6).fill(null))
+
+    // Without the rows it shares with May, the May fares are no longer
+    // matched exactly, and still none is a candidate for a June fare.
+    const june = sample('bank-102-june.ofx')
+      .toString('latin1')
+      .replace(
+        /<STMTTRN>\r\n<TRNTYPE>POS\r\n<DTPOSTED>2026053[01]\r\n[\s\S]*?<\/STMTTRN>\r\n/g,
+        '',
+      )
+    expect(preview(Buffer.from(june, 'latin1'), { '': everyday }).rows).toEqual(
+      [
+        ['2026-06-02', -320, 'FAKE TRANSIT Daily fare', 'new'],
+        ['2026-06-01', -320, 'FAKE TRANSIT Daily fare', 'new'],
+        ['2026-06-15', -12000, 'FAKE FURNITURE CO INSTALMENT 2 OF 3', 'new'],
+        ['2026-06-16', 250000, 'FAKE EMPLOYER PTY LTD SALARY', 'new'],
+      ],
+    )
+  })
+
+  it('tells rows of one FITID and date apart by their amount', () => {
+    const everyday = account('Fake Everyday')
+    importAsProposed(bytes(statement([row('20260501', '-4.50', 'SAME')])), {
+      '': everyday,
+    })
+    const { rows } = preview(
+      bytes(statement([row('20260501', '-5.50', 'SAME')])),
+      { '': everyday },
+    )
+    expect(rows).toEqual([['2026-05-01', -550, 'FAKE SHOP', 'new']])
   })
 
   it('finds rows listed in another order and place', () => {
@@ -368,14 +452,8 @@ describe('duplicates by FITID', () => {
 
   it('takes rows imported from CSV as likely duplicates by amount and date', () => {
     const everyday = account('Fake Everyday')
-    const csv = [
-      '10/05/2026,"-15.00","CAFE FAKE SURRY HILLS NS AUS Card xx1234 Value Date: 08/05/2026","+2398.35"',
-      '03/05/2026,"-82.15","FAKE MKT AND DELI SURRY HILLS NS AUS Card xx1234","+2413.35"',
-      '02/05/2026,"+2500.00","Salary FAKE EMPLOYER","+2495.50"',
-      '01/05/2026,"-4.50","FAKE CAFE NEWTOWN NS AUS Card xx1234 Value Date: 29/04/2026","-4.50"',
-    ].join('\n')
     const session = new ImportSession()
-    const result = session.open(db, 'May.csv', bytes(csv))
+    const result = session.open(db, 'May.csv', bytes(MAY_CSV))
     if (!result.ok) throw new Error(result.reason)
     expect(result.file.template).toBe('commbank')
     const first = previewOf(session, result.file, { '': everyday })
@@ -408,6 +486,14 @@ describe('duplicates by FITID', () => {
       'FAKE MKT AND DELI SURRY HILLS NS AUS Card xx1234',
       'CAFE FAKE SURRY HILLS NS AUS Card xx1234 Value Date: 08/05/2026',
     ])
+  })
+
+  it('takes rows of a CSV file as likely duplicates of rows imported from OFX', () => {
+    const everyday = account('Fake Everyday')
+    importAsProposed(sample('bank-102.ofx'), { '': everyday })
+    const { rows, done } = importAsProposed(bytes(MAY_CSV), { '': everyday })
+    expect(rows.map((cells) => cells[3])).toEqual(Array(4).fill('possible'))
+    expect(done).toEqual({ ok: false, reason: 'nothing' })
   })
 })
 

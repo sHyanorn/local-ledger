@@ -11,6 +11,20 @@ import { matchKey } from '../ledger/match-key'
 import { FileError, MAX_FILE_BYTES, MAX_ROWS } from './csv'
 import { decode } from './decode'
 
+/** Elements open at once past which a file is refused; a statement needs 8. */
+const MAX_OPEN = 64
+/** Elements read below, which only their own end tags may close. */
+const READ = new Set([
+  'STMTRS',
+  'CCSTMTRS',
+  'BANKACCTFROM',
+  'CCACCTFROM',
+  'BANKTRANLIST',
+  'STMTTRN',
+  'PAYEE',
+  'CURRENCY',
+])
+
 interface Element {
   name: string
   line: number
@@ -72,7 +86,9 @@ const lines = (text: string) => text.split('\n').length
  * that value, and ends at the next tag or at its own end tag. Any other
  * element is an aggregate, which an end tag must close; an element an
  * outer end tag closes instead held no value, and the elements after it
- * that it took in are its parent's.
+ * that it took in are its parent's. An element read below may not be
+ * closed so, since the rows in it would be lost, and no second OFX element
+ * may follow.
  */
 function readTree(text: string, start: number): Element {
   const root: Element = { name: '', line: 0, children: [] }
@@ -98,7 +114,10 @@ function readTree(text: string, start: number): Element {
       const element: Element = { name: tag.toUpperCase(), line, children: [] }
       current.children.push(element)
       if (empty) element.value = ''
-      else open.push(element)
+      // The root, open[0], is not one of the file's elements.
+      else if (open.push(element) > MAX_OPEN + 1) {
+        throw new FileError('not-ofx')
+      }
       valued = null
     } else if (tag) {
       const name = tag.toUpperCase()
@@ -108,6 +127,7 @@ function readTree(text: string, start: number): Element {
         // Each element left open is the last child of the one below it.
         const parent = open[closed]!
         for (const element of open.splice(closed + 1)) {
+          if (READ.has(element.name)) throw new FileError('not-ofx')
           for (const child of element.children) parent.children.push(child)
           element.children = []
           element.value = ''
@@ -118,6 +138,9 @@ function readTree(text: string, start: number): Element {
     }
     line += lines(token) - 1
   } while (open.length > 1)
+  if (/<OFX\s*>/i.test(text.slice(TOKEN.lastIndex))) {
+    throw new FileError('not-ofx')
+  }
   return root.children[0]!
 }
 
@@ -205,16 +228,18 @@ function postedDate(text: string): string | null {
 }
 
 // A sign, digits, and a point or comma before the decimals; no grouping.
-const AMOUNT = /^([+-]?)(\d*)(?:[.,](\d*))?$/
+const AMOUNT = /^([+-]?)(\d*)(?:([.,])(\d*))?$/
 
 /** Cents from an OFX amount; null for anything else, or a fraction of a cent. */
 function amountCents(text: string): number | null {
   const match = AMOUNT.exec(text)
   if (!match) return null
-  const [, sign = '', whole = '', fraction = ''] = match
+  const [, sign = '', whole = '', point = '', fraction = ''] = match
   if ((whole === '' && fraction === '') || /[1-9]/.test(fraction.slice(2))) {
     return null
   }
+  // Australian banks write a comma only between thousands.
+  if (point === ',' && fraction.length === 3) return null
   return parseAmount(
     `${sign}${whole || '0'}.${fraction.slice(0, 2).padEnd(2, '0')}`,
   )
