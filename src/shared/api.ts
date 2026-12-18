@@ -208,6 +208,11 @@ export interface LedgerApi {
       currency: Currency,
       format: ExportFormat,
     ): Promise<Results['export:save']>
+    /**
+     * Asks where to save every transaction of the ledger as CSV, then writes
+     * it there, unencrypted.
+     */
+    all(): Promise<Results['export:all']>
   }
   readonly transfers: {
     /** Pairs that may be one transfer but have other candidates. */

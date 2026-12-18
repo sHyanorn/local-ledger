@@ -165,6 +165,7 @@ const api: LedgerApi = {
   export: {
     save: (month, currency, format) =>
       invoke('export:save', { month, currency, format }),
+    all: () => invoke('export:all', undefined),
   },
   transfers: {
     possible: () => invoke('transfers:possible', undefined),

@@ -5,9 +5,13 @@ import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { formatMonth } from './format'
 
-const FORMATS: { value: ExportFormat; label: string }[] = [
+/** The month's statement as Excel or PDF, or every transaction as CSV. */
+type Choice = ExportFormat | 'csv'
+
+const FORMATS: { value: Choice; label: string }[] = [
   { value: 'xlsx', label: 'Excel' },
   { value: 'pdf', label: 'PDF' },
+  { value: 'csv', label: 'All as CSV' },
 ]
 
 const PROBLEMS = {
@@ -18,8 +22,9 @@ const PROBLEMS = {
 } as const
 
 /**
- * Exports a month's statement. Says first that the file is unencrypted;
- * the save dialog comes from the main process.
+ * Exports a month's statement, or every transaction of the ledger. Says
+ * first that the file is unencrypted; the save dialog comes from the main
+ * process.
  */
 export function ExportDialog({
   month,
@@ -28,16 +33,17 @@ export function ExportDialog({
 }: {
   month: string
   currency: Currency
-  /** Called with true once a file is saved. */
-  onDone: (saved: boolean) => void
+  /** Called with a notice once a file is saved, or null. */
+  onDone: (notice: string | null) => void
 }) {
-  const [format, setFormat] = useState<ExportFormat>('xlsx')
+  const [format, setFormat] = useState<Choice>('xlsx')
   const [working, setWorking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const all = format === 'csv'
 
   // Once the file is being made it will be saved, so the dialog stays to say so.
   const close = () => {
-    if (!working) onDone(false)
+    if (!working) onDone(null)
   }
 
   const save = async (event: FormEvent) => {
@@ -45,20 +51,33 @@ export function ExportDialog({
     setWorking(true)
     setProblem(null)
     try {
-      const result = await window.ledger.export.save(month, currency, format)
-      if (result.ok) return onDone(true)
+      const result =
+        format === 'csv'
+          ? await window.ledger.export.all()
+          : await window.ledger.export.save(month, currency, format)
+      if (result.ok) {
+        return onDone(
+          all
+            ? 'Exported all transactions.'
+            : `Exported ${formatMonth(month)}.`,
+        )
+      }
       if (result.reason === 'cancelled') return setWorking(false)
       setProblem(PROBLEMS[result.reason])
     } catch {
-      setProblem('The statement could not be exported.')
+      setProblem(
+        all
+          ? 'The transactions could not be exported.'
+          : 'The statement could not be exported.',
+      )
     }
     setWorking(false)
   }
 
   return (
     <Dialog
-      title={`Export ${formatMonth(month)}`}
-      description={`The exported file is not encrypted. Anyone who has it can read these ${currency} transactions.`}
+      title={all ? 'Export All Transactions' : `Export ${formatMonth(month)}`}
+      description={`The exported file is not encrypted. Anyone who has it can read ${all ? 'every transaction in the ledger' : `these ${currency} transactions`}.`}
       onClose={close}
     >
       <form className="form" onSubmit={(event) => void save(event)}>

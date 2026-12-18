@@ -233,7 +233,7 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
     transfers: ['choices', 'count', 'link', 'possible', 'reject', 'unlink'],
     budgets: ['month', 'set'],
     reports: ['month', 'trend'],
-    export: ['save'],
+    export: ['all', 'save'],
     settings: ['get', 'update'],
     backup: ['save'],
     restore: ['check', 'commit', 'discard', 'open'],
@@ -488,6 +488,7 @@ ledgerTest(
         () => window.ledger.reports.month('2026-05', 'AUD'),
         () => window.ledger.reports.trend(1, '2026-05', 'AUD'),
         () => window.ledger.export.save('2026-05', 'AUD', 'pdf'),
+        () => window.ledger.export.all(),
         () => window.ledger.settings.get(),
         () => window.ledger.backup.save('fake password'),
         () => window.ledger.settings.update({ idleLockMinutes: 1 }),
@@ -501,7 +502,7 @@ ledgerTest(
         ),
       )
     })
-    expect(results).toHaveLength(35)
+    expect(results).toHaveLength(36)
     for (const result of results) expect(result).toBe('locked')
   },
 )

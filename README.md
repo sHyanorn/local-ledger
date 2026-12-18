@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sHyanorn/local-ledger/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/local-ledger/actions/workflows/ci.yml?query=branch%3Amain)
 
-A personal finance desktop app for macOS and Windows that keeps everything on your computer, in an encrypted database. Import bank CSV files, categorize transactions with rules, set monthly budgets, see charts, and export a month to Excel or PDF. The app makes no network requests. Files you export to Excel or PDF are not encrypted.
+A personal finance desktop app for macOS and Windows that keeps everything on your computer, in an encrypted database. Import bank CSV files, categorize transactions with rules, set monthly budgets, see charts, export a month to Excel or PDF, and export every transaction to CSV. The app makes no network requests. Files you export are not encrypted.
 
 ![Overview in light mode](docs/screenshots/overview-light.png)
 
@@ -22,7 +22,7 @@ The screenshots show made-up data from `npm run seed`.
 - **Balance check.** On the import page, following the rows you select, and after the import, the ledger's balance is compared with the one a CommBank, NAB or Westpac file states for its last day. A first import into a new account can set its opening balance from the file. On an account's page, the check takes a balance you type.
 - **Categories and rules.** Rules categorize imported rows by their description. Transfers between your own accounts are paired and left out of income and spending.
 - **Budgets and reports.** A monthly budget per category in your home currency, twelve months of income and spending, spending by category, and a category's trend.
-- **Exports.** A month's statement as an Excel workbook or a PDF.
+- **Exports.** A month's statement as an Excel workbook or a PDF, and every transaction of the ledger as one CSV file with each account's opening balance, to open in a spreadsheet or another app.
 - **Backups.** An encrypted `.llbackup` file of the whole vault, which opens only with the master password it was made under. Restoring one keeps the replaced vault beside it. A locked vault, or one that no longer opens, can be replaced from a backup with the backup's password.
 
 The [specification](docs/SPEC.md) and the [security design](docs/SECURITY_DESIGN.md) describe it.

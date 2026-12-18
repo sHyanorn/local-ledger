@@ -115,6 +115,7 @@ const payloads: { [C in Refusing]: Payload<C> } = {
   'reports:month': { month: '2026-05', currency: 'AUD' },
   'reports:trend': { categoryId: 1, month: '2026-05', currency: 'AUD' },
   'export:save': { month: '2026-05', currency: 'AUD', format: 'pdf' },
+  'export:all': undefined,
   'settings:get': undefined,
   'settings:update': { idleLockMinutes: 1 },
   'backup:save': { password: PASSWORD },

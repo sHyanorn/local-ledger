@@ -2,7 +2,7 @@
 
 ## 1. One-line summary
 
-A personal finance desktop app whose data stays on the local machine in a database encrypted as a whole, beside a plaintext header that holds the key derivation settings and the sealed key: import bank CSVs, categorize automatically, set budgets, view monthly charts, and export to Excel and PDF.
+A personal finance desktop app whose data stays on the local machine in a database encrypted as a whole, beside a plaintext header that holds the key derivation settings and the sealed key: import bank CSVs, categorize automatically, set budgets, view monthly charts, and export to Excel, PDF and CSV.
 
 ## 2. Components
 
@@ -30,7 +30,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
 - Budgets: monthly budgets per category, with overspending alerts
 - Charts: monthly income and expenses, category breakdown, trends
 - Search and filtering
-- Export: monthly reports in Excel and PDF
+- Export: monthly reports in Excel and PDF; every transaction, with each account's opening balance, as one CSV file (D056)
 - Auto-lock when idle
 - Encrypted backup and restore
 - Dark mode

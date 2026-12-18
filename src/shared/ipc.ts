@@ -130,6 +130,7 @@ export const channels = {
   'reports:month': schemas.report,
   'reports:trend': schemas.trend,
   'export:save': schemas.exportSave,
+  'export:all': z.undefined(),
   'settings:get': z.undefined(),
   'backup:save': z.strictObject({ password: givenPassword }),
   'restore:open': z.undefined(),
@@ -257,6 +258,7 @@ export interface Results {
   'export:save': Outcome<
     'cancelled' | 'busy' | 'unwritable' | 'unwritable-kept'
   >
+  'export:all': Results['export:save']
   'settings:get': Settings
   'restore:open':
     | { ok: true; name: string }

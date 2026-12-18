@@ -172,9 +172,9 @@ export function ReportsView() {
         <ExportDialog
           month={month}
           currency={currency}
-          onDone={(done) => {
+          onDone={(notice) => {
             setExporting(false)
-            if (done) setSaved(`Exported ${formatMonth(month)}.`)
+            if (notice) setSaved(notice)
           }}
         />
       )}

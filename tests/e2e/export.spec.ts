@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import type { Page } from '@playwright/test'
+import { parse } from 'csv-parse/sync'
 import { strFromU8, unzipSync } from 'fflate'
 import {
   expect,
@@ -195,6 +196,45 @@ ledgerTest(
       'Exported',
     )
     expect(readFileSync(path).subarray(0, 5).toString('latin1')).toBe('%PDF-')
+  },
+)
+
+ledgerTest(
+  'exports every transaction as CSV from the export dialog',
+  async ({ app, home, ledger }, testInfo) => {
+    const path = testInfo.outputPath('transactions.csv')
+    await saveTo(app, path)
+    await sidebar(home).getByRole('button', { name: 'Reports' }).click()
+    await home.getByRole('button', { name: 'Export…' }).click()
+    await home
+      .getByRole('alertdialog', { name: /^Export / })
+      .getByLabel('All as CSV')
+      .check()
+    const dialog = home.getByRole('alertdialog', {
+      name: 'Export All Transactions',
+    })
+    await expect(dialog).toHaveAccessibleDescription(
+      /not encrypted.*every transaction/,
+    )
+    await dialog.getByRole('button', { name: 'Export…' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(home.getByRole('region', { name: 'Notice' })).toContainText(
+      'Exported all transactions.',
+    )
+    const [header, ...rows] = parse(readFileSync(path), {
+      bom: true,
+    }) as string[][]
+    expect(header?.[0]).toBe('Date')
+    const openings = ledger.accounts.filter(
+      (account) => account.openingBalanceCents !== 0,
+    )
+    expect(rows.filter((row) => row[0] === '')).toHaveLength(openings.length)
+    expect(rows.filter((row) => row[0] !== '')).toHaveLength(
+      ledger.transactions.length,
+    )
+    if (process.platform !== 'win32') {
+      expect(statSync(path).mode & 0o777).toBe(0o600)
+    }
   },
 )
 
