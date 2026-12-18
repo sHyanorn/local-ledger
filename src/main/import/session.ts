@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto'
 import type { ImportRequest } from '../../shared/api'
 import {
   SAMPLE_ROWS,
-  type Encoding,
   type FileProblem,
   type ImportFile,
   type ImportPreview,
@@ -22,12 +21,12 @@ import { balanceOn } from '../ledger/accounts'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
-import { bankBalances, type StatedRow } from './balance'
+import { bankBalances, type StatedBalance } from './balance'
 import { FileError, joinOverflow, readTable, type Table } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
 import { applyMapping } from './mapping'
-import { readOfx, readOfxRow, type OfxRow } from './ofx'
+import { readOfx, readOfxRow, type OfxFile } from './ofx'
 import { detectLayout, type Layout } from './templates'
 import { parseBankAmount } from './values'
 
@@ -35,7 +34,7 @@ type Failure<Reason> = { ok: false; reason: Reason }
 
 type Source =
   | { kind: 'csv'; table: Table; layout: Layout | null }
-  | { kind: 'ofx'; encoding: Encoding; rows: OfxRow[] }
+  | ({ kind: 'ofx' } & OfxFile)
 
 interface Pending {
   id: string
@@ -52,8 +51,8 @@ type Incoming = IncomingRow & { line: number }
 interface Read {
   incoming: Incoming[]
   errors: RowError[]
-  /** The rows with the bank's balance after each, for files that state one. */
-  stated: StatedRow[]
+  /** The bank's balance for each account, for files that state one. */
+  stated: StatedBalance[]
 }
 
 /** The settings that decide which row has which index, and its status. */
@@ -148,22 +147,26 @@ function readCsv(
     stated:
       balanceColumn === null
         ? []
-        : incoming.map((row) => ({
-            ...row,
-            key: keyOf(row.line),
-            balance: parseBankAmount(
-              cellsByLine.get(row.line)?.[balanceColumn] ?? '',
-            ),
-          })),
+        : bankBalances(
+            incoming.map((row) => ({
+              ...row,
+              key: keyOf(row.line),
+              balance: parseBankAmount(
+                cellsByLine.get(row.line)?.[balanceColumn] ?? '',
+              ),
+            })),
+          ),
   }
 }
 
 /**
  * The transactions of an OFX file for the accounts chosen. A row in another
- * currency than its account's cannot be imported into it.
+ * currency than its account's cannot be imported into it, and a balance in
+ * another is not compared. The bank's balance before the first row is the
+ * one stated less the account's rows to its day.
  */
 function readOfxRows(
-  rows: readonly OfxRow[],
+  { rows, balances }: OfxFile,
   accountOf: (key: string) => number | null,
   currencyOf: (accountId: number) => Currency | undefined,
 ): Read {
@@ -176,7 +179,33 @@ function readOfxRows(
     if ('problem' in read) errors.push(read)
     else incoming.push({ ...read, index: incoming.length, accountId })
   }
-  return { incoming, errors, stated: [] }
+  return {
+    incoming,
+    errors,
+    stated: [...balances].flatMap(
+      ([key, { date, cents, currency }]): StatedBalance[] => {
+        const accountId = accountOf(key)
+        if (
+          accountId === null ||
+          currency !== currencyOf(accountId) ||
+          // An account given the rows of two bank accounts.
+          rows.some(
+            (row) => row.key !== key && accountOf(row.key) === accountId,
+          )
+        ) {
+          return []
+        }
+        const openingCents = incoming.reduce(
+          (sum, row) =>
+            row.accountId === accountId && row.date <= date
+              ? sum - row.cents
+              : sum,
+          cents,
+        )
+        return [{ accountId, date, bankCents: cents, openingCents }]
+      },
+    ),
+  }
 }
 
 /** The bank accounts in a file that holds several, with their row counts. */
@@ -306,7 +335,7 @@ export class ImportSession {
     const currencies = new Map(known.map(({ id, currency }) => [id, currency]))
     const { incoming, errors, stated } =
       source.kind === 'ofx'
-        ? readOfxRows(source.rows, accountOf, (id) => currencies.get(id))
+        ? readOfxRows(source, accountOf, (id) => currencies.get(id))
         : readCsv(source, request.mapping, accountOf)
     const classified = classify(db, incoming)
     const rules = listRules(db)
@@ -319,7 +348,7 @@ export class ImportSession {
            AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = a.id)`,
       )
       .pluck()
-    const balances = bankBalances(stated).flatMap(
+    const balances = stated.flatMap(
       ({ openingCents, ...bank }): PreviewBalance[] => {
         const ledgerCents = balanceOn(db, bank.accountId, bank.date)
         if (ledgerCents === null) return []

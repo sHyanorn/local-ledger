@@ -23,6 +23,7 @@ const READ = new Set([
   'STMTTRN',
   'PAYEE',
   'CURRENCY',
+  'LEDGERBAL',
 ])
 
 interface Element {
@@ -45,6 +46,24 @@ export interface OfxRow {
   name: string
   memo: string
   currency: string
+}
+
+/**
+ * The balance a statement states at the end of a day, signed as its rows
+ * are, so a card's balance owed is negative.
+ */
+export interface OfxBalance {
+  date: string
+  cents: number
+  currency: string
+}
+
+/** The transactions of a file, and the balance of each statement that states one. */
+export interface OfxFile {
+  encoding: Encoding
+  rows: OfxRow[]
+  /** By the account of its statement, or '' in a file of one account. */
+  balances: Map<string, OfxBalance>
 }
 
 /** A row read into the ledger's forms. */
@@ -167,12 +186,11 @@ function* elements(root: Element, names: ReadonlySet<string>) {
 const STATEMENTS = new Set(['STMTRS', 'CCSTMTRS'])
 
 /**
- * The transactions of the bank and card statements in an OFX file, or null
- * if the file is not one: its first kilobyte names no OFX header or element.
+ * The transactions of the bank and card statements in an OFX file, and the
+ * balance each states, or null if the file is not one: its first kilobyte
+ * names no OFX header or element.
  */
-export function readOfx(
-  bytes: Uint8Array,
-): { encoding: Encoding; rows: OfxRow[] } | null {
+export function readOfx(bytes: Uint8Array): OfxFile | null {
   if (bytes.byteLength > MAX_FILE_BYTES) throw new FileError('too-large')
   // The header's charset is not needed: UTF-8 and Windows-1252 both decode
   // as D023 detects them.
@@ -181,11 +199,19 @@ export function readOfx(
   const start = text.search(/<OFX\s*>/i)
   if (start === -1) throw new FileError('not-ofx')
   const rows: OfxRow[] = []
+  const balances = new Map<string, OfxBalance>()
   for (const statement of elements(readTree(text, start), STATEMENTS)) {
     const account =
       child(statement, 'BANKACCTFROM') ?? child(statement, 'CCACCTFROM')
     const key = cleanText(valueAt(account, 'ACCTID'))
     const currency = valueAt(statement, 'CURDEF')
+    const ledger = child(statement, 'LEDGERBAL')
+    if (ledger) {
+      const date = postedDate(valueAt(ledger, 'DTASOF'))
+      const cents = amountCents(valueAt(ledger, 'BALAMT'))
+      if (date === null || cents === null) throw new FileError('not-ofx')
+      balances.set(key, { date, cents, currency: currency.toUpperCase() })
+    }
     for (const row of child(statement, 'BANKTRANLIST')?.children ?? []) {
       if (row.name !== 'STMTTRN') continue
       if (rows.length === MAX_ROWS) throw new FileError('too-many-rows')
@@ -205,10 +231,11 @@ export function readOfx(
   }
   if (rows.length === 0) throw new FileError('empty')
   // Rows of one account need no account chosen for each.
-  if (new Set(rows.map((row) => row.key)).size === 1) {
-    for (const row of rows) row.key = ''
-  }
-  return { encoding, rows }
+  const keys = new Set(rows.map((row) => row.key))
+  if (keys.size > 1) return { encoding, rows, balances }
+  for (const row of rows) row.key = ''
+  const balance = balances.get([...keys][0]!)
+  return { encoding, rows, balances: new Map(balance ? [['', balance]] : []) }
 }
 
 // YYYYMMDD, then a time with optional seconds and fraction, and a zone.

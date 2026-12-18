@@ -494,7 +494,18 @@ ledgerTest(
     await expect(home.getByText('OFX format')).toBeVisible()
     await expect(home.getByRole('button', { name: 'Columns…' })).toHaveCount(0)
     await expect(home.getByText('8 new transactions')).toBeVisible()
+    // The statement's closing balance.
+    await expect(
+      home.getByText(
+        'The balance on 31 May 2026 matches the bank’s: $2,268.75.',
+      ),
+    ).toBeVisible()
     await home.getByRole('button', { name: 'Import 8 Transactions' }).click()
+    await expect(
+      home.getByText(
+        'Imported 8 transactions. The balance on 31 May 2026 matches the bank’s: $2,268.75.',
+      ),
+    ).toBeVisible()
     await expect(home.getByRole('heading', { name: 'Fake Bank' })).toBeVisible()
     await expect(
       home.getByRole('table', { name: 'Transactions' }).getByText('CAFÉ FAKE'),

@@ -5,7 +5,9 @@ import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
 import type { Db } from '../../src/main/vault/database'
 import type { ImportFile, Mapping } from '../../src/shared/imports'
+import type { AccountType } from '../../src/shared/ledger'
 import type { Currency } from '../../src/shared/money'
+import { balancesAfter } from '../../src/renderer/src/ledger/importing'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
 let temp: TempDatabase
@@ -91,15 +93,19 @@ function preview(data: Uint8Array, accounts: Record<string, number>) {
   }
 }
 
-/** Imports a file as the page proposes: its new rows only. */
-function importAsProposed(data: Uint8Array, accounts: Record<string, number>) {
+/** Imports a file as the page proposes: its new rows only, and the opening balances of `openings`. */
+function importAsProposed(
+  data: Uint8Array,
+  accounts: Record<string, number>,
+  openings: number[] = [],
+) {
   const { session, file, preview: shown, rows } = preview(data, accounts)
   const done = session.commit(db, {
     ...request(file, accounts),
     selected: shown.rows
       .filter((row) => row.status === 'new')
       .map((row) => row.index),
-    openings: [],
+    openings,
   })
   return { rows, done }
 }
@@ -494,6 +500,162 @@ describe('duplicates by FITID', () => {
     const { rows, done } = importAsProposed(bytes(MAY_CSV), { '': everyday })
     expect(rows.map((cells) => cells[3])).toEqual(Array(4).fill('possible'))
     expect(done).toEqual({ ok: false, reason: 'nothing' })
+  })
+})
+
+describe('the balance check', () => {
+  const newAccount = (
+    name: string,
+    type: AccountType,
+    openingBalanceCents = 0,
+    currency: Currency = 'AUD',
+  ) => {
+    const result = createAccount(db, {
+      name,
+      type,
+      currency,
+      openingBalanceCents,
+    })
+    if (!result.ok) throw new Error('no account')
+    return result.id
+  }
+  const check = (
+    accountId: number,
+    date: string,
+    bankCents: number,
+    ledgerCents = bankCents,
+  ) => ({ accountId, date, bankCents, ledgerCents })
+  const latin1 = (text: string) => Buffer.from(text, 'latin1')
+
+  it('finds the ledger at the closing balance of each statement whose rows add up', () => {
+    const everyday = newAccount('Fake Everyday', 'bank')
+    const may = preview(sample('bank-102.ofx'), { '': everyday }).preview
+    expect(may.balances).toEqual([
+      { ...check(everyday, '2026-05-31', 226875, 0), openingCents: null },
+    ])
+    // The page, with every row selected.
+    const every = new Set(may.rows.map((row) => row.index))
+    expect(balancesAfter(may, every, new Set())).toEqual([
+      check(everyday, '2026-05-31', 226875),
+    ])
+    expect(
+      importAsProposed(sample('bank-102.ofx'), { '': everyday }).done,
+    ).toMatchObject({
+      ok: true,
+      balances: [check(everyday, '2026-05-31', 226875)],
+    })
+    expect(
+      importAsProposed(sample('bank-102-june.ofx'), { '': everyday }).done,
+    ).toMatchObject({
+      ok: true,
+      balances: [check(everyday, '2026-06-30', 464235)],
+    })
+  })
+
+  it.each([
+    ['the same statement', 'bank-102.ofx', '2026-05-31', 226875],
+    ['the next statement', 'bank-102-june.ofx', '2026-06-30', 464235],
+  ])(
+    'differs by exactly the two rows that %s brings in again under new FITIDs',
+    (_, name, date, bankCents) => {
+      const everyday = newAccount('Fake Everyday', 'bank')
+      importAsProposed(sample('bank-102.ofx'), { '': everyday })
+      // The bank gave May's last two fares new FITIDs in this download.
+      const text = sample(name)
+        .toString('latin1')
+        .replace(/<FITID>(2026053[01])/g, '<FITID>NEW$1')
+      const { rows, done } = importAsProposed(latin1(text), { '': everyday })
+      const again = rows
+        .filter(([day, , , status]) => `${day}` < '2026-06' && status === 'new')
+        .map(([day, cents]) => [day, cents])
+      expect(again.sort()).toEqual([
+        ['2026-05-30', -320],
+        ['2026-05-31', -320],
+      ])
+      expect(done).toMatchObject({
+        ok: true,
+        balances: [check(everyday, date, bankCents, bankCents - 640)],
+      })
+    },
+  )
+
+  it('takes a card’s balance owed as negative, as its purchases are', () => {
+    const savings = newAccount('Fake Savings', 'savings')
+    const card = newAccount('Fake Card', 'credit')
+    const accounts = { '87654321': savings, '5555': card }
+    const { preview: shown } = preview(sample('two-accounts.qfx'), accounts)
+    // The card owed nothing before the statement; the savings held 2,000.00.
+    expect(shown.balances).toEqual([
+      { ...check(savings, '2026-05-31', 180734, 0), openingCents: 200000 },
+      { ...check(card, '2026-05-31', -6960, 0), openingCents: null },
+    ])
+    expect(
+      importAsProposed(sample('two-accounts.qfx'), accounts, [savings]).done,
+    ).toMatchObject({
+      ok: true,
+      balances: [
+        check(savings, '2026-05-31', 180734),
+        check(card, '2026-05-31', -6960),
+      ],
+    })
+  })
+
+  it('offers an empty card the balance it owed before the statement', () => {
+    const card = newAccount('Fake Card', 'credit')
+    // Without its row in USD: 58.40 spent and 500.00 paid, to owe 421.60.
+    const text = sample('card-211.ofx')
+      .toString('utf8')
+      .replace(
+        /<STMTTRN>\s*<TRNTYPE>DEBIT<\/TRNTYPE>\s*<DTPOSTED>20260510[\s\S]*?<\/STMTTRN>/,
+        '',
+      )
+    const { preview: shown } = preview(bytes(text), { '': card })
+    expect(shown.errors).toEqual([])
+    expect(shown.balances).toEqual([
+      { ...check(card, '2026-05-31', -42160, 0), openingCents: -86320 },
+    ])
+    expect(
+      importAsProposed(bytes(text), { '': card }, [card]).done,
+    ).toMatchObject({ ok: true, balances: [check(card, '2026-05-31', -42160)] })
+  })
+
+  it('checks nothing for a statement without a closing balance, or in another currency', () => {
+    const everyday = newAccount('Fake Everyday', 'bank')
+    const data = bytes(statement([row('20260501', '-4.50', 'F1')]))
+    expect(preview(data, { '': everyday }).preview.balances).toEqual([])
+    expect(importAsProposed(data, { '': everyday }).done).toMatchObject({
+      ok: true,
+      count: 1,
+      balances: [],
+    })
+    // The card's balance is in AUD.
+    const dollars = newAccount('Fake Dollars', 'credit', 0, 'USD')
+    expect(
+      preview(sample('card-211.ofx'), { '': dollars }).preview.balances,
+    ).toEqual([])
+  })
+
+  it('reads the closing balance as it reads rows, and refuses a file whose closing balance does not read', () => {
+    const everyday = newAccount('Fake Everyday', 'bank')
+    const text = sample('bank-102.ofx').toString('latin1')
+    const written = text
+      .replace('<BALAMT>2268.75', '<BALAMT>+2268,75')
+      .replace('<DTASOF>20260531', '<DTASOF>20260531235959.999[-12]')
+    expect(preview(latin1(written), { '': everyday }).preview.balances).toEqual(
+      [{ ...check(everyday, '2026-05-31', 226875, 0), openingCents: null }],
+    )
+    const damaged = [
+      text.replace('</LEDGERBAL>', ''),
+      text.replace('<BALAMT>2268.75', '<BALAMT>2,268.75'),
+      text.replace('<BALAMT>2268.75', '<BALAMT>1,200'),
+      text.replace('<BALAMT>2268.75', '<BALAMT>'),
+      text.replace('<BALAMT>2268.75\r\n', ''),
+      text.replace('<DTASOF>20260531', '<DTASOF>20261301'),
+      text.replace('<DTASOF>20260531\r\n', ''),
+    ]
+    expect(damaged.map((each) => outcome(latin1(each)))).toEqual(
+      Array(damaged.length).fill('not-ofx'),
+    )
   })
 })
 
