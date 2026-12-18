@@ -73,6 +73,11 @@
 - [x] A form that takes a password overwrites what Chromium and Windows keep of it, and, but for Restore at setup, closes with a new page (D051)
 - [x] The code review's fixes: `vault.json` is written whole, and tests and checks fail when what they name breaks
 
+## 0.4.1
+- [x] An imported transaction is a likely duplicate only when the words of one payee include all of the other's; the import page counts the likely duplicates left unselected and asks before importing without them (D052)
+- [x] Reports count uncategorized money in as income and money out as spending (D052)
+- [x] cross-spawn, vite and tar updated for published advisories, with an override that holds tar at 8.1.9 (D011)
+
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
 - [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples
