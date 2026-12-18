@@ -5,9 +5,9 @@
 // password. A vault's files share a random tag and are numbered; the newest
 // KEEP are kept, and older ones go only once a newer one has been read back.
 import { createHash, randomFillSync } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { readdir, readFile, rm, stat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import type { AutoBackupFailure, AutoBackupResult } from '../../shared/backup'
 import { RECOVERY_ALPHABET } from '../../shared/recovery-key'
 import { writeOwnerOnly } from '../owner-only'
@@ -77,11 +77,33 @@ export function setAutoBackupFolder(db: Db, folder: string | null): void {
 }
 
 /**
- * Gives a restored database a tag of its own, so that it and the vault its
- * backup came from never remove each other's files from a shared folder.
+ * Whether the folder is the user data directory or inside it, where the
+ * backups would go with the vault.
  */
-export function newSeries(db: Db): void {
+export function inside(root: string, folder: string): boolean {
+  const real = (path: string) => {
+    try {
+      return realpathSync.native(path)
+    } catch {
+      return path
+    }
+  }
+  const fold = (path: string) =>
+    process.platform === 'linux' ? path : path.toLowerCase()
+  const path = relative(fold(real(root)), fold(real(folder)))
+  return !isAbsolute(path) && path.split(sep)[0] !== '..'
+}
+
+/**
+ * Gives a restored database a tag of its own, so that it and the vault its
+ * backup came from never remove each other's files from a shared folder,
+ * and turns its automatic backups off when its folder is inside `root`,
+ * the user data directory, as Choose Folder refuses one.
+ */
+export function newSeries(db: Db, root: string): void {
   if (read(db, KEYS.tag) !== undefined) write(db, KEYS.tag, drawTag())
+  const target = autoBackupTarget(db)
+  if (target && inside(root, target.folder)) setAutoBackupFolder(db, null)
 }
 
 /**

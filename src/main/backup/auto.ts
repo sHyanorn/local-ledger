@@ -1,7 +1,5 @@
 // Turning automatic backups on and off, and how the last one went (D057).
 // The main process shows the folder dialog, so the page never names a path.
-import { realpath } from 'node:fs/promises'
-import { isAbsolute, relative } from 'node:path'
 import type { AutoBackupState } from '../../shared/backup'
 import type { Notice } from '../../shared/ipc'
 import { cleanText } from '../clean-text'
@@ -9,6 +7,7 @@ import type { Handle } from '../dispatch'
 import type { MainServices } from '../services'
 import {
   autoBackupTarget,
+  inside,
   setAutoBackupFolder,
   takeOffer,
 } from '../vault/auto-backup'
@@ -38,9 +37,8 @@ export function handleAutoBackup(
     const signal = currentSignal()
     const folder = await main.openFolder()
     if (folder === null) return { ok: false, reason: 'cancelled' }
-    const refused = await inside(vault.root, folder)
     if (signal.aborted) throw new LockedError()
-    if (refused) return { ok: false, reason: 'inside' }
+    if (inside(vault.root, folder)) return { ok: false, reason: 'inside' }
     setAutoBackupFolder(vault.database(), folder)
     await vault.backUp()
     return { ok: true }
@@ -56,16 +54,4 @@ export function handleAutoBackup(
       ? 'auto-backup-offer'
       : null
   }
-}
-
-/**
- * Whether the folder is the user data directory or inside it, where the
- * backups would go with the vault.
- */
-async function inside(root: string, folder: string): Promise<boolean> {
-  const real = (path: string) => realpath(path).catch(() => path)
-  const fold = (path: string) =>
-    process.platform === 'linux' ? path : path.toLowerCase()
-  const path = relative(fold(await real(root)), fold(await real(folder)))
-  return !path.startsWith('..') && !isAbsolute(path)
 }

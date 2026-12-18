@@ -453,13 +453,17 @@ it('refuses a folder inside the user data directory', async () => {
     ok: false,
     reason: 'inside',
   })
-  chosen = vault.root
-  expect(await call('backup:auto-choose')).toEqual({
-    ok: false,
-    reason: 'inside',
-  })
+  // A name that starts with two dots is still inside.
+  const dots = join(vault.root, '..backups')
+  mkdirSync(dots)
+  for (chosen of [vault.root, dots])
+    expect(await call('backup:auto-choose')).toEqual({
+      ok: false,
+      reason: 'inside',
+    })
   expect(await call('backup:auto')).toEqual({ folder: null, last: null })
   expect(readdirSync(inside)).toEqual([])
+  expect(readdirSync(dots)).toEqual([])
 
   chosen = folder
   expect(await call('backup:auto-choose')).toEqual({ ok: true })
@@ -468,6 +472,32 @@ it('refuses a folder inside the user data directory', async () => {
     last: { ok: true, date: expect.any(String) },
   })
   expect(numbers(folder)).toEqual([1])
+})
+
+it('a restored backup that names a folder inside the user data directory leaves automatic backups off', async () => {
+  const { vault } = await setUp()
+  const inside = join(vault.root, 'backups')
+  mkdirSync(inside)
+  // Another vault's backup, whose folder is inside this one's directory.
+  const source = vaultAt(newDir())
+  await source.create(OLD, null)
+  await turnOn(source, inside)
+  const backup = await source.backup(OLD)
+  if (!backup.ok) throw new Error(backup.reason)
+  await lock(source)
+  const before = readdirSync(inside)
+
+  await lock(vault)
+  const checked = await vault.checkBackup(backup.file, OLD)
+  if (!checked.ok) throw new Error(checked.reason)
+  expect(await vault.restore(checked.staged, null, null)).toEqual({
+    ok: true,
+  })
+  const call = await channelsOf(vault, () => inside)
+  expect(await call('backup:auto')).toEqual({ folder: null, last: null })
+  change(vault)
+  await lock(vault)
+  expect(readdirSync(inside)).toEqual(before)
 })
 
 it('the first page after an open hears that its backup failed, and is offered backups once', async () => {
