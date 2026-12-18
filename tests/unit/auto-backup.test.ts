@@ -74,13 +74,20 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 })
 
 const newDir = tempDirs('ledger-auto-')
-afterEach(() => {
+const vaults: Vault[] = []
+// Vitest runs this before the hook that removes the directories, which
+// Windows refuses while a vault holds its database open.
+afterEach(async () => {
+  for (const vault of vaults.splice(0)) await lock(vault)
   Object.assign(injected, { full: false, altered: false, held: false })
   vi.useRealTimers()
 })
 
-const vaultAt = (root: string, checkpoint?: (step: string) => void) =>
-  new Vault(root, { derive: deriveHere, kdf: FAST, checkpoint })
+function vaultAt(root: string, checkpoint?: (step: string) => void) {
+  const vault = new Vault(root, { derive: deriveHere, kdf: FAST, checkpoint })
+  vaults.push(vault)
+  return vault
+}
 
 /** An open vault made under OLD, and an empty folder. */
 async function setUp(
