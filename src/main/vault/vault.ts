@@ -490,13 +490,32 @@ export class Vault {
         dataKey = openBackupKey(header, sealingKey)
         if (!dataKey) return { ok: false, reason: 'wrong-password' }
         removeRestoring(this.root)
-        return stageBackup(
+        const staging = stageBackup(
           this.root,
           backup.database,
           header.kdf,
           dataKey,
           sealingKey,
         )
+        if (!staging.ok || this.#db) return staging
+        // With no vault open, the restore keeps the backup's password. Its
+        // key is sealed again under a salt of its own, so the sealing key
+        // held while the restored vault is open unseals no other generation.
+        const { staged } = staging
+        try {
+          const sealed = await sealDataKey(
+            password,
+            staged.dataKey,
+            1,
+            this.derive,
+            this.kdf,
+          )
+          staged.sealingKey.fill(0)
+          return { ok: true, staged: { ...staged, ...sealed } }
+        } catch (error) {
+          this.discardBackup(staged)
+          throw error
+        }
       } finally {
         sealingKey.fill(0)
         dataKey?.fill(0)

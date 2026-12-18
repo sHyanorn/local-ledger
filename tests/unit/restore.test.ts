@@ -225,6 +225,20 @@ describe('restoring with the backup password', () => {
     expect(names(old)).toEqual(['Fake Added Later', 'Fake Backed Up'])
     old.lock()
   })
+
+  it('seals the restored key under a salt of its own, so the key the password derives opens no other', async () => {
+    vault.lock()
+    expect(await vault.restore(await check(vault), null, null)).toEqual({
+      ok: true,
+    })
+    const file = parseVaultFile(
+      readFileSync(join(root, 'vault', 'vault.json'), 'utf8'),
+    )!
+    const { header } = readBackup(backup)!
+    expect(file.kdf.salt.equals(header.kdf.salt)).toBe(false)
+    const held = await deriveHere(encodePassword(OLD), file.kdf.salt, file.kdf)
+    expect(openBackupKey(header, held)).toBeNull()
+  })
 })
 
 describe('a crash during a restore', () => {
