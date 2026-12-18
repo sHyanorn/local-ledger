@@ -85,6 +85,20 @@ const everything = (
   if (!preview.ok) throw new Error(preview.reason)
   return preview.preview.rows.map((row) => row.index)
 }
+/** Imports a file as the page proposes, its new rows only; gives every row's status. */
+const importAsProposed = (text: string, accountId: number) => {
+  const session = new ImportSession()
+  const file = opened(session, bytes(text))
+  const preview = session.preview(db, request(file, accountId))
+  if (!preview.ok) throw new Error(preview.reason)
+  const statuses = preview.preview.rows.map((row) => row.status)
+  const selected = preview.preview.rows
+    .filter((row) => row.status === 'new')
+    .map((row) => row.index)
+  const done = session.commit(db, { ...request(file, accountId), selected })
+  if (!done.ok) throw new Error(done.reason)
+  return statuses
+}
 
 describe('fingerprints', () => {
   const row = {
@@ -571,6 +585,47 @@ describe('ImportSession', () => {
     expect(preview.ok && preview.preview.rows[0]?.status).toBe('possible')
     previewAndCommit(db, session, { ...request(file, everyday), selected: [0] })
     expect(rows()).toHaveLength(2)
+  })
+
+  it('flags a transaction the next statement dates up to four days later', () => {
+    const everyday = account()
+    importAsProposed(
+      '12/05/2026,-4.50,Fake Cafe Newtown,1\n14/05/2026,-12.00,Fake Bakery,1',
+      everyday,
+    )
+    expect(
+      importAsProposed(
+        '16/05/2026,-4.50,Fake Cafe Newtown,1\n17/05/2026,-3.00,Fake Bus,1',
+        everyday,
+      ),
+    ).toEqual(['possible', 'new'])
+  })
+
+  it('flags it again in the statement after an import that left it out', () => {
+    const everyday = account()
+    importAsProposed(
+      '01/05/2026,-12.00,Fake Bakery,1\n13/05/2026,-4.50,Fake Cafe Newtown,1',
+      everyday,
+    )
+    expect(
+      importAsProposed(
+        '01/05/2026,-12.00,Fake Bakery,1\n14/05/2026,-7.00,Fake Shop,1\n' +
+          '15/05/2026,-4.50,EFTPOS Fake Cafe Newtown AU,1',
+        everyday,
+      ),
+    ).toEqual(['duplicate', 'new', 'possible'])
+    expect(
+      importAsProposed(
+        '15/05/2026,-4.50,EFTPOS Fake Cafe Newtown AU,1\n16/05/2026,-3.00,Fake Bus,1',
+        everyday,
+      ),
+    ).toEqual(['possible', 'new'])
+    expect(
+      db
+        .prepare('SELECT date FROM transactions WHERE amount_cents = -450')
+        .pluck()
+        .all(),
+    ).toEqual(['2026-05-13'])
   })
 
   it('lists no errors from an account that is skipped', () => {

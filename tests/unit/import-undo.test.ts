@@ -150,12 +150,13 @@ describe('undoing an import', () => {
 
   it('keeps nothing for a possible match the user imported as new', () => {
     const first = importFile('first.csv', days(1, 2))
-    importFile(
+    const second = importFile(
       'second.csv',
       '2026-02-03,-2.00,Fake Shop 2 Card 1234',
       everyday,
       () => true,
     )
+    expect(second.statuses).toEqual(['possible'])
     expect(skips()).toBe(0)
     expect(undoBatch(db, first.id)).toEqual({ ok: true, count: 2, kept: 0 })
     expect(daysLeft()).toEqual([3])
