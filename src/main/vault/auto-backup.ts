@@ -175,9 +175,12 @@ export async function saveAutoBackup(
   }
 }
 
-/** The series' backups, newest first, and its temporary files. */
+/**
+ * The series' backups, newest first, and its temporary files: only names
+ * backupName gives, so a copy or a renamed file is never counted or removed.
+ */
 async function series(folder: string, tag: string) {
-  const name = `^Local Ledger ${tag} (\\d{6,}) .+\\.llbackup`
+  const name = `^Local Ledger ${tag} (\\d{6,}) \\d{4}-\\d{2}-\\d{2} \\d{4}\\.llbackup`
   const backup = new RegExp(`${name}$`)
   const temporary = new RegExp(`${name}\\.[0-9a-f]{12}\\.tmp$`)
   const names = await readdir(folder)

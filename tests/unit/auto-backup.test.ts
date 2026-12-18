@@ -176,10 +176,17 @@ it('keeps the newest 20 of its own backups and touches no other file', async () 
   change(vault)
   await lock(vault)
   const tag = NAME.exec(named(folder, 1))![1]!
+  // Copies the user made, as Finder, Explorer and GNOME Files name them, or
+  // renamed by hand.
+  const copies = [' copy', ' - Copy', ' (copy)', ' keep before tax'].map(
+    (suffix) => named(folder, 1).replace('.llbackup', `${suffix}.llbackup`),
+  )
   const others = [
     `Local Ledger ${tag === 'ZZZZZZZZ' ? 'YYYYYYYY' : 'ZZZZZZZZ'} 000001 2026-01-01 0900.llbackup`,
     'Local Ledger 2026-12-18.llbackup',
     'notes.txt',
+    ...copies,
+    `${copies[0]}.0123456789ab.tmp`,
   ]
   for (const name of others) writeFileSync(join(folder, name), 'fake')
   for (let lock_ = 2; lock_ <= 23; lock_++) {
