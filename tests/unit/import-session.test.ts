@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { listBatches, undoBatch } from '../../src/main/import/batches'
 import { classify, fingerprints, similarity } from '../../src/main/import/dedup'
 import { ImportSession } from '../../src/main/import/session'
-import { archiveAccount, createAccount } from '../../src/main/ledger/accounts'
+import {
+  archiveAccount,
+  createAccount,
+  updateAccount,
+} from '../../src/main/ledger/accounts'
 import {
   createTransaction,
   deleteTransaction,
@@ -1120,6 +1124,51 @@ describe('the balance check', () => {
       }),
     ).toMatchObject({ ok: true, count: 3 })
     expect(openingOf(own)).toBe(5000)
+  })
+
+  /** Imports every row, setting the opening balance offered; gives the import. */
+  const importedWithOpening = (data: Uint8Array, accountId: number) => {
+    const session = new ImportSession()
+    const { file, preview } = previewed(session, data, accountId)
+    const committed = session.commit(db, {
+      ...request(file, accountId),
+      selected: preview.rows.map((row) => row.index),
+      openings: [accountId],
+    })
+    if (!committed.ok) throw new Error(committed.reason)
+    return committed.id
+  }
+
+  it('puts back on undo the opening balance the import set, and offers it again', () => {
+    const everyday = opening(0)
+    const id = importedWithOpening(statement(10000, first), everyday)
+    expect(openingOf(everyday)).toBe(10000)
+    expect(undoBatch(db, id)).toEqual({ ok: true, count: 3, kept: 0 })
+    expect(openingOf(everyday)).toBe(0)
+    const { preview } = previewed(
+      new ImportSession(),
+      statement(10000, first),
+      everyday,
+    )
+    expect(preview.balances).toMatchObject([
+      { accountId: everyday, openingCents: 10000 },
+    ])
+  })
+
+  it('keeps on undo an opening balance the user changed after the import', () => {
+    const everyday = opening(0)
+    const id = importedWithOpening(statement(10000, first), everyday)
+    expect(
+      updateAccount(db, {
+        id: everyday,
+        name: 'Fake Everyday',
+        type: 'bank',
+        currency: 'AUD',
+        openingBalanceCents: 12000,
+      }),
+    ).toEqual({ ok: true })
+    expect(undoBatch(db, id)).toEqual({ ok: true, count: 3, kept: 0 })
+    expect(openingOf(everyday)).toBe(12000)
   })
 })
 

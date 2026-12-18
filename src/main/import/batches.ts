@@ -29,7 +29,8 @@ export function listBatches(db: Db): ImportBatch[] {
 /**
  * Deletes the import's transactions and the import. A transaction a later
  * import also held stays, and belongs from now on to the earliest of those
- * imports, so undoing that one removes it.
+ * imports, so undoing that one removes it. An opening balance the import
+ * set goes back to the one it replaced, unless the user has changed it since.
  */
 export function undoBatch(
   db: Db,
@@ -56,6 +57,12 @@ export function undoBatch(
       move.run(heir, transaction)
       settle.run(heir, transaction)
     }
+    db.prepare(
+      `UPDATE accounts SET opening_balance_cents = o.replaced_cents
+       FROM import_openings o
+       WHERE o.batch_id = ? AND o.account_id = accounts.id
+         AND accounts.opening_balance_cents = o.set_cents`,
+    ).run(id)
     const { changes } = db
       .prepare('DELETE FROM transactions WHERE import_batch_id = ?')
       .run(id)

@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { undoBatch } from '../../src/main/import/batches'
 import { BEFORE_MIGRATION, openDatabase } from '../../src/main/vault/database'
 import type { Db } from '../../src/main/vault/database'
 import { deriveHere } from '../../src/main/vault/kdf'
@@ -150,6 +151,27 @@ describe('migrating from each earlier schema version', () => {
       expect(readdirSync(dir)).toEqual(['ledger.db'])
     })
   }
+
+  it('undoes an import made at version 9, leaving the opening balance as it is', () => {
+    // Version 9 kept no record of the opening balance an import set.
+    ledgerAt(9)
+    const old = openDatabase(file, KEY, { migrations: migrations.slice(0, 9) })
+    old.exec('UPDATE accounts SET opening_balance_cents = 10000 WHERE id = 1')
+    old.close()
+    const db = openDatabase(file, KEY)
+    try {
+      expect(undoBatch(db, 1)).toEqual({ ok: true, count: 2, kept: 0 })
+      expect(count(db, 'transactions')).toBe(1)
+      expect(
+        db
+          .prepare('SELECT opening_balance_cents FROM accounts WHERE id = 1')
+          .pluck()
+          .get(),
+      ).toBe(10000)
+    } finally {
+      db.close()
+    }
+  })
 
   it('opens the vault of the first release with its rows', async () => {
     const root = join(dir, 'user-data')

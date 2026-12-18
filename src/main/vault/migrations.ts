@@ -176,6 +176,19 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE accounts
         ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1));
     `),
+
+  // 10: the opening balance an import set for an account, and the one it
+  // replaced, which undoing the import puts back.
+  (db) =>
+    db.exec(`
+      CREATE TABLE import_openings (
+        batch_id INTEGER NOT NULL REFERENCES import_batches (id) ON DELETE CASCADE,
+        account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        replaced_cents INTEGER NOT NULL,
+        set_cents INTEGER NOT NULL,
+        PRIMARY KEY (batch_id, account_id)
+      ) STRICT;
+    `),
 ]
 
 export class NewerSchemaError extends Error {

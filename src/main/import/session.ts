@@ -310,14 +310,6 @@ export class ImportSession {
     if (chosen.length === 0) return { ok: false, reason: 'nothing' }
 
     const imported = db.transaction(() => {
-      const setOpening = db.prepare(
-        'UPDATE accounts SET opening_balance_cents = ? WHERE id = ?',
-      )
-      for (const { accountId, openingCents } of preview.balances) {
-        if (openingCents !== null && request.openings.includes(accountId)) {
-          setOpening.run(openingCents, accountId)
-        }
-      }
       const batchId = Number(
         db
           .prepare(
@@ -325,6 +317,20 @@ export class ImportSession {
           )
           .run(pending.fileName).lastInsertRowid,
       )
+      // The opening balance replaced, for undoing the import.
+      const recordOpening = db.prepare(
+        `INSERT INTO import_openings (batch_id, account_id, replaced_cents, set_cents)
+         SELECT ?, id, opening_balance_cents, ? FROM accounts WHERE id = ?`,
+      )
+      const setOpening = db.prepare(
+        'UPDATE accounts SET opening_balance_cents = ? WHERE id = ?',
+      )
+      for (const { accountId, openingCents } of preview.balances) {
+        if (openingCents !== null && request.openings.includes(accountId)) {
+          recordOpening.run(batchId, openingCents, accountId)
+          setOpening.run(openingCents, accountId)
+        }
+      }
       const insert = db.prepare(
         `INSERT OR IGNORE INTO transactions
            (account_id, date, amount_cents, description, category_id,
