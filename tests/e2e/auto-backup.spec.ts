@@ -151,3 +151,24 @@ test('quitting the app saves a backup of the changes since the last', async ({
   checker.discardBackup(checked.staged)
   expect(checked.staged.summary.accounts).toBe(ledger.accounts.length + 1)
 })
+
+test('Settings says changes are only on this computer while automatic backups are off', async ({
+  app,
+  home,
+}, testInfo) => {
+  const off = 'Changes since your last backup are only on this computer.'
+  await sidebar(home).getByRole('button', { name: 'Settings' }).click()
+  const section = home.getByRole('region', { name: 'Automatic Backups' })
+  const status = section.getByRole('status')
+  await expect(status).toHaveText(off)
+
+  const folder = testInfo.outputPath('backups')
+  mkdirSync(folder)
+  await chooseFile(app, folder)
+  await section.getByRole('button', { name: 'Choose Folder…' }).click()
+  await expect(status).toHaveText(/^Last automatic backup: /)
+  await expect(home.getByText(off)).toBeHidden()
+
+  await section.getByRole('button', { name: 'Turn Off' }).click()
+  await expect(status).toHaveText(off)
+})

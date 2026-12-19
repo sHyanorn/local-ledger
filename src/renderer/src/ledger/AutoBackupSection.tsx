@@ -3,7 +3,10 @@ import { ErrorText } from '../components/ErrorText'
 import { lastBackupText } from './format'
 import { useLoaded } from './useLoaded'
 
-/** Where a backup goes at each lock, if anywhere, and how the last one went. */
+/**
+ * Where a backup goes at each lock and how the last one went, or, while
+ * automatic backups are off, that changes are only on this computer.
+ */
 export function AutoBackupSection() {
   const { value: state, reload } = useLoaded(
     () => window.ledger.backup.auto(),
@@ -66,8 +69,10 @@ export function AutoBackupSection() {
           </button>
         )}
       </div>
-      <p className="muted" role="status">
-        {lastBackupText(state)}
+      <p className={state.folder ? 'muted' : undefined} role="status">
+        {state.folder
+          ? lastBackupText(state)
+          : 'Changes since your last backup are only on this computer.'}
       </p>
       <ErrorText message={problem} />
     </section>

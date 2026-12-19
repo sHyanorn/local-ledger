@@ -92,6 +92,7 @@
 
 ## Unreleased
 - [x] A release page lists what its version changed (D038)
+- [x] While automatic backups are off, Settings says that changes since the last backup are only on this computer (D057)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
