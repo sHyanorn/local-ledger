@@ -582,10 +582,10 @@ ledgerTest(
     await home
       .locator('label.inline-field select')
       .selectOption({ label: 'Everyday' })
-    await expect(home.getByText('2 rows not readable')).toBeVisible()
+    const summary = home.locator('.import-summary')
+    await expect(summary).toHaveText('0 new transactions · 2 rows not readable')
     await home.getByLabel('Amounts use a decimal comma').check()
-    await expect(home.getByText('2 new transactions')).toBeVisible()
-    await expect(home.getByText('2 rows not readable')).toBeHidden()
+    await expect(summary).toHaveText('2 new transactions')
     const table = home.getByRole('table', { name: 'Rows to import' })
     await expect(table).toContainText('1,250.00')
   },
