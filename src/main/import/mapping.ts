@@ -16,17 +16,19 @@ interface ParsedRow {
 function amountOf(
   cells: readonly string[],
   amount: AmountColumns,
+  decimalComma = false,
 ): { cents: number } | { value: string } {
   if (amount.kind === 'signed') {
     const value = cells[amount.column] ?? ''
-    const cents = parseBankAmount(value)
+    const cents = parseBankAmount(value, decimalComma)
     if (cents === null) return { value }
     return { cents: amount.negate && cents !== 0 ? -cents : cents }
   }
   const debitText = (cells[amount.debit] ?? '').trim()
   const creditText = (cells[amount.credit] ?? '').trim()
-  const debit = debitText === '' ? 0 : parseBankAmount(debitText)
-  const credit = creditText === '' ? 0 : parseBankAmount(creditText)
+  const debit = debitText === '' ? 0 : parseBankAmount(debitText, decimalComma)
+  const credit =
+    creditText === '' ? 0 : parseBankAmount(creditText, decimalComma)
   if (debit === null || debit < 0) return { value: debitText }
   if (credit === null || credit < 0) return { value: creditText }
   // Exactly one side holds the amount; a zero on the other side is allowed.
@@ -74,14 +76,15 @@ function splitAmount(
 function rejoinedAmount(
   cells: readonly string[],
   amount: AmountColumns,
+  decimalComma = false,
 ): string | null {
   for (const column of amountColumns(amount)) {
     let text = cells[column] ?? ''
-    if (parseBankAmount(text) === 0) continue
+    if (parseBankAmount(text, decimalComma) === 0) continue
     let next = column + 1
     while (
       next < cells.length &&
-      parseBankAmount(`${text},${cells[next]}`) !== null
+      parseBankAmount(`${text},${cells[next]}`, decimalComma) !== null
     ) {
       text = `${text},${cells[next++]}`
     }
@@ -114,10 +117,12 @@ export function applyMapping(
       extra > 0
         ? splitAmount(cells, mapping.amount, extra)
         : delimiter === ','
-          ? rejoinedAmount(cells, mapping.amount)
+          ? rejoinedAmount(cells, mapping.amount, mapping.decimalComma)
           : null
     const amount =
-      split === null ? amountOf(cells, mapping.amount) : { value: split }
+      split === null
+        ? amountOf(cells, mapping.amount, mapping.decimalComma)
+        : { value: split }
     if ('value' in amount) {
       errors.push({ line, problem: 'amount', value: amount.value })
       continue

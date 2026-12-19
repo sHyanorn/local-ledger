@@ -165,6 +165,20 @@ export function ColumnEditor({
         <label className="check">
           <input
             type="checkbox"
+            checked={mapping.decimalComma ?? false}
+            onChange={(event) => {
+              // Left out when off, so the mapping matches a bank's layout.
+              const { decimalComma: _off, ...rest } = mapping
+              onMapping(
+                event.target.checked ? { ...rest, decimalComma: true } : rest,
+              )
+            }}
+          />
+          Amounts use a decimal comma
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
             checked={mapping.header}
             onChange={(event) =>
               onMapping({ ...mapping, header: event.target.checked })

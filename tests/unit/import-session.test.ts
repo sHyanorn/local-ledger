@@ -842,6 +842,35 @@ describe('ImportSession', () => {
     )
     expect(opened(session, bytes(text)).mapping?.date).toBe(0)
   })
+
+  it('imports amounts with a decimal comma when the mapping says so, and remembers it', () => {
+    const everyday = account()
+    const session = new ImportSession()
+    const text =
+      'Date;Amount;Details\n03/05/2026;-12,50;Fake Bakery\n04/05/2026;1.250,00;Fake Pay\n'
+    const file = opened(session, bytes(text))
+    const columns: Mapping = {
+      header: true,
+      date: 0,
+      dateOrder: 'dmy',
+      description: [2],
+      amount: { kind: 'signed', column: 1, negate: false },
+    }
+    const plain = session.preview(db, request(file, everyday, columns))
+    if (!plain.ok) throw new Error(plain.reason)
+    expect(plain.preview.errors.map((error) => error.value)).toEqual([
+      '-12,50',
+      '1.250,00',
+    ])
+
+    const comma: Mapping = { ...columns, decimalComma: true }
+    previewAndCommit(db, session, {
+      ...request(file, everyday, comma),
+      selected: [0, 1],
+    })
+    expect(rows()).toMatchObject([{ cents: -1250 }, { cents: 125000 }])
+    expect(opened(session, bytes(text)).mapping?.decimalComma).toBe(true)
+  })
 })
 
 describe('the balance check', () => {

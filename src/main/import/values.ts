@@ -96,9 +96,13 @@ export function dateOrders(values: readonly string[]): DateOrder[] {
 
 /**
  * Cents from an amount as a bank writes it: "-15.26", "+2,000.00", "$5",
- * "(12.50)", "12.50 CR", with a Unicode minus. Null for anything else.
+ * "(12.50)", "12.50 CR", with a Unicode minus; with a decimal comma,
+ * "-1.250,00", "€12,50" or "12,50 €". Null for anything else.
  */
-export function parseBankAmount(text: string): number | null {
+export function parseBankAmount(
+  text: string,
+  decimalComma = false,
+): number | null {
   let value = text.trim().replace(/−/g, '-')
   let negate = false
   const parenthesized = /^\((.*)\)$/.exec(value)
@@ -112,10 +116,20 @@ export function parseBankAmount(text: string): number | null {
     if (marked[2]?.toUpperCase() === 'DR') negate = !negate
   }
   // A sign may come before or after the currency: "-$5", "$-5", "AUD 5".
-  value = value.replace(/^([+-]?)\s*(?:A?\$|AUD)\s*/i, '$1')
+  value = value.replace(
+    decimalComma
+      ? /^([+-]?)\s*(?:A?\$|AUD|€|£)\s*/i
+      : /^([+-]?)\s*(?:A?\$|AUD)\s*/i,
+    '$1',
+  )
+  if (decimalComma) value = value.replace(/\s*[€£]$/, '')
   // Parentheses, CR and DR already give the sign; another would contradict.
   if ((parenthesized || marked) && /^[+-]/.test(value)) return null
-  const cents = parseAmount(value)
+  const cents = parseAmount(
+    decimalComma
+      ? value.replace(/[.,]/g, (mark) => (mark === '.' ? ',' : '.'))
+      : value,
+  )
   if (cents === null) return null
   return negate && cents !== 0 ? -cents : cents
 }

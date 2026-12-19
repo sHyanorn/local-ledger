@@ -92,6 +92,8 @@ export const mapping = z.strictObject({
   /** The first of these columns that is not empty. */
   description: z.array(column).min(1).max(3),
   amount: amountColumns,
+  /** Amounts are written 1.250,00, and may carry € or £. */
+  decimalComma: z.boolean().optional(),
 })
 
 /** The account for one group of a file's rows; null skips the group. */

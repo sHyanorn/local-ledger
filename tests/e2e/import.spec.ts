@@ -570,6 +570,28 @@ ledgerTest(
 )
 
 ledgerTest(
+  'the column wizard reads amounts with a decimal comma when asked',
+  async ({ app, home }, testInfo) => {
+    const path = testInfo.outputPath('decimal-comma.csv')
+    writeFileSync(
+      path,
+      '03/05/2026;-12,50;Fake Comma Bakery\n04/05/2026;1.250,00 €;Fake Comma Pay\n',
+    )
+    await chooseFile(app, path)
+    await home.getByRole('button', { name: 'Import…' }).click()
+    await home
+      .locator('label.inline-field select')
+      .selectOption({ label: 'Everyday' })
+    await expect(home.getByText('2 rows not readable')).toBeVisible()
+    await home.getByLabel('Amounts use a decimal comma').check()
+    await expect(home.getByText('2 new transactions')).toBeVisible()
+    await expect(home.getByText('2 rows not readable')).toBeHidden()
+    const table = home.getByRole('table', { name: 'Rows to import' })
+    await expect(table).toContainText('1,250.00')
+  },
+)
+
+ledgerTest(
   'undoing an import keeps the rows a later import also held, and says so',
   async ({ home }) => {
     // Two overlapping files, imported as the import view would.

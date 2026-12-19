@@ -288,9 +288,41 @@ describe('parseBankAmount', () => {
     '+12.50 DR',
     '@SUM(A1)',
     'five',
+    '€12.50',
+    '£7.25',
+    '12,50 €',
   ])('refuses %j', (text) => {
     expect(parseBankAmount(text)).toBeNull()
   })
+
+  it('reads a comma between thousands', () => {
+    expect(parseBankAmount('1,250')).toBe(125000)
+  })
+})
+
+describe('parseBankAmount with a decimal comma', () => {
+  it.each([
+    ['12,50', 1250],
+    ['1.250,00', 125000],
+    ['-1.250,5', -125050],
+    ['1.250', 125000],
+    ['€12,50', 1250],
+    ['-€ 3,20', -320],
+    ['12,50 €', 1250],
+    ['£7,25', 725],
+    ['$5', 500],
+    ['(12,50)', -1250],
+    ['12,50 DR', -1250],
+  ])('reads %s as %i cents', (text, cents) => {
+    expect(parseBankAmount(text, true)).toBe(cents)
+  })
+
+  it.each(['12.50', '1,250.00', '12,505', 'US$5', '€', '(-12,50)'])(
+    'refuses %j',
+    (text) => {
+      expect(parseBankAmount(text, true)).toBeNull()
+    },
+  )
 })
 
 describe('cleanText', () => {
@@ -358,6 +390,19 @@ describe('applyMapping', () => {
     expect(result.rows.map((parsed) => parsed.description)).toEqual([
       'Fake Kiosk',
       'EFTPOS',
+    ])
+  })
+
+  it('reads amounts with a decimal comma only when the mapping says so', () => {
+    const rows = [
+      row(1, '02/03/2026', '-12,50', 'Fake Bakery'),
+      row(2, '03/03/2026', '1.250,00 €', 'Fake Pay'),
+    ]
+    const comma = applyMapping(rows, { ...signed, decimalComma: true }, ';')
+    expect(comma.rows.map((parsed) => parsed.cents)).toEqual([-1250, 125000])
+    expect(applyMapping(rows, signed, ';').errors).toEqual([
+      { line: 1, problem: 'amount', value: '-12,50' },
+      { line: 2, problem: 'amount', value: '1.250,00 €' },
     ])
   })
 
