@@ -406,6 +406,58 @@ describe('applyMapping', () => {
     ])
   })
 
+  // Lines of a comma-separated file whose amounts were not quoted.
+  const lines = (...texts: string[]) =>
+    texts.map((text, index) => row(index + 1, ...text.split(',')))
+
+  it('flags an amount under 1 split at a decimal comma when the mapping has one', () => {
+    const comma = { ...signed, decimalComma: true }
+    const split: Mapping = {
+      ...comma,
+      header: true,
+      description: [1],
+      amount: { kind: 'split', debit: 2, credit: 3 },
+    }
+    expect(
+      applyMapping(
+        lines('Date,Details,Debit,Credit', '03/05/2026,Fake Fee,0,50,'),
+        split,
+        ',',
+      ),
+    ).toEqual({
+      rows: [],
+      errors: [{ line: 2, problem: 'amount', value: '0,50' }],
+    })
+    expect(
+      applyMapping(
+        lines(
+          '03/05/2026,-12,50,Fake Bakery',
+          '04/05/2026,-0,50,Fake Fee',
+          '05/05/2026,-3,20,Fake Cafe',
+        ),
+        { ...comma, description: [3] },
+        ',',
+      ),
+    ).toEqual({
+      rows: [],
+      errors: [
+        { line: 1, problem: 'amount', value: '-12,50' },
+        { line: 2, problem: 'amount', value: '-0,50' },
+        { line: 3, problem: 'amount', value: '-3,20' },
+      ],
+    })
+    expect(
+      applyMapping(
+        lines('Date,Amount,Details,Reference', '04/05/2026,-0,50,Fake Fee,'),
+        { ...comma, header: true },
+        ',',
+      ),
+    ).toEqual({
+      rows: [],
+      errors: [{ line: 2, problem: 'amount', value: '-0,50' }],
+    })
+  })
+
   it('flips the sign for files that write money out as positive', () => {
     const result = applyMapping(
       [row(1, '02/03/2026', '4.50', 'Fake Card')],

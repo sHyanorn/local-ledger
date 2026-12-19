@@ -70,8 +70,8 @@ function splitAmount(
  * An amount a comma-separated file split at its thousands separators,
  * rejoined: "-1" and "200.00" are "-1,200.00". The row need be no wider than
  * the others, since an empty last cell, or one a shortened row lacks, takes
- * up the shift. A zero beside an amount, as on the unused side of debit and
- * credit columns, is not one.
+ * up the shift. Unless amounts have a decimal comma, a zero beside an amount,
+ * as on the unused side of debit and credit columns, is not one.
  */
 function rejoinedAmount(
   cells: readonly string[],
@@ -80,7 +80,8 @@ function rejoinedAmount(
 ): string | null {
   for (const column of amountColumns(amount)) {
     let text = cells[column] ?? ''
-    if (parseBankAmount(text, decimalComma) === 0) continue
+    // With a decimal comma, 0,50 split is a zero before 50.
+    if (!decimalComma && parseBankAmount(text) === 0) continue
     let next = column + 1
     while (
       next < cells.length &&
