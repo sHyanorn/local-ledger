@@ -11,6 +11,7 @@ import {
 import { decode } from '../../src/main/import/decode'
 import { cleanText } from '../../src/main/clean-text'
 import { applyMapping } from '../../src/main/import/mapping'
+import { rowProblem } from '../../src/renderer/src/ledger/importing'
 import { detectLayout } from '../../src/main/import/templates'
 import type { Mapping } from '../../src/shared/imports'
 import {
@@ -456,6 +457,41 @@ describe('applyMapping', () => {
       rows: [],
       errors: [{ line: 2, problem: 'amount', value: '-0,50' }],
     })
+  })
+
+  it('flags an amount that may have been split at a decimal comma when the mapping has none', () => {
+    expect(
+      applyMapping(
+        lines(
+          '03/05/2026,-12,50,Fake Bakery',
+          '04/05/2026,-0,50,Fake Fee',
+          '05/05/2026,-3,20,Fake Cafe',
+        ),
+        { ...signed, description: [3] },
+        ',',
+      ),
+    ).toEqual({
+      rows: [],
+      errors: [
+        { line: 1, problem: 'decimal-comma', value: '-12,50' },
+        { line: 2, problem: 'decimal-comma', value: '-0,50' },
+        { line: 3, problem: 'decimal-comma', value: '-3,20' },
+      ],
+    })
+  })
+
+  it('says where to read a decimal comma', () => {
+    expect(
+      rowProblem({ line: 1, problem: 'decimal-comma', value: '-12,50' }),
+    ).toBe(
+      '“-12,50” is not an amount; if the file uses a decimal comma, tick Amounts use a decimal comma under Columns…',
+    )
+  })
+
+  it('does not take a whole amount before a cell of three digits for a decimal comma', () => {
+    expect(
+      applyMapping(lines('03/05/2026,-12,500,Fake Rent'), signed, ',').errors,
+    ).toEqual([{ line: 1, problem: 'amount', value: '-12,500' }])
   })
 
   it('flips the sign for files that write money out as positive', () => {

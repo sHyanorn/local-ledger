@@ -51,6 +51,9 @@ function columnsOf(rows: readonly Row[], header: boolean): number {
   return usualWidth(rows.map((row) => row.cells.length)).width
 }
 
+/** An amount cell that cannot be read, and why. */
+type Unread = Pick<RowError, 'problem' | 'value'>
+
 const amountColumns = (amount: AmountColumns) =>
   amount.kind === 'signed' ? [amount.column] : [amount.debit, amount.credit]
 
@@ -71,16 +74,25 @@ function splitAmount(
  * rejoined: "-1" and "200.00" are "-1,200.00". The row need be no wider than
  * the others, since an empty last cell, or one a shortened row lacks, takes
  * up the shift. Unless amounts have a decimal comma, a zero beside an amount,
- * as on the unused side of debit and credit columns, is not one.
+ * as on the unused side of debit and credit columns, is not one; and an
+ * amount before a cell of two digits, "-12" and "50", is named as perhaps
+ * split at a decimal comma, which would otherwise import as -12.00.
  */
 function rejoinedAmount(
   cells: readonly string[],
   amount: AmountColumns,
   decimalComma = false,
-): string | null {
+): Unread | null {
   for (const column of amountColumns(amount)) {
     let text = cells[column] ?? ''
-    // With a decimal comma, 0,50 split is a zero before 50.
+    const after = cells[column + 1] ?? ''
+    if (
+      !decimalComma &&
+      text.trim() !== '' &&
+      /^\d{2}(?!\d)/.test(after.trim()) &&
+      parseBankAmount(`${text},${after}`, true) !== null
+    )
+      return { value: `${text},${after}`, problem: 'decimal-comma' }
     if (!decimalComma && parseBankAmount(text) === 0) continue
     let next = column + 1
     while (
@@ -89,7 +101,7 @@ function rejoinedAmount(
     ) {
       text = `${text},${cells[next++]}`
     }
-    if (next > column + 1) return text
+    if (next > column + 1) return { value: text, problem: 'amount' }
   }
   return null
 }
@@ -114,18 +126,19 @@ export function applyMapping(
       continue
     }
     const extra = width(cells) - columns
-    const split =
+    const split: Unread | null =
       extra > 0
-        ? splitAmount(cells, mapping.amount, extra)
+        ? {
+            problem: 'amount',
+            value: splitAmount(cells, mapping.amount, extra),
+          }
         : delimiter === ','
           ? rejoinedAmount(cells, mapping.amount, mapping.decimalComma)
           : null
     const amount =
-      split === null
-        ? amountOf(cells, mapping.amount, mapping.decimalComma)
-        : { value: split }
+      split ?? amountOf(cells, mapping.amount, mapping.decimalComma)
     if ('value' in amount) {
-      errors.push({ line, problem: 'amount', value: amount.value })
+      errors.push({ line, problem: 'amount', ...amount })
       continue
     }
     const description = cleanText(

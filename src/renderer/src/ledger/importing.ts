@@ -48,6 +48,8 @@ export function rowProblem({ problem, value }: RowError): string {
       return value === '' ? 'no date' : `“${value}” is not a date`
     case 'amount':
       return value === '' ? 'no amount' : `“${value}” is not an amount`
+    case 'decimal-comma':
+      return `“${value}” is not an amount; if the file uses a decimal comma, tick Amounts use a decimal comma under Columns…`
     case 'currency':
       return value === ''
         ? 'no currency'

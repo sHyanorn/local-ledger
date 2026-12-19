@@ -33,7 +33,13 @@ export type FileProblem =
 
 /** Why one row cannot be imported. */
 type RowProblem =
-  'date' | 'amount' | 'currency' | 'description' | 'description-too-long'
+  | 'date'
+  | 'amount'
+  /** An amount perhaps split at a decimal comma in a comma-separated file. */
+  | 'decimal-comma'
+  | 'currency'
+  | 'description'
+  | 'description-too-long'
 
 /** A file larger than this is refused before it is read. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
