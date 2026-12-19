@@ -287,7 +287,7 @@ test('a password change that fails says so, and the old password still works', a
   test.skip(process.platform === 'win32')
   const NEW = 'a new fake passphrase for tests'
   const home = await createVault(app, page)
-  await home.getByRole('button', { name: 'Settings' }).click()
+  await home.getByRole('button', { name: 'Settings', exact: true }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
   await saveRecoveryKey(home)
   await home.getByLabel('Current password').fill(PASSWORD)
@@ -327,7 +327,7 @@ test('changing the password re-keys the vault in a new page process', async ({
 }) => {
   const NEW = 'a new fake passphrase for tests'
   const home = await createVault(app, page)
-  await home.getByRole('button', { name: 'Settings' }).click()
+  await home.getByRole('button', { name: 'Settings', exact: true }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
   const key = await shownKey(home)
   await expect(
@@ -381,11 +381,13 @@ test('a changed password is pointed out once, on the page that follows', async (
   const home = await createVault(app, page)
   const notice = (on: Page) =>
     on.getByRole('region', { name: 'Password notice' })
-  await expect(home.getByRole('button', { name: 'Settings' })).toBeVisible()
+  await expect(
+    home.getByRole('button', { name: 'Settings', exact: true }),
+  ).toBeVisible()
   expect(await home.evaluate(() => window.ledger.vault.takeNotice())).toBeNull()
   await expect(notice(home)).toHaveCount(0)
 
-  await home.getByRole('button', { name: 'Settings' }).click()
+  await home.getByRole('button', { name: 'Settings', exact: true }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
   await saveRecoveryKey(home)
   await home.getByLabel('Current password').fill(PASSWORD)
@@ -407,6 +409,8 @@ test('a changed password is pointed out once, on the page that follows', async (
     changed.getByRole('button', { name: 'Lock' }).click(),
   )
   const unlocked = await unlock(app, locked, NEW)
-  await expect(unlocked.getByRole('button', { name: 'Settings' })).toBeVisible()
+  await expect(
+    unlocked.getByRole('button', { name: 'Settings', exact: true }),
+  ).toBeVisible()
   await expect(notice(unlocked)).toHaveCount(0)
 })

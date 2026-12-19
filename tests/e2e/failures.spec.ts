@@ -77,7 +77,7 @@ test('a wrong password, then a new password too short, shows only the second', a
   page,
 }) => {
   const home = await createVault(app, page)
-  await home.getByRole('button', { name: 'Settings' }).click()
+  await home.getByRole('button', { name: 'Settings', exact: true }).click()
   await home.getByRole('button', { name: 'Change Master Password…' }).click()
   await saveRecoveryKey(home)
   const alert = home.getByRole('alert')
