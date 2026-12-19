@@ -3,8 +3,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
+import {
+  pageTransactions,
+  updateTransaction,
+} from '../../src/main/ledger/transactions'
 import type { Db } from '../../src/main/vault/database'
-import type { ImportFile, Mapping } from '../../src/shared/imports'
+import type { ImportFile, Mapping, RowStatus } from '../../src/shared/imports'
 import type { AccountType } from '../../src/shared/ledger'
 import type { Currency } from '../../src/shared/money'
 import { balancesAfter } from '../../src/renderer/src/ledger/importing'
@@ -98,17 +102,22 @@ function importAsProposed(
   data: Uint8Array,
   accounts: Record<string, number>,
   openings: number[] = [],
+  statuses: readonly RowStatus[] = ['new'],
 ) {
   const { session, file, preview: shown, rows } = preview(data, accounts)
   const done = session.commit(db, {
     ...request(file, accounts),
     selected: shown.rows
-      .filter((row) => row.status === 'new')
+      .filter((row) => statuses.includes(row.status))
       .map((row) => row.index),
     openings,
   })
   return { rows, done }
 }
+
+/** Imports a file with its likely duplicates ticked, as for a second instalment. */
+const importTicked = (data: Uint8Array, accounts: Record<string, number>) =>
+  importAsProposed(data, accounts, [], ['new', 'possible'])
 
 const statement = (rows: string[]) =>
   [
@@ -371,7 +380,7 @@ describe('duplicates by FITID', () => {
     )
   })
 
-  it('repeats no row of an overlapping statement and flags no new one', () => {
+  it('repeats no row of an overlapping statement and flags only an instalment of a known FITID', () => {
     const everyday = account('Fake Everyday')
     importAsProposed(sample('bank-102.ofx'), { '': everyday })
     const { rows, preview: shown } = preview(sample('bank-102-june.ofx'), {
@@ -383,10 +392,17 @@ describe('duplicates by FITID', () => {
       ['2026-06-01', -320, 'FAKE TRANSIT Daily fare', 'new'],
       ['2026-05-30', -320, 'FAKE TRANSIT Daily fare', 'duplicate'],
       // The second instalment has the first one's FITID.
-      ['2026-06-15', -12000, 'FAKE FURNITURE CO INSTALMENT 2 OF 3', 'new'],
+      ['2026-06-15', -12000, 'FAKE FURNITURE CO INSTALMENT 2 OF 3', 'possible'],
       ['2026-06-16', 250000, 'FAKE EMPLOYER PTY LTD SALARY', 'new'],
     ])
-    expect(shown.rows.map((each) => each.match)).toEqual(Array(6).fill(null))
+    expect(shown.rows.map((each) => each.match?.description ?? null)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      'FAKE FURNITURE CO INSTALMENT 1 OF 3',
+      null,
+    ])
 
     // Without the rows it shares with May, the May fares are no longer
     // matched exactly, and still none is a candidate for a June fare.
@@ -400,22 +416,60 @@ describe('duplicates by FITID', () => {
       [
         ['2026-06-02', -320, 'FAKE TRANSIT Daily fare', 'new'],
         ['2026-06-01', -320, 'FAKE TRANSIT Daily fare', 'new'],
-        ['2026-06-15', -12000, 'FAKE FURNITURE CO INSTALMENT 2 OF 3', 'new'],
+        [
+          '2026-06-15',
+          -12000,
+          'FAKE FURNITURE CO INSTALMENT 2 OF 3',
+          'possible',
+        ],
         ['2026-06-16', 250000, 'FAKE EMPLOYER PTY LTD SALARY', 'new'],
       ],
     )
   })
 
-  it('tells rows of one FITID and date apart by their amount', () => {
+  it.each([
+    ['a day later', '20260502', '-40.00', '2026-05-02', -4000],
+    ['with another amount', '20260501', '-46.00', '2026-05-01', -4600],
+  ])(
+    'takes a row whose FITID the account holds %s as a likely duplicate of it',
+    (_, posted, amount, date, cents) => {
+      const everyday = account('Fake Everyday')
+      importAsProposed(bytes(statement([row('20260501', '-40.00', 'SAME')])), {
+        '': everyday,
+      })
+      const again = bytes(statement([row(posted, amount, 'SAME')]))
+      const { rows, preview: shown } = preview(again, { '': everyday })
+      expect(rows).toEqual([[date, cents, 'FAKE SHOP', 'possible']])
+      expect(shown.rows[0]?.match).toMatchObject({
+        date: '2026-05-01',
+        amountCents: -4000,
+        description: 'FAKE SHOP',
+      })
+      expect(importAsProposed(again, { '': everyday }).done).toEqual({
+        ok: false,
+        reason: 'nothing',
+      })
+    },
+  )
+
+  it('drops the FITID of a transaction moved to another account', () => {
     const everyday = account('Fake Everyday')
-    importAsProposed(bytes(statement([row('20260501', '-4.50', 'SAME')])), {
+    const savings = account('Fake Savings')
+    importAsProposed(bytes(statement([row('20260501', '-40.00', 'SAME')])), {
       '': everyday,
     })
+    const [moved] = pageTransactions(db, {
+      filter: { accountId: everyday },
+      limit: 1,
+    }).rows
+    expect(
+      updateTransaction(db, { ...moved!, accountId: savings, notes: '' }),
+    ).toEqual({ ok: true })
     const { rows } = preview(
-      bytes(statement([row('20260501', '-5.50', 'SAME')])),
-      { '': everyday },
+      bytes(statement([row('20260501', '-46.00', 'SAME')])),
+      { '': savings },
     )
-    expect(rows).toEqual([['2026-05-01', -550, 'FAKE SHOP', 'new']])
+    expect(rows).toEqual([['2026-05-01', -4600, 'FAKE SHOP', 'new']])
   })
 
   it('finds rows listed in another order and place', () => {
@@ -544,8 +598,9 @@ describe('the balance check', () => {
       ok: true,
       balances: [check(everyday, '2026-05-31', 226875)],
     })
+    // The second instalment, a likely duplicate of the first, ticked.
     expect(
-      importAsProposed(sample('bank-102-june.ofx'), { '': everyday }).done,
+      importTicked(sample('bank-102-june.ofx'), { '': everyday }).done,
     ).toMatchObject({
       ok: true,
       balances: [check(everyday, '2026-06-30', 464235)],
@@ -564,7 +619,7 @@ describe('the balance check', () => {
       const text = sample(name)
         .toString('latin1')
         .replace(/<FITID>(2026053[01])/g, '<FITID>NEW$1')
-      const { rows, done } = importAsProposed(latin1(text), { '': everyday })
+      const { rows, done } = importTicked(latin1(text), { '': everyday })
       const again = rows
         .filter(([day, , , status]) => `${day}` < '2026-06' && status === 'new')
         .map(([day, cents]) => [day, cents])

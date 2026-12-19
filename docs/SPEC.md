@@ -23,7 +23,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
   - Built-in templates for common Australian bank formats (CommBank, NAB, ANZ, Westpac), plus a generic column-mapping wizard
   - OFX 1.x and 2.x statements and QFX files, one account per statement, with dates as the bank wrote them; a row in another currency than the account's is not imported (D058)
   - Date and amount format detection, with a preview before import
-  - Duplicate transaction detection: matches on date, amount and description (case and spacing aside), or on the bank's transaction ID (FITID), date and amount for a row that has one, and likely duplicates of the same amount within 4 days: any transaction entered by hand or imported with a FITID, or another imported one whose payee shares its words; for a row with a FITID, any transaction without one (D025, D052, D058)
+  - Duplicate transaction detection: matches on date, amount and description (case and spacing aside), or on the bank's transaction ID (FITID), date and amount for a row that has one, and likely duplicates of the same amount within 4 days: any transaction entered by hand or imported with a FITID, or another imported one whose payee shares its words; for a row with a FITID, the transaction with that FITID whatever its date and amount, or else any transaction without one (D025, D052, D058)
   - Balance check: on the import page, following the rows selected, and after the import, the ledger's balance compared with the one a CommBank, NAB or Westpac file states at the end of its last day, or an OFX or QFX statement states as its closing balance; a first import into an account with no transactions and no opening balance can set its opening balance to the bank's before the file; on an account's page, with a balance and date the user types (D054, D055, D059)
 - Automatic categorization
   - User rules: if the description contains, starts with or is some text, assign it to a category
@@ -81,7 +81,7 @@ Encryption scheme:
 ```
 accounts(id, name, type, currency, opening_balance_cents, archived, created_at)
 transactions(id, account_id, date, amount_cents, description, category_id,
-             import_batch_id, hash, notes, edited, created_at)
+             import_batch_id, hash, fitid, notes, edited, created_at)
 categories(id, name, parent_id, color, icon)
 rules(id, pattern, match_type, category_id, priority)
 rule_dismissals(key)
@@ -95,7 +95,7 @@ settings(key, value)
 report_transactions: transactions minus both sides of confirmed transfers
 ```
 
-All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint, which starts with `fitid:` when it comes from a FITID (D025, D058); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
+All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint, which starts with `fitid:` when it comes from a FITID, and `fitid` holds that FITID (D025, D058); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
 
 ## 6. Interface
 

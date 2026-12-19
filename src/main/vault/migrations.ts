@@ -189,6 +189,15 @@ export const migrations: readonly Migration[] = [
         PRIMARY KEY (batch_id, account_id)
       ) STRICT;
     `),
+
+  // 11: the bank's ID of a transaction imported from an OFX file, so a row
+  // that brings the ID back with another date or amount can be matched to it.
+  (db) =>
+    db.exec(`
+      ALTER TABLE transactions ADD COLUMN fitid TEXT;
+      CREATE INDEX transactions_fitid ON transactions (account_id, fitid)
+        WHERE fitid IS NOT NULL;
+    `),
 ]
 
 export class NewerSchemaError extends Error {

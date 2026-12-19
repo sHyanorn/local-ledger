@@ -103,6 +103,9 @@ const PreviewRowView = memo(function PreviewRowView({
   account: string | undefined
 }) {
   const categories = useLedger((store) => store.categories)
+  const match =
+    row.match &&
+    `${formatDate(row.match.date)} · ${row.match.description} · ${formatAmount(row.match.amountCents, currency)}`
   return (
     <div
       role="row"
@@ -140,13 +143,8 @@ const PreviewRowView = memo(function PreviewRowView({
       >
         {formatAmount(row.amountCents, currency)}
       </span>
-      <span
-        role="cell"
-        className="muted"
-        title={row.match ? row.match.description : undefined}
-      >
-        {row.match &&
-          `${formatDate(row.match.date)} · ${row.match.description}`}
+      <span role="cell" className="muted" title={match ?? undefined}>
+        {match}
       </span>
     </div>
   )

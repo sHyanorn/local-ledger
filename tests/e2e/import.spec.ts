@@ -194,6 +194,12 @@ ledgerTest(
     await expect(
       home.getByText('1 possible duplicate not selected · -$4.37'),
     ).toBeVisible()
+    // The transaction it resembles, with its amount.
+    await expect(
+      home
+        .getByRole('table', { name: 'Rows to import' })
+        .getByText('12 May 2026 · Fake Coffee · -$4.37'),
+    ).toBeVisible()
 
     await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
     const confirm = home.getByRole('alertdialog', {

@@ -81,6 +81,7 @@
 ## 0.5.0
 - [x] OFX and QFX statements open in the import page with no column wizard, and a row is a duplicate when the account holds its FITID, date and amount (D058)
 - [x] A CSV row is a likely duplicate of a transaction imported with a FITID by amount and date alone (D058)
+- [x] A row whose FITID the account holds under another date or amount is a likely duplicate of that transaction and starts unselected (D058)
 - [x] After an import, the ledger's balance is compared with the closing balance a CommBank, NAB, Westpac, OFX or QFX file states (D054, D059)
 - [x] The import page shows the balance check for the selected rows before Import (D055)
 - [x] A first import into an empty account can set its opening balance from the file, and undoing the import puts back the one it replaced unless the user has changed it since (D055)
