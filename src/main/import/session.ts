@@ -301,7 +301,13 @@ export class ImportSession {
     db: Db,
     request: ImportRequest,
   ):
-    | { ok: true; pending: Pending; preview: ImportPreview; prints: string[] }
+    | {
+        ok: true
+        pending: Pending
+        preview: ImportPreview
+        prints: string[]
+        fitids: (string | null)[]
+      }
     | Failure<FileProblem | 'not-found'> {
     const pending = this.#pending
     if (!pending || pending.id !== request.id) {
@@ -362,6 +368,7 @@ export class ImportSession {
       ok: true,
       pending,
       prints: classified.map((entry) => entry.fingerprint),
+      fitids: incoming.map((row) => row.fitid ?? null),
       preview: {
         rows: incoming.map((row, position): PreviewRow => ({
           index: row.index,
@@ -409,11 +416,17 @@ export class ImportSession {
     }
     const built = this.#build(db, request)
     if (!built.ok) return built
-    const { pending, preview, prints } = built
+    const { pending, preview, prints, fitids } = built
     const selected = new Set(request.selected)
     const chosen = preview.rows.flatMap((row, position) =>
       selected.has(row.index) && row.status !== 'duplicate'
-        ? [{ row, fingerprint: prints[position] ?? null }]
+        ? [
+            {
+              row,
+              fingerprint: prints[position] ?? null,
+              fitid: fitids[position] ?? null,
+            },
+          ]
         : [],
     )
     if (chosen.length === 0) return { ok: false, reason: 'nothing' }
@@ -443,11 +456,11 @@ export class ImportSession {
       const insert = db.prepare(
         `INSERT OR IGNORE INTO transactions
            (account_id, date, amount_cents, description, category_id,
-            import_batch_id, hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            import_batch_id, hash, fitid)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       let count = 0
-      for (const { row, fingerprint } of chosen) {
+      for (const { row, fingerprint, fitid } of chosen) {
         count += insert.run(
           row.accountId,
           row.date,
@@ -456,6 +469,7 @@ export class ImportSession {
           row.categoryId,
           batchId,
           fingerprint,
+          fitid,
         ).changes
       }
       db.prepare('UPDATE import_batches SET row_count = ? WHERE id = ?').run(

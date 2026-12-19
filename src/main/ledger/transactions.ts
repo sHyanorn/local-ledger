@@ -166,8 +166,9 @@ export function updateTransaction(
       `UPDATE transactions SET account_id = @accountId, date = @date,
            amount_cents = @amountCents, description = @description,
            category_id = @categoryId, notes = @notes,
-           -- A fingerprint belongs to its account's imports.
+           -- A fingerprint and a FITID belong to their account's imports.
            hash = CASE WHEN account_id IS @accountId THEN hash END,
+           fitid = CASE WHEN account_id IS @accountId THEN fitid END,
            edited = edited OR account_id IS NOT @accountId
              OR date IS NOT @date OR amount_cents IS NOT @amountCents
              OR description IS NOT @description

@@ -7,21 +7,26 @@
 // 2, so both import; a later file that overlaps gives them the same
 // fingerprints, so neither repeats. A row of an OFX file with the bank's ID
 // for it, the FITID, is fingerprinted by that ID, date and amount instead,
-// marked `fitid:`; the date and amount keep apart rows a bank gives one ID,
-// such as the instalments of a purchase (D058).
+// marked `fitid:`, so only the same ID, date and amount make a duplicate.
 //
-// A row without an exact match may still be a transaction already there: one
-// of the same amount in the same account within a few days. An imported one
-// counts only when the words of one payee (payeeOf) include every word of the
-// other, so a bus fare beside an imported coffee of the same amount stays new
-// while a row the bank reformatted is caught; one entered by hand counts by
-// amount and date alone, since it is often typed in other words, and so does
-// one imported with a FITID, since CSV files and OFX files word descriptions
-// differently. A row with a FITID is never a likely duplicate of a
-// transaction with one, as a different FITID is a different transaction; it
-// takes any other by amount and date alone, for the same reason. Each
-// existing transaction answers for one row at most, so two alike rows against
-// one transaction leave one of them new.
+// A row with a FITID the account holds under another date or amount is a
+// likely duplicate of the transaction with that FITID nearest in date, then
+// in amount: banks give a transaction again a day later or for another
+// amount, and a second instalment of one FITID left for the user to tick
+// costs less than a transaction counted twice without notice (D058).
+//
+// Any other row without an exact match may still be a transaction already
+// there: one of the same amount in the same account within a few days. An
+// imported one counts only when the words of one payee (payeeOf) include
+// every word of the other, so a bus fare beside an imported coffee of the
+// same amount stays new while a row the bank reformatted is caught; one
+// entered by hand counts by amount and date alone, since it is often typed in
+// other words, and so does one imported with a FITID, since CSV files and OFX
+// files word descriptions differently. A row with a FITID is never a likely
+// duplicate of a transaction with another FITID, as a different FITID is a
+// different transaction; it takes any other by amount and date alone, for the
+// same reason. Each existing transaction answers for one row at most, so two
+// alike rows against one transaction leave one of them new.
 import { createHash } from 'node:crypto'
 import type { ExistingMatch, RowStatus } from '../../shared/imports'
 import { matchKey } from '../ledger/match-key'
@@ -155,9 +160,26 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
      ORDER BY abs(julianday(date) - julianday(?)), id
      LIMIT ${NEAREST} OFFSET ?`,
   )
+  const sameFitid = db.prepare<[number, string, string, number], ExistingMatch>(
+    `SELECT id, date, amount_cents AS amountCents, description
+     FROM transactions
+     WHERE account_id = ? AND fitid = ?
+       AND id NOT IN (SELECT id FROM temp.dedup_taken)
+     ORDER BY abs(julianday(date) - julianday(?)), abs(amount_cents - ?), id
+     LIMIT 1`,
+  )
   rows.forEach((row, position) => {
     const entry = result[position]
     if (entry?.status !== 'new') return
+    const held = row.fitid
+      ? sameFitid.get(row.accountId, row.fitid, row.date, row.cents)
+      : undefined
+    if (held) {
+      take.run(held.id)
+      entry.status = 'possible'
+      entry.match = held
+      return
+    }
     const payee = wordsOf(row.description)
     let best: { match: ExistingMatch; days: number; alike: number } | null =
       null
