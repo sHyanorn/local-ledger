@@ -96,6 +96,7 @@
 
 ## Unreleased
 - [x] While automatic backups are off, or the newest is more than 30 days old, the overview says so until a backup is saved (D057)
+- [x] The test that keeps likely duplicates from comparing every pair of rows counts the candidates read, not the time taken, so a busy machine does not fail it
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

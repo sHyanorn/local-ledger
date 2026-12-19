@@ -236,28 +236,49 @@ describe('classify', () => {
 
   it('looks at the nearest few candidates only, so many alike rows stay fast', () => {
     const everyday = account()
+    const alike = 500
     const insert = db.prepare(
       "INSERT INTO transactions (account_id, date, amount_cents, description) VALUES (?, '2026-05-03', -100, 'Fake Same')",
     )
     db.transaction(() => {
-      for (let i = 0; i < 3000; i++) insert.run(everyday)
+      for (let i = 0; i < alike; i++) insert.run(everyday)
     })()
-    const incoming = Array.from({ length: 3000 }, (_, index) => ({
+    const incoming = Array.from({ length: alike }, (_, index) => ({
       index,
       accountId: everyday,
       date: '2026-05-03',
       cents: -100,
       description: `Fake Same ${index}`,
     }))
-    const started = performance.now()
-    const result = classify(db, incoming)
-    // Comparing every pair took over 20 s here; a shared CI machine can be
-    // slower than a laptop, so the bound is loose.
-    expect(performance.now() - started).toBeLessThan(10_000)
+    // Counts the candidates the query of nearby transactions gives classify.
+    let candidates = 0
+    const counted = new Proxy(db, {
+      get(target, key) {
+        if (key !== 'prepare') {
+          const value: unknown = Reflect.get(target, key)
+          return typeof value === 'function' ? value.bind(target) : value
+        }
+        return (sql: string) => {
+          const statement = target.prepare(sql)
+          if (!sql.includes('OFFSET')) return statement
+          const all = statement.all.bind(statement)
+          statement.all = (...args: unknown[]) => {
+            const rows = all(...args)
+            candidates += rows.length
+            return rows
+          }
+          return statement
+        }
+      },
+    })
+    const result = classify(counted, incoming)
+    // Ten for each row; comparing every pair would be 125,000.
+    expect(candidates).toBeGreaterThan(0)
+    expect(candidates).toBeLessThanOrEqual(alike * 10)
     expect(
       result.filter((entry) => entry.status === 'possible').length,
     ).toBeGreaterThan(0)
-  }, 15_000)
+  })
 
   it('finds a hand-entered match past ten rows matched exactly', () => {
     const everyday = account()
