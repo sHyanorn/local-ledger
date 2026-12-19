@@ -452,6 +452,23 @@ describe('duplicates by FITID', () => {
     },
   )
 
+  it.each([
+    ['one row matches it exactly', '20260501', 'duplicate'],
+    ['both rows have another date', '20260503', 'possible'],
+  ])('gives a held FITID to one row of a file when %s', (_, posted, first) => {
+    const everyday = account('Fake Everyday')
+    importAsProposed(bytes(statement([row('20260501', '-40.00', 'SAME')])), {
+      '': everyday,
+    })
+    const again = statement([
+      row(posted, '-40.00', 'SAME'),
+      row('20260502', '-40.00', 'SAME'),
+    ])
+    expect(
+      preview(bytes(again), { '': everyday }).rows.map((cells) => cells[3]),
+    ).toEqual([first, 'new'])
+  })
+
   it('drops the FITID of a transaction moved to another account', () => {
     const everyday = account('Fake Everyday')
     const savings = account('Fake Savings')
