@@ -4,6 +4,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  utimesSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
@@ -18,9 +19,11 @@ import {
   expectExited,
   launch,
   ledgerTest as test,
+  lockScreen,
   replacedBy,
   saveRecoveryKey,
   sidebar,
+  unlock,
   vaultHosts,
 } from './fixtures'
 
@@ -171,4 +174,60 @@ test('Settings says changes are only on this computer while automatic backups ar
 
   await section.getByRole('button', { name: 'Turn Off' }).click()
   await expect(status).toHaveText(off)
+})
+
+test('the overview reminds while automatic backups are off or the newest is more than 30 days old', async ({
+  app,
+  home,
+}, testInfo) => {
+  const reminder = (page: Page) =>
+    page.getByRole('region', { name: 'Backup reminder' })
+  // Hidden once the page has what the open's backup gave.
+  const expectNoReminder = async (page: Page) => {
+    await page.evaluate(() => window.ledger.backup.auto())
+    await expect(reminder(page)).toBeHidden()
+  }
+  const lockAndUnlock = async () => {
+    const [host] = await vaultHosts(app)
+    const locked = await lockScreen(app)
+    await expectExited(host!)
+    return unlock(app, locked)
+  }
+
+  await sidebar(home).getByRole('button', { name: 'Overview' }).click()
+  await expect(reminder(home)).toHaveText(/^Automatic backups are off\./)
+  await reminder(home).getByRole('button', { name: 'Open Settings' }).click()
+  const section = home.getByRole('region', { name: 'Automatic Backups' })
+  const folder = testInfo.outputPath('backups')
+  mkdirSync(folder)
+  await chooseFile(app, folder)
+  await section.getByRole('button', { name: 'Choose Folder…' }).click()
+  await expect(section.getByRole('status')).toHaveText(
+    /^Last automatic backup: /,
+  )
+  await sidebar(home).getByRole('button', { name: 'Overview' }).click()
+  await expectNoReminder(home)
+
+  // The newest backup, which holds the database, as if saved 31 days ago.
+  const [saved] = backups(folder)
+  const monthAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000)
+  utimesSync(join(folder, saved!), monthAgo, monthAgo)
+  const later = await lockAndUnlock()
+  expect(backups(folder)).toEqual([saved])
+  await expect(reminder(later)).toHaveText(
+    /^The newest automatic backup is more than 30 days old\./,
+  )
+
+  // A change, and the backup the next lock saves.
+  await later.evaluate(() =>
+    window.ledger.accounts.create({
+      name: 'Fake Added Before The Lock',
+      type: 'cash',
+      currency: 'AUD',
+      openingBalanceCents: 0,
+    }),
+  )
+  const backedUp = await lockAndUnlock()
+  expect(backups(folder)).toHaveLength(2)
+  await expectNoReminder(backedUp)
 })

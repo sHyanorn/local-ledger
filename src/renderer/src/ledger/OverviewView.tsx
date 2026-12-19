@@ -2,7 +2,7 @@ import { budgetState } from '../../../shared/budgets'
 import { formatAmount, type Currency } from '../../../shared/money'
 import { BudgetBar } from './BudgetBar'
 import { budgetFigure, budgetShare } from './budget-figures'
-import { formatDate, formatMonth, monthOf } from './format'
+import { backupReminder, formatDate, formatMonth, monthOf } from './format'
 import { categoryName, useLedger } from './store'
 import { useLoaded } from './useLoaded'
 
@@ -34,6 +34,8 @@ export function OverviewView() {
     [key, month],
   )
   const [reports, budgets, page] = loaded ?? [[], null, null]
+  const { value: backups } = useLoaded(() => window.ledger.backup.auto(), [])
+  const reminder = backups && backupReminder(backups)
   const recent = page?.rows ?? []
 
   const budgeted =
@@ -47,6 +49,22 @@ export function OverviewView() {
       <div className="scroll">
         <div className="overview">
           {failed && <p className="empty">The overview could not be loaded.</p>}
+          {reminder && (
+            <div
+              className="card reminder"
+              role="region"
+              aria-label="Backup reminder"
+            >
+              <p>{reminder}</p>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => show({ name: 'settings' })}
+              >
+                Open Settings
+              </button>
+            </div>
+          )}
           <div className="cards">
             {reports
               .filter(

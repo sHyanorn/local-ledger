@@ -1046,6 +1046,16 @@ select.inline:focus {
   color: var(--positive);
 }
 
+.card.reminder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.card.reminder p {
+  flex: 1;
+}
+
 .budget.compact {
   grid-template-columns: minmax(0, 1fr) minmax(80px, 1.2fr) 190px;
 }

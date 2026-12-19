@@ -94,6 +94,9 @@
 - [x] A release page lists what its version changed (D038)
 - [x] Electron 45.3.1, which no longer trusts certificates from eMudhra's revoked RSA intermediates
 
+## Unreleased
+- [x] While automatic backups are off, or the newest is more than 30 days old, the overview says so until a backup is saved (D057)
+
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
 - [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples
