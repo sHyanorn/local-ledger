@@ -69,6 +69,20 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The version's section of docs/TASKS.md, so a version without one
+      # fails here, before anything is published. A dry run prints them.
+      - name: Release notes
+        run: |
+          version=$(node -p "require('./package.json').version")
+          {
+            node scripts/release-notes.mjs "$version"
+            echo
+            echo "Unsigned builds; see the README for first launch on macOS and Windows. Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\` and \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -92,7 +106,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --draft \
             --title "$GITHUB_REF_NAME" \
-            --notes "Unsigned builds; see the README for first launch on macOS and Windows. Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\` and \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
+            --notes-file "$RUNNER_TEMP/notes.md"
       - if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

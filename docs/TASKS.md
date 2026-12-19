@@ -90,6 +90,9 @@
 - [x] Automatic backups to a chosen folder at each lock that follows a change, keeping the newest 20 (D057)
 - [x] A failed automatic backup deletes no earlier file, and the next unlock tries again and says if that fails (D057)
 
+## Unreleased
+- [x] A release page lists what its version changed (D038)
+
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
 - [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples
