@@ -95,7 +95,7 @@
 - [x] Electron 45.3.1, which no longer trusts certificates from eMudhra's revoked RSA intermediates
 
 ## Unreleased
-- [x] While automatic backups are off, or the newest is more than 30 days old, the overview says so until a backup is saved (D057)
+- [x] While automatic backups are off, the overview says so (D057)
 - [x] The test that keeps likely duplicates from comparing every pair of rows counts the candidates read, not the time taken, so a busy machine does not fail it
 - [x] The column wizard reads amounts with a decimal comma, such as 12,50 or 1.250,00 €, when asked (D060)
 

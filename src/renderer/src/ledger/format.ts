@@ -38,20 +38,12 @@ export function lastBackupText({ folder, last }: AutoBackupState) {
   return `Automatic backup not saved: ${NOT_SAVED[last.reason](folder)}`
 }
 
-const DAY = 24 * 60 * 60 * 1000
-
 /**
- * What the overview says while automatic backups are off or the newest is
- * more than 30 days old (D057), or null; a failed one has its own notice.
+ * What the overview says while automatic backups are off (D057), or null;
+ * a failed one has its own notice.
  */
-export function backupReminder(
-  { folder, last }: AutoBackupState,
-  now = Date.now(),
-): string | null {
-  if (!folder) return 'Automatic backups are off.'
-  if (last?.ok && now - Date.parse(last.date) > 30 * DAY)
-    return 'The newest automatic backup is more than 30 days old.'
-  return null
+export function backupReminder({ folder }: AutoBackupState): string | null {
+  return folder ? null : 'Automatic backups are off.'
 }
 
 export const PERIODS = {
