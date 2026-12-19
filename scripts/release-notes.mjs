@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
  * @returns {string | null} the section's lines, or null when there are none
  */
 export function releaseNotes(tasks, version) {
-  const lines = tasks.split('\n')
+  const lines = tasks.split(/\r?\n/)
   const start = lines.findIndex(
     (line) => line === `## ${version}` || line.startsWith(`## ${version} `),
   )

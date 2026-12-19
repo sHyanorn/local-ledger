@@ -31,6 +31,12 @@ describe('releaseNotes', () => {
     expect(releaseNotes(TASKS, version)).toBeNull()
   })
 
+  it('reads a file checked out with Windows line ends', () => {
+    expect(releaseNotes(TASKS.replaceAll('\n', '\r\n'), '0.4.0')).toBe(
+      '- Archive an account (D048)\n- Recovery key (D049)',
+    )
+  })
+
   it('has none for a section without lines', () => {
     expect(
       releaseNotes('## 0.6.0\n\n## 0.7.0\n- [x] A change', '0.6.0'),
