@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { releaseNotes } from '../../scripts/release-notes.mjs'
 
@@ -35,4 +36,29 @@ describe('releaseNotes', () => {
       releaseNotes('## 0.6.0\n\n## 0.7.0\n- [x] A change', '0.6.0'),
     ).toBeNull()
   })
+})
+
+// Release pages take their notes from TASKS since 0.5.0 (D038).
+describe('the release notes of a version that moves the schema', () => {
+  const tasks = readFileSync('docs/TASKS.md', 'utf8')
+  // Each version the README says moves the schema, and the version it moves to.
+  const moves = Array.from(
+    readFileSync('README.md', 'utf8').matchAll(
+      /A vault opened by version (\S+) .* schema version (\d+)\./g,
+    ),
+    ([, version, schema]) => [version!, schema!] as const,
+  ).filter(
+    ([version]) => version.localeCompare('0.5.0', 'en', { numeric: true }) >= 0,
+  )
+
+  it('has at least one to check', () => {
+    expect(moves.length).toBeGreaterThan(0)
+  })
+
+  it.each(moves)(
+    '%s says it moves the database to schema version %s',
+    (version, schema) => {
+      expect(releaseNotes(tasks, version)).toContain(`schema version ${schema}`)
+    },
+  )
 })

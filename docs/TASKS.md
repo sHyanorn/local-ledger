@@ -79,6 +79,7 @@
 - [x] cross-spawn, vite and tar updated for published advisories, with an override that holds tar at 8.1.9 (D011)
 
 ## 0.5.0
+- [x] A vault opened by 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 11. Make a backup with 0.4.1 before upgrading
 - [x] OFX and QFX statements open in the import page with no column wizard, and a row is a duplicate when the account holds its FITID, date and amount (D058)
 - [x] A CSV row is a likely duplicate of a transaction imported with a FITID by amount and date alone (D058)
 - [x] A row whose FITID the account holds under another date or amount is a likely duplicate of that transaction and starts unselected (D058)
@@ -89,10 +90,9 @@
 - [x] Export every transaction of every account to one CSV file (D056)
 - [x] Automatic backups to a chosen folder at each lock that follows a change, keeping the newest 20 (D057)
 - [x] A failed automatic backup deletes no earlier file, and the next unlock tries again and says if that fails (D057)
-
-## Unreleased
-- [x] A release page lists what its version changed (D038)
 - [x] While automatic backups are off, Settings says that changes since the last backup are only on this computer (D057)
+- [x] A release page lists what its version changed (D038)
+- [x] Electron 45.3.1, which no longer trusts certificates from eMudhra's revoked RSA intermediates
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
