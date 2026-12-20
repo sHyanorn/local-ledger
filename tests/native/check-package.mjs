@@ -1,7 +1,8 @@
 // Checks the output of `electron-builder --dir`: the fuses read back as
 // configured, only the target's SQLite binary ships, the packaged app passes
 // its self-test while the Node and debugger entry points it closes are in
-// use, and it refuses a remote debugging port.
+// use, and it refuses a remote debugging port. With --appimage, on Linux
+// after `npm run build`, the AppImage must pass the same launch checks.
 import { execFileSync, spawn } from 'node:child_process'
 import {
   closeSync,
@@ -335,6 +336,17 @@ await checkFuses(executable)
 checkFiles(resources)
 if (bundle) checkSignature(bundle)
 await checkLaunch(executable, resources)
+if (process.argv.includes('--appimage')) {
+  const appImage = join(
+    RELEASE,
+    `local-ledger-${pkg.version}-linux-x64.AppImage`,
+  )
+  check(existsSync(appImage), `${appImage} exists`)
+  if (existsSync(appImage)) {
+    console.log(`checking ${appImage}`)
+    await checkLaunch(appImage, resources)
+  }
+}
 if (failures > 0) {
   console.error(`${failures} check(s) failed`)
   process.exit(1)

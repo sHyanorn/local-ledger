@@ -50,8 +50,13 @@ jobs:
             name: mac-x64
           - os: windows-2025
             name: windows-x64
+          - os: ubuntu-24.04
+            name: linux-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      # Linux runners have no display.
+      HEADLESS: ${{ startsWith(matrix.os, 'ubuntu') && 'xvfb-run --auto-servernum' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,18 +73,25 @@ jobs:
           test "${GITHUB_REF_NAME}" = "v${version}"
       - run: npm ci
       - uses: ./.github/actions/install-electron
+      # As in ci.yml: the sandbox's user namespaces, a display, and FUSE 2 for the AppImage.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install -y xvfb libfuse2t64 fuse3
       - name: Self-test of the unpackaged app
-        run: npm run test:native
+        run: ${{ env.HEADLESS }} npm run test:native
       - name: Installers
         run: npm run build
       - name: Checks of the packaged app
-        run: npm run test:package
+        run: ${{ env.HEADLESS }} npm run test:package -- ${{ runner.os == 'Linux' && '--appimage' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
           path: |
             release/*.dmg
             release/*-setup.exe
+            release/*.AppImage
           if-no-files-found: error
           retention-days: 7
 
@@ -103,7 +115,7 @@ jobs:
           {
             node scripts/release-notes.mjs "$version"
             echo
-            echo "Unsigned builds; see the README for first launch on macOS and Windows. Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\` and \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
+            echo "Unsigned builds; see the README for first launch on macOS, Windows and Linux. Verify a download with \`sha256sum -c SHA256SUMS --ignore-missing\` and \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
           } > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

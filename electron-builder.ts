@@ -41,6 +41,11 @@ const config: Configuration = {
     target: ['nsis'],
     artifactName: 'local-ledger-${version}-windows-${arch}-setup.${ext}',
   },
+  linux: {
+    // An AppImage names x64 x86_64; the name matches the other downloads.
+    target: [{ target: 'AppImage', arch: ['x64'] }],
+    artifactName: 'local-ledger-${version}-linux-x64.${ext}',
+  },
 }
 
 export default config
