@@ -12,10 +12,12 @@ import {
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { undoBatch } from '../../src/main/import/batches'
+import { monthBudgets } from '../../src/main/ledger/budgets'
+import { reportData } from '../../src/main/ledger/reports'
 import { BEFORE_MIGRATION, openDatabase } from '../../src/main/vault/database'
 import type { Db } from '../../src/main/vault/database'
 import { deriveHere } from '../../src/main/vault/kdf'
-import { migrations } from '../../src/main/vault/migrations'
+import { migrations, NewerSchemaError } from '../../src/main/vault/migrations'
 import type { Migration } from '../../src/main/vault/migrations'
 import { Vault } from '../../src/main/vault/vault'
 import { breakReferences, corruptIndex } from '../support/corrupt'
@@ -171,6 +173,31 @@ describe('migrating from each earlier schema version', () => {
     } finally {
       db.close()
     }
+  })
+
+  it('keeps the reports and budgets of a ledger moved to split lines', () => {
+    ledgerAt(11)
+    const figures = (db: Db) => ({
+      report: reportData(db, '2026-05', 'AUD'),
+      budgets: monthBudgets(db, '2026-05'),
+    })
+    const old = openDatabase(file, KEY, { migrations: migrations.slice(0, 11) })
+    const before = figures(old)
+    old.close()
+    expect(before.report.report.spendingCents).toBe(450)
+    const db = openDatabase(file, KEY)
+    try {
+      expect(figures(db)).toEqual(before)
+    } finally {
+      db.close()
+    }
+  })
+
+  it('leaves a ledger with split lines to the versions that have them', () => {
+    openDatabase(file, KEY, { create: true }).close()
+    expect(() =>
+      openDatabase(file, KEY, { migrations: migrations.slice(0, 11) }),
+    ).toThrow(NewerSchemaError)
   })
 
   it('opens the vault of the first release with its rows', async () => {

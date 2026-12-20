@@ -198,6 +198,45 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX transactions_fitid ON transactions (account_id, fitid)
         WHERE fitid IS NOT NULL;
     `),
+
+  // 12: a transaction split across categories keeps its own row, the bank's,
+  // and its lines here, which add up to its amount; its own category is
+  // NULL. Category totals read category_amounts, which gives a split
+  // transaction as its lines.
+  (db) =>
+    db.exec(`
+      CREATE TABLE split_lines (
+        transaction_id INTEGER NOT NULL REFERENCES transactions (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK (position >= 1),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+        category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+        note TEXT,
+        PRIMARY KEY (transaction_id, position)
+      ) STRICT;
+      CREATE INDEX split_lines_category ON split_lines (category_id);
+
+      -- The lines add up to the amount, so it changes only with them.
+      CREATE TRIGGER split_amount_fixed
+        BEFORE UPDATE OF amount_cents ON transactions
+        WHEN NEW.amount_cents IS NOT OLD.amount_cents
+          AND EXISTS (SELECT 1 FROM split_lines WHERE transaction_id = OLD.id)
+      BEGIN
+        SELECT RAISE(ABORT, 'a split transaction keeps its amount while it has lines');
+      END;
+
+      CREATE VIEW category_amounts AS
+        SELECT id, account_id, date, amount_cents, category_id
+        FROM transactions t
+        WHERE NOT EXISTS (SELECT 1 FROM split_lines s WHERE s.transaction_id = t.id)
+        UNION ALL
+        SELECT t.id, t.account_id, t.date, s.amount_cents, s.category_id
+        FROM split_lines s JOIN transactions t ON t.id = s.transaction_id;
+
+      DROP VIEW report_transactions;
+      CREATE VIEW report_transactions AS
+        SELECT * FROM category_amounts
+        WHERE id NOT IN (SELECT id FROM transfer_members);
+    `),
 ]
 
 export class NewerSchemaError extends Error {
