@@ -188,12 +188,13 @@ describe('readTable', () => {
     expect(
       fileProblem(() => readTable(new Uint8Array(MAX_FILE_BYTES + 1))),
     ).toBe('too-large')
+    // A header and the limit; ImportSession counts the rows past a header.
+    expect(
+      fileProblem(() => readTable(bytes('a,b\n'.repeat(MAX_ROWS + 2)))),
+    ).toBe('too-many-rows')
     expect(
       fileProblem(() => readTable(bytes('a,b\n'.repeat(MAX_ROWS + 1)))),
-    ).toBe('too-many-rows')
-    expect(fileProblem(() => readTable(bytes('a,b\n'.repeat(MAX_ROWS))))).toBe(
-      null,
-    )
+    ).toBe(null)
     expect(
       fileProblem(() => readTable(bytes(','.repeat(MAX_COLUMNS) + 'x\n'))),
     ).toBe('too-many-columns')

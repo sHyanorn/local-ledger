@@ -569,6 +569,41 @@ describe('ImportSession', () => {
     expect(rows()).toMatchObject([{ description: 'Fake C' }])
   })
 
+  it('takes a header and 50,000 rows, and refuses 50,001 rows with a header or without', () => {
+    const everyday = account()
+    const header = 'Date,Description,Amount\n'
+    const body = (count: number) => '01/05/2026,Fake Cafe,-4.50\n'.repeat(count)
+
+    const session = new ImportSession()
+    const file = opened(session, bytes(header + body(50_000)))
+    expect(file.mapping?.header).toBe(true)
+    // Skipping the account leaves out the duplicate checks, which take
+    // seconds for 50,000 rows on a busy machine, and not the row limit.
+    const skipped = { ...request(file, everyday), targets: [] }
+    expect(session.preview(db, skipped)).toEqual({
+      ok: true,
+      preview: { rows: [], errors: [], balances: [] },
+    })
+    // The same records with the first one read as a row.
+    expect(
+      session.preview(db, {
+        ...request(file, everyday),
+        mapping: { ...file.mapping!, header: false },
+      }),
+    ).toEqual({ ok: false, reason: 'too-many-rows' })
+
+    expect(session.open(db, 'file.csv', bytes(header + body(50_001)))).toEqual({
+      ok: false,
+      reason: 'too-many-rows',
+    })
+    const bare = opened(session, bytes(body(50_001)))
+    expect(bare.mapping?.header).toBe(false)
+    expect(session.preview(db, request(bare, everyday))).toEqual({
+      ok: false,
+      reason: 'too-many-rows',
+    })
+  }, 30_000)
+
   it('imports a semicolon file whose descriptions hold unquoted semicolons', () => {
     const everyday = account()
     const session = new ImportSession()

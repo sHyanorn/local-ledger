@@ -22,7 +22,7 @@ import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
 import { bankBalances, type StatedBalance } from './balance'
-import { FileError, joinOverflow, readTable, type Table } from './csv'
+import { FileError, joinOverflow, MAX_ROWS, readTable, type Table } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
 import { applyMapping } from './mapping'
@@ -328,6 +328,12 @@ export class ImportSession {
       } catch (error) {
         return { ok: false, reason: problemOf(error) }
       }
+    }
+    if (
+      source.kind === 'csv' &&
+      source.table.rows.length - (request.mapping.header ? 1 : 0) > MAX_ROWS
+    ) {
+      return { ok: false, reason: 'too-many-rows' }
     }
     const targets = new Map(
       request.targets.map((target) => [target.key, target.accountId]),

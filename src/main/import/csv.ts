@@ -128,15 +128,19 @@ function detectDelimiter(text: string): string {
   return best
 }
 
-/** The rows of a CSV file, within the limits above. */
+/**
+ * The rows of a CSV file, within the limits above: MAX_ROWS rows and a
+ * header. Whether the first row is one is known only with the columns, so
+ * the import counts the rows past it again.
+ */
 export function readTable(bytes: Uint8Array, encoding?: Encoding): Table {
   if (bytes.byteLength > MAX_FILE_BYTES) throw new FileError('too-large')
   const decoded = decode(bytes, encoding)
   const delimiter = detectDelimiter(decoded.text)
   // One row past the limit is enough to know the file is over it.
-  const rows = parseRows(decoded.text, { delimiter, to: MAX_ROWS + 1 })
+  const rows = parseRows(decoded.text, { delimiter, to: MAX_ROWS + 2 })
   if (rows.length === 0) throw new FileError('empty')
-  if (rows.length > MAX_ROWS) throw new FileError('too-many-rows')
+  if (rows.length > MAX_ROWS + 1) throw new FileError('too-many-rows')
   if (rows.some((row) => row.cells.length > MAX_COLUMNS)) {
     throw new FileError('too-many-columns')
   }

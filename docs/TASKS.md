@@ -97,6 +97,7 @@
 - [x] A release page lists what its version changed (D038)
 - [x] The test that keeps likely duplicates from comparing every pair of rows counts the candidates read, not the time taken, so a busy machine does not fail it
 - [x] Tests of backups after a password change, a recovery or a restore allow 30 s on a busy machine and leave no directory behind; a test checks that each sealing of a key draws a new nonce
+- [x] A CSV file of 50,000 rows and a header opens; the header no longer counts against the limit (D023)
 - [x] Electron 45.3.1, which no longer trusts certificates from eMudhra's revoked RSA intermediates
 
 ## Nice to have
