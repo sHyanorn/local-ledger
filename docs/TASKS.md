@@ -104,6 +104,10 @@
 - [x] An OFX row whose amount's sign contradicts its DEBIT or CREDIT type is listed as unreadable, and its account is offered no opening balance (D058)
 - [x] A CSV row that a line break in quotes spans is reported at its first line, and a CRLF in quotes counts as one line
 
+## 0.6.0
+- [x] A vault opened by 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 12. Make a backup with 0.5.0 before upgrading
+- [x] Split a transaction into 2 to 20 lines in their own categories that add up to its amount; reports, budgets, the category filter, search and exports count each line in its category (D061)
+
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
 - [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples

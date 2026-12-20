@@ -28,6 +28,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
 - Automatic categorization
   - User rules: if the description contains, starts with or is some text, assign it to a category
   - When the user changes a category manually, offer to create a new rule
+- Split transactions: an amount divided into 2 to 20 lines, each with its own category and note, counted by line in reports, budgets, the category filter and exports (D061)
 - Budgets: monthly budgets per category, with overspending alerts
 - Charts: monthly income and expenses, category breakdown, trends
 - Search and filtering
@@ -97,7 +98,7 @@ category_amounts: each transaction without lines, and the lines of each split on
 report_transactions: category_amounts minus both sides of confirmed transfers
 ```
 
-All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint, which starts with `fitid:` when it comes from a FITID, and `fitid` holds that FITID (D025, D058); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). A split transaction keeps its own row and has no category of its own; its lines in `split_lines` add up to its amount, and category totals read them through `category_amounts`. `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
+All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint, which starts with `fitid:` when it comes from a FITID, and `fitid` holds that FITID (D025, D058); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). A split transaction keeps its own row and has no category of its own; its lines in `split_lines` add up to its amount, and reports and budgets read them through `category_amounts` (D061). `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
 
 ## 6. Interface
 
