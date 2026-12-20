@@ -11,13 +11,14 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readFileSync,
   readSync,
   readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import pkg from '../../package.json' with { type: 'json' }
 import config from '../../electron-builder.ts'
@@ -340,6 +341,37 @@ async function checkRefusalBox(executable) {
 }
 
 /**
+ * A launcher that integrates the AppImage starts the app with the Exec line
+ * of the AppImage's .desktop file, which must name no switch the app
+ * refuses, and the window must match the entry's StartupWMClass.
+ * @param {string} appImage
+ */
+function checkDesktopEntry(appImage) {
+  const dir = mkdtempSync(join(tmpdir(), 'ledger-desktop-'))
+  execFileSync(resolve(appImage), ['--appimage-extract', '*.desktop'], {
+    cwd: dir,
+    stdio: 'ignore',
+  })
+  const entry = readFileSync(
+    join(dir, 'squashfs-root', `${pkg.name}.desktop`),
+    'utf8',
+  )
+  rmSync(dir, { recursive: true, force: true })
+  const exec = /^Exec=(.*)$/m.exec(entry)?.[1] ?? ''
+  const args = exec.split(' ')
+  check(
+    !switches.sandboxOff.some((name) => args.includes(`--${name}`)),
+    `the .desktop entry starts the app with no switch it refuses (Exec=${exec})`,
+  )
+  const wmClass = /^StartupWMClass=(.*)$/m.exec(entry)?.[1]
+  check(
+    wmClass !== undefined &&
+      wmClass === pkg.desktopName?.replace(/\.desktop$/, ''),
+    `StartupWMClass=${wmClass} matches desktopName in package.json`,
+  )
+}
+
+/**
  * The ad-hoc signature must cover the whole bundle, fuses included.
  * @param {string} bundle
  */
@@ -370,6 +402,7 @@ if (process.argv.includes('--appimage')) {
   check(existsSync(appImage), `${appImage} exists`)
   if (existsSync(appImage)) {
     console.log(`checking ${appImage}`)
+    checkDesktopEntry(appImage)
     await checkLaunch(appImage, resources)
   }
 }

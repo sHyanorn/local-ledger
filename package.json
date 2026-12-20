@@ -6,6 +6,7 @@
   "author": "Aaron Yang",
   "license": "MIT",
   "main": "./out/main/index.js",
+  "desktopName": "local-ledger.desktop",
   "engines": {
     "node": ">=24.12.0"
   },
