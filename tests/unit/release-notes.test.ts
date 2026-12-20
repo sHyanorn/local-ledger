@@ -68,3 +68,14 @@ describe('the release notes of a version that moves the schema', () => {
     },
   )
 })
+
+describe('the release notes of 0.5.0', () => {
+  const notes = releaseNotes(readFileSync('docs/TASKS.md', 'utf8'), '0.5.0')
+
+  it.each([
+    ['the overview’s backup notice', 'the overview says'],
+    ['amounts with a decimal comma', 'decimal comma'],
+  ])('name %s', (_, words) => {
+    expect(notes).toContain(words)
+  })
+})

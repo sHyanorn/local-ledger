@@ -229,6 +229,7 @@
 - Alternatives: building the Intel DMG on an arm64 runner (its self-test would then run under Rosetta, if at all); a third-party release action (the `gh` CLI on the runner does the same)
 - 2026-11-15: the main process build attaches no module comments. Rolldown's comment for electron-vite's worker import held the absolute path of the importing file, so `app.asar` differed between build paths. CI builds the unpacked app from a second path and compares `app.asar`
 - 2026-12-19: every release page had the same fixed text, so none said what its version changed, nor that 0.5.0 moves the database to schema version 11, which 0.4.1 cannot open. The final job now takes the notes from the version's section of `docs/TASKS.md` (`scripts/release-notes.mjs`), followed by the same text on verifying a download, and a version without a section fails it before the attestation and the draft; a dry run prints the notes. A release commit names the Unreleased section after its version and says there when the schema changes
+- 2026-12-20: the decimal comma option and the overview's backup notice sat under Unreleased while 0.5.0 was the next release, so its notes would have left them out. A tag now fails before anything is built while the Unreleased section of `docs/TASKS.md` lists a change, and a unit test checks that the notes of 0.5.0 name both
 
 ## D039 Migrating an existing ledger
 - Date: 2026-11-10
