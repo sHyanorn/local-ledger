@@ -55,6 +55,7 @@
 - Date: 2026-11-08
 - Decision: the main process exits at start when a switch in `src/main/switches.json` that turns the sandbox off, wholly or for some processes, is present. When packaged it also refuses the remote debugging switches, which would let another process drive the window over the DevTools protocol; the unpackaged build keeps them for Playwright. Playwright disables the sandbox for Electron on Linux unless `chromiumSandbox: true` is passed, so the e2e fixture passes it, and the suite asserts the sandbox at the OS level: seccomp and a separate user namespace on Linux, the `sandboxed` process metric elsewhere. CI lifts Ubuntu's user namespace restriction rather than disable the sandbox, and `npm run lint` fails on any file that uses a switch from the list
 - Note: Chromium refuses to start as root with the sandbox on, so local e2e runs need a non-root user. On Linux it also aborts by itself when the namespace sandbox is turned off and no setuid sandbox is installed
+- Update 2026-12-20: started from a file manager, a refused app printed its line where nobody saw it and closed. Unless it is a self-test, it now also shows an error box that names the switches and points to the README, once the app is ready, since Linux shows no box before; the debugging switches are removed first, so no port opens while the box waits. `tests/native/check-package.mjs` checks both on Linux
 
 ## D011 Supply chain pinning
 - Date: 2026-11-08

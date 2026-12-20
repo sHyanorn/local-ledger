@@ -54,12 +54,13 @@ jobs:
       - uses: ./.github/actions/install-electron
       # Ubuntu blocks unprivileged user namespaces, which the Chromium sandbox
       # needs; allow them so the app runs sandboxed as it does for users.
-      # The AppImage runtime loads FUSE 2, which Ubuntu 24.04 does not install.
+      # The AppImage runtime loads FUSE 2, which Ubuntu 24.04 does not install;
+      # the package checks close the app's error box with xdotool.
       - if: runner.os == 'Linux'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update
-          sudo apt-get install -y xvfb libfuse2t64 fuse3
+          sudo apt-get install -y xvfb libfuse2t64 fuse3 xdotool
       - name: End-to-end tests
         run: ${{ env.HEADLESS }} npm run test:e2e
       - name: Self-test of the unpackaged app

@@ -34,7 +34,7 @@ Download the installer for your system from [Releases](https://github.com/shyano
 
 **Windows.** The installer shows "Windows protected your PC" (Microsoft Defender SmartScreen). Click **More info**, check that the app is `local-ledger-…-setup.exe`, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned apps entirely and offers no way to allow just this one.
 
-**Linux.** Run `chmod +x local-ledger-*-linux-x64.AppImage`, then open the file. It needs FUSE 2, which Ubuntu 24.04 does not install: `sudo apt install libfuse2t64`.
+**Linux.** Run `chmod +x local-ledger-*-linux-x64.AppImage`, then open the file. It needs FUSE 2, which Ubuntu 24.04 does not install: `sudo apt install libfuse2t64`. If it says it cannot start because of `--no-sandbox`, see the Linux line under Limits.
 
 Help → Check for Updates… opens the Releases page.
 
@@ -77,7 +77,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 - Undoing an import keeps the transactions a later import also contained, provided that import added at least one new transaction. Imports made before version 0.2.0 kept no record of the rows they skipped as duplicates: undoing an earlier import still removes the transactions such an import also contained.
 - Budgets count one home currency; amounts in other currencies are listed, never converted.
 - There is no automatic update.
-- On Linux the app opens only where unprivileged user namespaces are allowed, since its sandbox needs them and it does not start without the sandbox ([D010](docs/DECISIONS.md#d010-the-chromium-sandbox-stays-on)). Ubuntu 23.10 and later restrict them by default.
+- On Linux the app opens only where unprivileged user namespaces are allowed, since its sandbox needs them and it does not start without the sandbox ([D010](docs/DECISIONS.md#d010-the-chromium-sandbox-stays-on)). Ubuntu 23.10 and later restrict them by default; there the app shows that it cannot start, and closes.
 - Excel and Numbers have not been tried with exported workbooks; LibreOffice opens them correctly.
 - The macOS translucent sidebar has not been seen on a real Mac.
 - A vault opened by version 0.2.0 no longer opens in 0.1.0: its database moves to schema version 8 and `vault.json` gains a checksum the older version refuses. Make a backup with 0.1.0 before upgrading.

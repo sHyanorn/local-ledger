@@ -21,7 +21,9 @@ import { join } from 'node:path'
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import pkg from '../../package.json' with { type: 'json' }
 import config from '../../electron-builder.ts'
+import switches from '../../src/main/switches.json' with { type: 'json' }
 import { networkRequests } from './net-log.mjs'
+import { refuse } from './refusal-box.mjs'
 
 const RELEASE = 'release'
 const SQLITE = 'node_modules/better-sqlite3-multiple-ciphers'
@@ -315,6 +317,29 @@ async function checkLaunch(executable, resources) {
 }
 
 /**
+ * Started from a file manager, the app has no terminal to print a refusal
+ * to, so on Linux it must show an error box, and open no debugging port
+ * while the box waits.
+ * @param {string} executable
+ */
+async function checkRefusalBox(executable) {
+  const refused = [switches.sandboxOff[0], switches.remoteDebugging[0]]
+  const result = await refuse(executable, [
+    `--${refused[0]}`,
+    `--${refused[1]}=0`,
+  ])
+  check(result.box, 'a refused start shows an error box')
+  check(
+    result.code === 1 &&
+      result.output.includes(
+        `Refusing to start with --${refused.join(', --')}.`,
+      ),
+    'once the box closes the app exits 1 with the refusal line',
+  )
+  check(!result.debugPort, 'no debugging port opens while the box waits')
+}
+
+/**
  * The ad-hoc signature must cover the whole bundle, fuses included.
  * @param {string} bundle
  */
@@ -336,6 +361,7 @@ await checkFuses(executable)
 checkFiles(resources)
 if (bundle) checkSignature(bundle)
 await checkLaunch(executable, resources)
+if (process.platform === 'linux') await checkRefusalBox(executable)
 if (process.argv.includes('--appimage')) {
   const appImage = join(
     RELEASE,

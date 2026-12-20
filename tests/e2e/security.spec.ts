@@ -416,10 +416,15 @@ for (const name of switches.sandboxOff) {
     const refusal = new RegExp(
       `Refusing to start with --${name}\\.|Rather than run without sandboxing`,
     )
-    const result = spawnSync(electronBinary, [`--${name}`, '.'], {
-      encoding: 'utf8',
-      timeout: 15_000,
-    })
+    // A self-test refuses without the error box, which would wait for a click.
+    const result = spawnSync(
+      electronBinary,
+      [`--${name}`, '--self-test', '.'],
+      {
+        encoding: 'utf8',
+        timeout: 15_000,
+      },
+    )
     expect(result.status).not.toBe(0)
     expect(`${result.stdout}${result.stderr}`).toMatch(refusal)
   })

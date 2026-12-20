@@ -73,12 +73,13 @@ jobs:
           test "${GITHUB_REF_NAME}" = "v${version}"
       - run: npm ci
       - uses: ./.github/actions/install-electron
-      # As in ci.yml: the sandbox's user namespaces, a display, and FUSE 2 for the AppImage.
+      # As in ci.yml: the sandbox's user namespaces, a display, FUSE 2 for the
+      # AppImage, and xdotool for the package checks.
       - if: runner.os == 'Linux'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update
-          sudo apt-get install -y xvfb libfuse2t64 fuse3
+          sudo apt-get install -y xvfb libfuse2t64 fuse3 xdotool
       - name: Self-test of the unpackaged app
         run: ${{ env.HEADLESS }} npm run test:native
       - name: Installers
