@@ -16,7 +16,7 @@ import {
 } from '../../../shared/money'
 import { formatDate } from './format'
 import { CategoryOptions } from './CategoryOptions'
-import { drafts, leftToAssign, splitLines, type LineDraft } from './splitting'
+import { drafts, splitLines, splitStatus, type LineDraft } from './splitting'
 import { useLedger } from './store'
 import { TransferField } from './TransferField'
 
@@ -88,7 +88,6 @@ export function TransactionDialog({
     )
   const blank = { categoryId: null, amount: '', note: '' }
   const total = parseAmount(amount)
-  const left = total === null ? null : leftToAssign(total, lines)
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -371,13 +370,7 @@ export function TransactionDialog({
               </button>
             </div>
             <p role="status" className="muted">
-              {left === null
-                ? ''
-                : left > 0
-                  ? `${formatAmount(left, currency)} left to assign.`
-                  : left < 0
-                    ? `${formatAmount(-left, currency)} over the amount.`
-                    : 'The lines match the amount.'}
+              {total === null ? '' : splitStatus(total, lines, currency)}
             </p>
           </fieldset>
         )}

@@ -4,6 +4,7 @@ import {
   drafts,
   leftToAssign,
   splitLines,
+  splitStatus,
   type LineDraft,
 } from '../../src/renderer/src/ledger/splitting'
 
@@ -28,6 +29,24 @@ describe('split lines in the dialog', () => {
     // A line that does not read yet counts as nothing.
     expect(leftToAssign(10000, [line('70'), line('abc'), line('-5')])).toBe(
       3000,
+    )
+  })
+
+  it('says the lines match the amount only when each has one', () => {
+    expect(splitStatus(10000, [line('70'), line('')], 'AUD')).toBe(
+      '$30.00 left to assign.',
+    )
+    expect(splitStatus(10000, [line('70'), line('40')], 'AUD')).toBe(
+      '$10.00 over the amount.',
+    )
+    expect(splitStatus(10000, [line('100'), line('')], 'AUD')).toBe(
+      'Enter an amount for each line.',
+    )
+    expect(splitStatus(10000, [line('100'), line('abc')], 'AUD')).toBe(
+      'Enter each line’s amount without a sign, such as 12.50.',
+    )
+    expect(splitStatus(10000, [line('70'), line('30')], 'AUD')).toBe(
+      'The lines match the amount.',
     )
   })
 

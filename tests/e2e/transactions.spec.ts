@@ -269,6 +269,11 @@ test('a transaction is split by keyboard, listed by each line, and made whole ag
   await expect(dialog.getByLabel('Category, line 3')).toBeFocused()
   await dialog.getByRole('button', { name: 'Remove line 3' }).click()
   await expect(dialog.getByRole('button', { name: 'Add Line' })).toBeFocused()
+  // Lines that reach the amount match it only once each has an amount.
+  await dialog.getByLabel('Amount, line 1').fill('100')
+  await dialog.getByLabel('Amount, line 2').fill('')
+  await expect(status).toHaveText('Enter an amount for each line.')
+  await dialog.getByLabel('Amount, line 1').fill('70')
   await dialog.getByLabel('Amount, line 2').fill('30')
   await expect(status).toHaveText('The lines match the amount.')
   await home.keyboard.press('Enter')

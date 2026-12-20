@@ -2,7 +2,12 @@
 // amount entered without a sign, as the transaction's is, and signed in its
 // direction when saved.
 import type { SplitLine } from '../../../shared/ledger'
-import { centsToDecimal, parseAmount } from '../../../shared/money'
+import {
+  centsToDecimal,
+  formatAmount,
+  parseAmount,
+  type Currency,
+} from '../../../shared/money'
 
 export interface LineDraft {
   categoryId: number | null
@@ -52,4 +57,17 @@ export function splitLines(
       note: line.note,
     })),
   }
+}
+
+/** What the lines leave or go over by, what a line lacks, or that they match. */
+export function splitStatus(
+  cents: number,
+  lines: readonly LineDraft[],
+  currency: Currency,
+) {
+  const left = leftToAssign(cents, lines)
+  if (left > 0) return `${formatAmount(left, currency)} left to assign.`
+  if (left < 0) return `${formatAmount(-left, currency)} over the amount.`
+  const ready = splitLines(lines, cents, false)
+  return 'problem' in ready ? ready.problem : 'The lines match the amount.'
 }
