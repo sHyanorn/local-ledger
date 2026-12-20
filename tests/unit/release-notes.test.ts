@@ -64,7 +64,11 @@ describe('the release notes of a version that moves the schema', () => {
   it.each(moves)(
     '%s says it moves the database to schema version %s',
     (version, schema) => {
-      expect(releaseNotes(tasks, version)).toContain(`schema version ${schema}`)
+      // A version not yet released has its lines under Unreleased, which its
+      // release commit names after it (D038).
+      expect(
+        releaseNotes(tasks, version) ?? releaseNotes(tasks, 'Unreleased'),
+      ).toContain(`schema version ${schema}`)
     },
   )
 })
