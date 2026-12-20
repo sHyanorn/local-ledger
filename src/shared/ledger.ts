@@ -12,6 +12,7 @@ import type {
 export type {
   AccountFields,
   CategoryFields,
+  SplitLine,
   TransactionCursor,
   TransactionFields,
   TransactionFilter,
@@ -26,6 +27,8 @@ export const NOTES_MAX = 2000
 export const SEARCH_MAX = 200
 /** Rows per page of transactions. */
 export const PAGE_MAX = 500
+/** The most lines a split transaction may have; it has at least 2 (D061). */
+export const SPLIT_LINES_MAX = 20
 
 export interface Account extends AccountFields {
   id: number

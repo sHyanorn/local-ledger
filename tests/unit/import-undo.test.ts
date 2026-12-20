@@ -171,6 +171,7 @@ describe('undoing an import', () => {
       description: 'Fake Shop 2',
       categoryId: null,
       notes: '',
+      lines: [],
     })
     const imported = importFile('first.csv', days(1, 2))
     expect(imported.statuses).toEqual(['new', 'possible'])
@@ -199,11 +200,11 @@ describe('undoing an import', () => {
       )
       .get() as Parameters<typeof updateTransaction>[1]
     // Another edit leaves it held.
-    updateTransaction(db, { ...kept, notes: 'fake note' })
+    updateTransaction(db, { ...kept, notes: 'fake note', lines: [] })
     expect(skips()).toBe(1)
 
     const savings = account('Fake Savings')
-    updateTransaction(db, { ...kept, notes: '', accountId: savings })
+    updateTransaction(db, { ...kept, notes: '', lines: [], accountId: savings })
     expect(skips()).toBe(0)
     // It is no longer second.csv's row, which is new again.
     expect(importFile('second.csv', days(3, 4)).count).toBe(1)
@@ -220,6 +221,7 @@ describe('undoing an import', () => {
       description: 'From Fake Everyday',
       categoryId: null,
       notes: '',
+      lines: [],
     })
     const links = () =>
       db.prepare('SELECT count(*) FROM transfer_members').pluck().get()

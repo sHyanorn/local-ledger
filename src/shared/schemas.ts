@@ -10,6 +10,7 @@ import {
   NOTES_MAX,
   PAGE_MAX,
   SEARCH_MAX,
+  SPLIT_LINES_MAX,
 } from './ledger'
 import { EXPORT_FORMATS } from './export'
 import { IDLE_LOCK_CHOICES } from './settings'
@@ -49,14 +50,45 @@ export const categoryFields = z.strictObject({
   parentId: id.nullable(),
 })
 
-export const transactionFields = z.strictObject({
+/** A part of a split transaction's amount, in a category of its own. */
+const splitLine = z.strictObject({
+  amountCents: cents,
+  categoryId: id.nullable(),
+  note: text(DESCRIPTION_MAX),
+})
+
+const transactionObject = z.strictObject({
   accountId: id,
   date,
   amountCents: cents,
   description: text(DESCRIPTION_MAX, 1),
+  /** Null for a split transaction, whose lines carry the categories. */
   categoryId: id.nullable(),
   notes: text(NOTES_MAX),
+  /** Empty, or 2 or more lines in the amount's direction that add up to it (D061). */
+  lines: z.array(splitLine).max(SPLIT_LINES_MAX),
 })
+
+/** Whether the lines, if any, split the amount: each a part of it, together all of it. */
+function splitsAmount({
+  amountCents,
+  categoryId,
+  lines,
+}: z.infer<typeof transactionObject>): boolean {
+  if (lines.length === 0) return true
+  return (
+    lines.length >= 2 &&
+    categoryId === null &&
+    lines.every(
+      (line) =>
+        line.amountCents !== 0 &&
+        Math.sign(line.amountCents) === Math.sign(amountCents),
+    ) &&
+    lines.reduce((sum, line) => sum + line.amountCents, 0) === amountCents
+  )
+}
+
+export const transactionFields = transactionObject.refine(splitsAmount)
 
 export const transactionFilter = z.strictObject({
   accountId: id.optional(),
@@ -122,7 +154,7 @@ export const schemas = {
   accountArchive: z.strictObject({ id, archived: z.boolean() }),
   accountBalance: z.strictObject({ id, date }),
   categoryUpdate: categoryFields.extend({ id }),
-  transactionUpdate: transactionFields.extend({ id }),
+  transactionUpdate: transactionObject.extend({ id }).refine(splitsAmount),
   transactionCategory: z.strictObject({ id, categoryId: id.nullable() }),
   importPreview: importRequest,
   importCommit: importRequest.extend({
@@ -182,6 +214,7 @@ export const schemas = {
 export type AccountFields = z.infer<typeof accountFields>
 export type CategoryFields = z.infer<typeof categoryFields>
 export type TransactionFields = z.infer<typeof transactionFields>
+export type SplitLine = z.infer<typeof splitLine>
 export type TransactionFilter = z.infer<typeof transactionFilter>
 export type TransactionCursor = z.infer<typeof transactionCursor>
 export type AmountColumns = z.infer<typeof amountColumns>

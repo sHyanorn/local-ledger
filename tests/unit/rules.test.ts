@@ -57,6 +57,7 @@ const transaction = (description: string, categoryId: number | null = null) => {
     description,
     categoryId,
     notes: '',
+    lines: [],
   })
   if (!result.ok) throw new Error('no transaction')
   return result.id
@@ -205,6 +206,7 @@ describe('applying', () => {
       description: 'Fake Transfer',
       categoryId: null,
       notes: '',
+      lines: [],
     })
     pairTransfers(db)
     expect(ruleReach(db, { pattern: 'fake transfer', match: 'is' })).toEqual({

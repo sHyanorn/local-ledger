@@ -62,6 +62,7 @@ const add = (
     description,
     categoryId: null,
     notes: '',
+    lines: [],
   })
   if (!result.ok) throw new Error('no transaction')
   return result.id
@@ -313,6 +314,7 @@ describe('evidence in the descriptions (D046)', () => {
       description: 'Fake Petrol Station',
       categoryId: fuel.id,
       notes: '',
+      lines: [],
     })
     if (!bought.ok) throw new Error('no transaction')
     const session = new ImportSession()
@@ -373,6 +375,7 @@ describe('a pair in the ledger', () => {
       description: 'Fake Transfer',
       categoryId: null,
       notes: 'note',
+      lines: [],
     }
     updateTransaction(db, fields)
     expect(links()).toHaveLength(1)

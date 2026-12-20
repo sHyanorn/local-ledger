@@ -145,6 +145,7 @@ ledgerTest(
         description: 'Fake After Backup',
         categoryId: null,
         notes: '',
+        lines: [],
       })
       return result.ok
     })

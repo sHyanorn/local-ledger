@@ -73,6 +73,7 @@ describe('ledger CSV', () => {
       description,
       categoryId: categoryName ? ids[categoryName]! : null,
       notes,
+      lines: [],
     })
     if (!result.ok) throw new Error('no transaction')
     return result.id

@@ -77,6 +77,7 @@ export function TransactionDialog({
         description,
         categoryId,
         notes,
+        lines: transaction?.lines ?? [],
       }
       let id = transaction?.id
       if (transaction) {

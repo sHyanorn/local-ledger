@@ -369,7 +369,13 @@ describe('data channels', () => {
     description: 'Fake purchase',
     categoryId: null,
     notes: '',
+    lines: [],
   }
+  const line = (amountCents: number, note = '') => ({
+    amountCents,
+    categoryId: null,
+    note,
+  })
 
   it('store text in composed form, so look-alike names collide', async () => {
     const handler = vi.fn(ok)
@@ -419,6 +425,38 @@ describe('data channels', () => {
     ['transactions:create', { ...transaction, notes: 'x'.repeat(2001) }],
     ['transactions:create', { ...transaction, amountCents: Number.NaN }],
     ['transactions:create', { ...transaction, extra: true }],
+    ['transactions:create', { ...transaction, lines: undefined }],
+    ['transactions:create', { ...transaction, lines: [line(-1250)] }],
+    [
+      'transactions:create',
+      {
+        ...transaction,
+        amountCents: -2100,
+        lines: Array.from({ length: 21 }, () => line(-100)),
+      },
+    ],
+    ['transactions:create', { ...transaction, lines: [line(-1250), line(0)] }],
+    ['transactions:create', { ...transaction, lines: [line(-1300), line(50)] }],
+    [
+      'transactions:create',
+      { ...transaction, lines: [line(-1000), line(-249)] },
+    ],
+    [
+      'transactions:create',
+      { ...transaction, categoryId: 1, lines: [line(-1000), line(-250)] },
+    ],
+    [
+      'transactions:create',
+      { ...transaction, lines: [line(-1000), line(-250, 'x'.repeat(501))] },
+    ],
+    [
+      'transactions:create',
+      { ...transaction, lines: [line(-1000), { ...line(-250), extra: 1 }] },
+    ],
+    [
+      'transactions:update',
+      { ...transaction, id: 1, lines: [line(-1000), line(-251)] },
+    ],
     ['transactions:page', { filter: {}, limit: 501 }],
     ['transactions:page', { filter: { category: 'all' }, limit: 10 }],
     ['transactions:page', { filter: { text: 'x'.repeat(201) }, limit: 10 }],
@@ -433,6 +471,25 @@ describe('data channels', () => {
       /^invalid-argument$/,
     )
     expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('accept a split of up to 20 lines that add up to its amount', async () => {
+    const handler = vi.fn(ok)
+    const lines = Array.from({ length: 20 }, () => line(-100))
+    lines[0] = line(-100, '  Fake bread  ')
+    await dispatchTo(
+      'transactions:create',
+      handler,
+    )({
+      ...transaction,
+      amountCents: -2000,
+      lines,
+    })
+    expect(handler).toHaveBeenCalledWith({
+      ...transaction,
+      amountCents: -2000,
+      lines: [line(-100, 'Fake bread'), ...lines.slice(1)],
+    })
   })
 
   it('accept a page request for uncategorized transactions', async () => {

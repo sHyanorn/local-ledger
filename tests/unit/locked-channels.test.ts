@@ -53,6 +53,7 @@ const transaction = {
   description: 'Fake',
   categoryId: null,
   notes: '',
+  lines: [],
 }
 const request: Payload<'import:preview'> = {
   id: '00000000-0000-4000-8000-000000000000',

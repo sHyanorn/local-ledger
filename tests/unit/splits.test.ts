@@ -11,6 +11,9 @@ import { categoryTrend, reportData } from '../../src/main/ledger/reports'
 import {
   createTransaction,
   deleteTransaction,
+  pageTransactions,
+  setTransactionCategory,
+  updateTransaction,
 } from '../../src/main/ledger/transactions'
 import { linkTransfer } from '../../src/main/ledger/transfers'
 import type { Db } from '../../src/main/vault/database'
@@ -38,11 +41,19 @@ const category = (name: string, parent?: string) => {
   if (!result.ok) throw new Error('no category')
   return result.id
 }
+/** Lines as amount and category name; a split transaction has no category. */
+type Lines = [number, string | null][]
+const toLines = (lines: Lines) =>
+  lines.map(([amountCents, name]) => ({
+    amountCents,
+    categoryId: name ? ids[name]! : null,
+    note: '',
+  }))
 const add = (
   date: string,
   amountCents: number,
   description: string,
-  categoryName: string | null,
+  category: string | null | Lines,
   accountName = 'everyday',
 ) => {
   const result = createTransaction(db, {
@@ -50,23 +61,17 @@ const add = (
     date,
     amountCents,
     description,
-    categoryId: categoryName ? ids[categoryName]! : null,
+    categoryId: typeof category === 'string' ? ids[category]! : null,
     notes: '',
+    lines: Array.isArray(category) ? toLines(category) : [],
   })
   if (!result.ok) throw new Error('no transaction')
   return result.id
 }
-/** Splits a transaction as the database holds it: lines, and no category of its own. */
-const split = (id: number, lines: [number, string | null][]) => {
-  db.prepare('UPDATE transactions SET category_id = NULL WHERE id = ?').run(id)
-  const insert = db.prepare(
-    `INSERT INTO split_lines (transaction_id, position, amount_cents, category_id)
-     VALUES (?, ?, ?, ?)`,
-  )
-  lines.forEach(([cents, name], index) =>
-    insert.run(id, index + 1, cents, name ? ids[name]! : null),
-  )
-}
+const row = (id: number) =>
+  pageTransactions(db, { filter: {}, limit: 100 }).rows.find(
+    (transaction) => transaction.id === id,
+  )!
 const lineCount = (id: number) =>
   db
     .prepare('SELECT count(*) FROM split_lines WHERE transaction_id = ?')
@@ -83,24 +88,36 @@ beforeEach(() => {
   ids.household = category('Fake Household')
   ids.salary = category('Fake Salary')
 
-  ids.woolworths = add('2026-05-03', -10000, 'FAKE WOOLWORTHS', 'groceries')
-  split(ids.woolworths, [
+  ids.woolworths = add('2026-05-03', -10000, 'FAKE WOOLWORTHS', [
     [-7000, 'groceries'],
     [-3000, 'household'],
   ])
   add('2026-05-04', -4000, 'FAKE COLES', 'groceries')
-  ids.target = add('2026-05-05', -6000, 'FAKE TARGET', 'household')
-  split(ids.target, [
+  ids.target = add('2026-05-05', -6000, 'FAKE TARGET', [
     [-4500, 'household'],
     [-1500, null],
   ])
   add('2026-05-06', 1000, 'FAKE REFUND', 'household')
   add('2026-05-01', 300000, 'FAKE PAYROLL', 'salary')
-  const out = add('2026-05-07', -50000, 'FAKE TRANSFER OUT', null)
-  const into = add('2026-05-07', 50000, 'FAKE TRANSFER IN', null, 'savings')
-  expect(linkTransfer(db, out, into)).toEqual({ ok: true })
+  ids.out = add('2026-05-07', -50000, 'FAKE TRANSFER OUT', null)
+  ids.into = add('2026-05-07', 50000, 'FAKE TRANSFER IN', null, 'savings')
+  expect(linkTransfer(db, ids.out, ids.into)).toEqual({ ok: true })
 })
-afterEach(() => temp.dispose())
+afterEach(() => {
+  // Whatever a test did, every split transaction still holds together.
+  const broken = db
+    .prepare(
+      `SELECT t.id FROM transactions t JOIN split_lines s ON s.transaction_id = t.id
+       GROUP BY t.id
+       HAVING count(*) < 2 OR sum(s.amount_cents) <> t.amount_cents
+         OR t.category_id IS NOT NULL
+         OR t.id IN (SELECT id FROM transfer_members)
+         OR min(s.amount_cents * t.amount_cents) <= 0`,
+    )
+    .all()
+  expect(broken).toEqual([])
+  temp.dispose()
+})
 
 // Every figure below is summed by hand from the rows above.
 describe('a split transaction', () => {
@@ -174,5 +191,124 @@ describe('a split transaction', () => {
     // The refund is uncategorized money in now, which counts as income.
     expect(report.incomeCents).toBe(300000 + 1000)
     expect(report.spendingCents).toBe(11000 + 3000 + 4500 + 1500)
+  })
+})
+
+describe('saving lines', () => {
+  const edited = (id: number) =>
+    db.prepare('SELECT edited FROM transactions WHERE id = ?').pluck().get(id)
+  const fieldsOf = (id: number) => {
+    const { accountId, date, amountCents, description, categoryId, notes } =
+      row(id)
+    return { id, accountId, date, amountCents, description, categoryId, notes }
+  }
+
+  it('gives a transaction back with its lines in order', () => {
+    expect(row(ids.woolworths!)).toMatchObject({
+      amountCents: -10000,
+      categoryId: null,
+      lines: toLines([
+        [-7000, 'groceries'],
+        [-3000, 'household'],
+      ]),
+    })
+    expect(row(ids.out!).lines).toEqual([])
+  })
+
+  it('replaces the lines, with a new amount or none', () => {
+    const lines = [
+      { amountCents: -9000, categoryId: ids.groceries!, note: 'Fake bread' },
+      { amountCents: -2000, categoryId: null, note: '' },
+      { amountCents: -1000, categoryId: ids.household!, note: '' },
+    ]
+    const fields = { ...fieldsOf(ids.woolworths!), amountCents: -12000 }
+    expect(updateTransaction(db, { ...fields, lines })).toEqual({ ok: true })
+    expect(row(ids.woolworths!)).toMatchObject({ amountCents: -12000, lines })
+    // An empty note is stored as none, as an empty transaction note is.
+    expect(
+      db
+        .prepare('SELECT count(*) FROM split_lines WHERE note IS NULL')
+        .pluck()
+        .get(),
+    ).toBe(2 + 2)
+
+    const unsplit = { ...fields, categoryId: ids.groceries!, lines: [] }
+    expect(updateTransaction(db, unsplit)).toEqual({ ok: true })
+    expect(row(ids.woolworths!)).toMatchObject({
+      categoryId: ids.groceries,
+      lines: [],
+    })
+    expect(lineCount(ids.woolworths!)).toBe(0)
+  })
+
+  it('counts new lines as an edit, and the same lines as none', () => {
+    const fields = { ...fieldsOf(ids.target!), lines: row(ids.target!).lines }
+    expect(updateTransaction(db, fields)).toEqual({ ok: true })
+    expect(edited(ids.target!)).toBe(0)
+    const [first, second] = fields.lines
+    const moved = [first!, { ...second!, categoryId: ids.household! }]
+    expect(updateTransaction(db, { ...fields, lines: moved })).toEqual({
+      ok: true,
+    })
+    expect(edited(ids.target!)).toBe(1)
+  })
+
+  it('takes no category of its own outside the lines', () => {
+    expect(setTransactionCategory(db, ids.woolworths!, ids.food!)).toEqual({
+      ok: false,
+      reason: 'not-found',
+    })
+    expect(row(ids.woolworths!).categoryId).toBeNull()
+  })
+
+  it('stops being a transfer when given lines', () => {
+    const lines = toLines([
+      [-20000, 'household'],
+      [-30000, null],
+    ])
+    expect(updateTransaction(db, { ...fieldsOf(ids.out!), lines })).toEqual({
+      ok: true,
+    })
+    expect(row(ids.out!).transferAccountId).toBeNull()
+    expect(row(ids.into!).transferAccountId).toBeNull()
+  })
+
+  it('saves nothing when a line’s category is gone', () => {
+    const lines = toLines([
+      [-500, 'household'],
+      [-500, null],
+    ])
+    lines[1]!.categoryId = 999
+    const fields = {
+      accountId: ids.everyday!,
+      date: '2026-05-08',
+      amountCents: -1000,
+      description: 'FAKE KMART',
+      categoryId: null,
+      notes: '',
+      lines,
+    }
+    const count = () =>
+      db.prepare('SELECT count(*) FROM transactions').pluck().get()
+    const before = count()
+    expect(createTransaction(db, fields)).toEqual({
+      ok: false,
+      reason: 'not-found',
+    })
+    expect(count()).toBe(before)
+    expect(
+      updateTransaction(db, {
+        ...fieldsOf(ids.woolworths!),
+        amountCents: -1000,
+        lines,
+      }),
+    ).toEqual({ ok: false, reason: 'not-found' })
+    expect(row(ids.woolworths!)).toMatchObject({
+      amountCents: -10000,
+      lines: toLines([
+        [-7000, 'groceries'],
+        [-3000, 'household'],
+      ]),
+    })
   })
 })

@@ -59,6 +59,7 @@ const add = (
     description,
     categoryId,
     notes: '',
+    lines: [],
   })
   if (!result.ok) throw new Error('no transaction')
 }

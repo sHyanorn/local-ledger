@@ -47,7 +47,7 @@ ledgerTest(
       const all = await accounts.list()
       const id = (name: string) =>
         all.find((account) => account.name === name)!.id
-      const base = { categoryId: null, notes: '' }
+      const base = { categoryId: null, notes: '', lines: [] }
       await transactions.create({
         ...base,
         accountId: id('Everyday'),

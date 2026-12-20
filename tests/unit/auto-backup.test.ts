@@ -180,6 +180,7 @@ it('a lock saves a backup that opens with the password and holds the ledger', as
     description: 'Fake Groceries',
     categoryId: null,
     notes: '',
+    lines: [],
   })
   expect(vault.lock()).toBe(true)
   // Nothing is written before lock() returns.

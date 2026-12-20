@@ -260,6 +260,7 @@ ledgerTest(
           description: marker,
           categoryId: null,
           notes: '',
+          lines: [],
         })
       },
       [marker, month] as const,

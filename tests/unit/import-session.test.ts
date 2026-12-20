@@ -54,6 +54,7 @@ const manual = (
     description,
     categoryId: null,
     notes: '',
+    lines: [],
   })
   if (!result.ok) throw new Error('no transaction')
   return result.id
@@ -1353,6 +1354,7 @@ describe('import history', () => {
       ...second,
       categoryId: null,
       notes: '',
+      lines: [],
     })
     setTransactionCategory(db, ids[2]!, null)
     // A note alone is a change.
@@ -1366,6 +1368,7 @@ describe('import history', () => {
       ...third,
       categoryId: null,
       notes: 'Fake note',
+      lines: [],
     })
 
     expect(listBatches(db)).toMatchObject([

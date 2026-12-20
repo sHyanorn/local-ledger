@@ -3,6 +3,8 @@
 import type { Created, Outcome } from '../../shared/ipc'
 import type {
   CurrencyTotal,
+  SplitLine,
+  Transaction,
   TransactionCursor,
   TransactionFields,
   TransactionFilter,
@@ -91,14 +93,56 @@ export function pageTransactions(
        ORDER BY t.date DESC, t.id DESC
        LIMIT ?`,
     )
-    .all(...params, limit + 1) as TransactionPage['rows']
+    .all(...params, limit + 1) as Omit<Transaction, 'lines'>[]
   const more = rows.length > limit
   if (more) rows.pop()
   const last = rows.at(-1)
+  const lines = linesOf(
+    db,
+    rows.map((row) => row.id),
+  )
   return {
-    rows,
+    rows: rows.map((row) => ({ ...row, lines: lines.get(row.id) ?? [] })),
     next: more && last ? { date: last.date, id: last.id } : null,
   }
+}
+
+/** The lines of these transactions that are split, in order, by transaction. */
+function linesOf(db: Db, ids: readonly number[]): Map<number, SplitLine[]> {
+  const byId = new Map<number, SplitLine[]>()
+  if (ids.length === 0) return byId
+  const rows = db
+    .prepare(
+      `SELECT transaction_id AS id, amount_cents AS amountCents,
+         category_id AS categoryId, ifnull(note, '') AS note
+       FROM split_lines
+       WHERE transaction_id IN (${ids.map(() => '?').join(', ')})
+       ORDER BY transaction_id, position`,
+    )
+    .all(...ids) as ({ id: number } & SplitLine)[]
+  for (const { id, ...line } of rows) {
+    const list = byId.get(id) ?? []
+    list.push(line)
+    byId.set(id, list)
+  }
+  return byId
+}
+
+/** Writes a transaction's lines, in the SQLite transaction that writes it. */
+function insertLines(db: Db, id: number, lines: readonly SplitLine[]): void {
+  const insert = db.prepare(
+    `INSERT INTO split_lines (transaction_id, position, amount_cents, category_id, note)
+     VALUES (?, ?, ?, ?, ?)`,
+  )
+  lines.forEach((line, index) =>
+    insert.run(
+      id,
+      index + 1,
+      line.amountCents,
+      line.categoryId,
+      line.note === '' ? null : line.note,
+    ),
+  )
 }
 
 /** Totals of the matching transactions, one per currency. */
@@ -118,26 +162,31 @@ export function totalTransactions(
     .all(...params) as CurrencyTotal[]
 }
 
-const row = (fields: TransactionFields) => ({
+const row = ({ lines, ...fields }: TransactionFields) => ({
   ...fields,
   notes: fields.notes === '' ? null : fields.notes,
+  split: lines.length > 0 ? 1 : 0,
 })
 
-/** Fails with not-found when the account or category is gone. */
+/** Fails with not-found when the account or a category is gone. */
 export function createTransaction(
   db: Db,
   fields: TransactionFields,
 ): Created<'not-found'> {
-  return orNotFound(() => {
-    const { lastInsertRowid } = db
-      .prepare(
-        `INSERT INTO transactions
-           (account_id, date, amount_cents, description, category_id, notes)
-         VALUES (@accountId, @date, @amountCents, @description, @categoryId, @notes)`,
-      )
-      .run(row(fields))
-    return { ok: true, id: Number(lastInsertRowid) }
-  })
+  return orNotFound(() =>
+    db.transaction(() => {
+      const { lastInsertRowid } = db
+        .prepare(
+          `INSERT INTO transactions
+             (account_id, date, amount_cents, description, category_id, notes)
+           VALUES (@accountId, @date, @amountCents, @description, @categoryId, @notes)`,
+        )
+        .run(row(fields))
+      const id = Number(lastInsertRowid)
+      insertLines(db, id, fields.lines)
+      return { ok: true as const, id }
+    })(),
+  )
 }
 
 export function updateTransaction(
@@ -145,15 +194,25 @@ export function updateTransaction(
   { id, ...fields }: TransactionFields & { id: number },
 ): Outcome<'not-found'> {
   return orNotFound(() => {
-    const values = { id, ...row(fields) }
-    // A new amount or account means it is no longer that transfer.
+    const before = linesOf(db, [id]).get(id) ?? []
+    const same =
+      before.length === fields.lines.length &&
+      before.every(
+        (line, index) =>
+          line.amountCents === fields.lines[index]?.amountCents &&
+          line.categoryId === fields.lines[index]?.categoryId &&
+          line.note === fields.lines[index]?.note,
+      )
+    const values = { id, ...row(fields), linesChanged: same ? 0 : 1 }
+    // A new amount or account means it is no longer that transfer; nor is
+    // a transfer split.
     const unpair = db.prepare(
       `DELETE FROM transfer_links
        WHERE status = 'confirmed' AND (out_id = @id OR in_id = @id)
-         AND EXISTS (
+         AND (@split OR EXISTS (
            SELECT 1 FROM transactions WHERE id = @id
              AND (amount_cents IS NOT @amountCents
-               OR account_id IS NOT @accountId))`,
+               OR account_id IS NOT @accountId)))`,
     )
     // Nor is it the row a later import of its old account left out.
     const unhold = db.prepare(
@@ -173,12 +232,17 @@ export function updateTransaction(
              OR date IS NOT @date OR amount_cents IS NOT @amountCents
              OR description IS NOT @description
              OR category_id IS NOT @categoryId OR notes IS NOT @notes
+             OR @linesChanged
          WHERE id = @id`,
     )
     const { changes } = db.transaction(() => {
       unpair.run(values)
       unhold.run(values)
-      return update.run(values)
+      // The old lines go first: the database keeps a split amount fixed.
+      db.prepare('DELETE FROM split_lines WHERE transaction_id = ?').run(id)
+      const result = update.run(values)
+      if (result.changes > 0) insertLines(db, id, fields.lines)
+      return result
     })()
     return found(changes)
   })
@@ -194,7 +258,9 @@ export function setTransactionCategory(
       .prepare(
         `UPDATE transactions SET category_id = @categoryId,
            edited = edited OR category_id IS NOT @categoryId
-         WHERE id = @id`,
+         WHERE id = @id
+           -- A split transaction's categories are its lines'.
+           AND NOT EXISTS (SELECT 1 FROM split_lines WHERE transaction_id = @id)`,
       )
       .run({ id, categoryId })
     return found(changes)

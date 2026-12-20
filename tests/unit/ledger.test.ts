@@ -67,6 +67,7 @@ const transaction = (
       description: 'Fake purchase',
       categoryId: null,
       notes: '',
+      lines: [],
       ...fields,
     }),
   )
@@ -354,6 +355,7 @@ describe('transactions', () => {
       description: 'Fake purchase',
       categoryId: null,
       notes: '',
+      lines: [],
       currency: 'CNY',
       transferAccountId: null,
     })
@@ -532,6 +534,7 @@ describe('transactions', () => {
       description: 'Fake',
       categoryId: null,
       notes: '',
+      lines: [],
     }
     expect(createTransaction(db, { ...fields, accountId: 99 })).toEqual({
       ok: false,
@@ -560,6 +563,7 @@ describe('transactions', () => {
         description: 'Fake refund',
         categoryId: food,
         notes: 'fake note',
+        lines: [],
       }),
     ).toEqual({ ok: true })
     expect(
@@ -585,6 +589,7 @@ describe('transactions', () => {
         description: 'Fake',
         categoryId: null,
         notes: '',
+        lines: [],
       }),
     ).toEqual({ ok: false, reason: 'not-found' })
   })

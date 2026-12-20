@@ -179,6 +179,7 @@ ledgerTest(
         description: 'Fake Coffee',
         categoryId: null,
         notes: '',
+        lines: [],
       })
     }, accountId)
     const path = testInfo.outputPath('bus.csv')

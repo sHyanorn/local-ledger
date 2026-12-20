@@ -111,6 +111,7 @@ test('an account that gained transactions since the page loaded is not deleted',
       description: 'Fake Kiosk',
       categoryId: null,
       notes: '',
+      lines: [],
     })
   })
   await home.getByRole('button', { name: 'Delete Account…' }).click()

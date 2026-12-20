@@ -88,6 +88,7 @@ describe('settings', () => {
         description: 'Fake',
         categoryId: food.id,
         notes: '',
+        lines: [],
       })
     }
     setBudget(db, { categoryId: food.id, month: '2026-05', amountCents: 4000 })
