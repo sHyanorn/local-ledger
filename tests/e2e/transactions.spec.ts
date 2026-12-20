@@ -280,11 +280,16 @@ test('a transaction is split by keyboard, listed by each line, and made whole ag
   })
   await expect(cell).toHaveText('Split · 2 lines')
   await expect(added).toContainText('-$100.00')
-  // Under a category, the row shows its part there.
+  // Under a category, the row shows its part there, and says of what.
   await home
     .getByLabel('Category', { exact: true })
     .selectOption({ label: 'Shopping › Household' })
   await expect(added.locator('.amount')).toHaveText('-$30.00')
+  await expect(
+    added.getByRole('button', {
+      name: 'Split · part of -$100.00: Fake Split Shop',
+    }),
+  ).toHaveText('Split · part of -$100.00')
   await home.getByLabel('Category', { exact: true }).selectOption('')
 
   // Made whole, it takes its first line's category.

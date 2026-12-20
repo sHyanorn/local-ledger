@@ -181,7 +181,11 @@ function CategoryCell({
   }
 
   if (row.lines.length > 0) {
-    const shown = `Split · ${row.lines.length} lines`
+    // Under a category filter the row's amount is its part there (D061).
+    const shown =
+      row.categoryCents === undefined
+        ? `Split · ${row.lines.length} lines`
+        : `Split · part of ${formatAmount(row.amountCents, row.currency)}`
     return (
       <button
         type="button"
