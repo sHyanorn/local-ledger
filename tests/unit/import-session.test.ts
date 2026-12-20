@@ -1140,6 +1140,36 @@ describe('the balance check', () => {
     },
   )
 
+  it('offers no opening balance to an account with a row that does not read', () => {
+    const everyday = opening(0)
+    // Newest first; the oldest row's amount does not read.
+    const data = bytes(
+      [
+        '29/05/2026,"-15.26","FAKE MARKET","+934.74"',
+        '28/05/2026,"+2000.00","Salary FAKE EMPLOYER","+950.00"',
+        '27/05/2026,"-50.00 X","FAKE SHOP","-1050.00"',
+      ].join('\r\n'),
+    )
+    const session = new ImportSession()
+    const { file, preview } = previewed(session, data, everyday)
+    expect(preview.errors).toHaveLength(1)
+    expect(preview.balances).toEqual([
+      { ...check(everyday, '2026-05-29', 93474, 0), openingCents: null },
+    ])
+    // The vault host sets only an opening balance it offers.
+    expect(
+      session.commit(db, {
+        ...request(file, everyday),
+        selected: preview.rows.map((row) => row.index),
+        openings: [everyday],
+      }),
+    ).toMatchObject({
+      ok: true,
+      balances: [check(everyday, '2026-05-29', 93474, 198474)],
+    })
+    expect(openingOf(everyday)).toBe(0)
+  })
+
   it('keeps an empty account’s opening balance unless asked', () => {
     const everyday = opening(0)
     expect(imported(statement(10000, first), everyday)).toEqual([

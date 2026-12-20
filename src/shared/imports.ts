@@ -108,7 +108,8 @@ export interface PreviewRow {
 export interface PreviewBalance extends BalanceCheck {
   /**
    * The bank's balance before the file's first row, offered as the opening
-   * balance of an account with no transactions and none; otherwise null.
+   * balance of an account with no transactions and none when every row of
+   * the file for it reads; otherwise null.
    */
   openingCents: number | null
 }

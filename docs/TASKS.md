@@ -87,6 +87,7 @@
 - [x] After an import, the ledger's balance is compared with the closing balance a CommBank, NAB, Westpac, OFX or QFX file states (D054, D059)
 - [x] The import page shows the balance check for the selected rows before Import (D055)
 - [x] A first import into an empty account can set its opening balance from the file, and undoing the import puts back the one it replaced unless the user has changed it since (D055)
+- [x] No opening balance is offered for an account the file gives a row that cannot be read, since it would take in that row (D055)
 - [x] Check Balance… compares an account's balance with one the user types for a date (D054)
 - [x] Export every transaction of every account to one CSV file (D056)
 - [x] Automatic backups to a chosen folder at each lock that follows a change, keeping the newest 20 (D057)

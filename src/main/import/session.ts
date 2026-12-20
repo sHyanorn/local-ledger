@@ -51,6 +51,8 @@ type Incoming = IncomingRow & { line: number }
 interface Read {
   incoming: Incoming[]
   errors: RowError[]
+  /** The accounts given a row that cannot be imported. */
+  unreadable: Set<number>
   /** The bank's balance for each account, for files that state one. */
   stated: StatedBalance[]
 }
@@ -127,7 +129,8 @@ function readCsv(
   const keyOf = (line: number) =>
     column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
 
-  const { rows, errors } = applyMapping(table, mapping, read.delimiter)
+  const { rows, errors: all } = applyMapping(table, mapping, read.delimiter)
+  const errors = all.filter((error) => accountOf(keyOf(error.line)) !== null)
   const incoming: Incoming[] = []
   rows.forEach((row, index) => {
     const accountId = accountOf(keyOf(row.line))
@@ -143,7 +146,8 @@ function readCsv(
   })
   return {
     incoming,
-    errors: errors.filter((error) => accountOf(keyOf(error.line)) !== null),
+    errors,
+    unreadable: new Set(errors.map((error) => accountOf(keyOf(error.line))!)),
     stated:
       balanceColumn === null
         ? []
@@ -172,16 +176,20 @@ function readOfxRows(
 ): Read {
   const incoming: Incoming[] = []
   const errors: RowError[] = []
+  const unreadable = new Set<number>()
   for (const row of rows) {
     const accountId = accountOf(row.key)
     if (accountId === null) continue
     const read = readOfxRow(row, currencyOf(accountId) ?? '')
-    if ('problem' in read) errors.push(read)
-    else incoming.push({ ...read, index: incoming.length, accountId })
+    if ('problem' in read) {
+      errors.push(read)
+      unreadable.add(accountId)
+    } else incoming.push({ ...read, index: incoming.length, accountId })
   }
   return {
     incoming,
     errors,
+    unreadable,
     stated: [...balances].flatMap(
       ([key, { date, cents, currency }]): StatedBalance[] => {
         const accountId = accountOf(key)
@@ -339,14 +347,15 @@ export class ImportSession {
 
     const accountOf = (key: string) => targets.get(key) ?? null
     const currencies = new Map(known.map(({ id, currency }) => [id, currency]))
-    const { incoming, errors, stated } =
+    const { incoming, errors, unreadable, stated } =
       source.kind === 'ofx'
         ? readOfxRows(source, accountOf, (id) => currencies.get(id))
         : readCsv(source, request.mapping, accountOf)
     const classified = classify(db, incoming)
     const rules = listRules(db)
     // An account with no transactions and no opening balance may take the
-    // bank's balance before the file as its opening balance.
+    // bank's balance before the file as its opening balance, unless a row
+    // of the file for it cannot be read: that balance would take it in.
     const empty = db
       .prepare<[number], number>(
         `SELECT 1 FROM accounts a
@@ -358,7 +367,10 @@ export class ImportSession {
       ({ openingCents, ...bank }): PreviewBalance[] => {
         const ledgerCents = balanceOn(db, bank.accountId, bank.date)
         if (ledgerCents === null) return []
-        const offered = openingCents !== 0 && empty.get(bank.accountId)
+        const offered =
+          openingCents !== 0 &&
+          !unreadable.has(bank.accountId) &&
+          empty.get(bank.accountId)
         return [
           { ...bank, ledgerCents, openingCents: offered ? openingCents : null },
         ]

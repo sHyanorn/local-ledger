@@ -691,6 +691,39 @@ describe('the balance check', () => {
     ).toMatchObject({ ok: true, balances: [check(card, '2026-05-31', -42160)] })
   })
 
+  // The bank's balance before the file would take in the rows left out.
+  it.each([
+    ['amounts and a date that do not read', 'edge.ofx', 'bank', 10000],
+    ['a row in USD', 'card-211.ofx', 'credit', -42160],
+  ] as const)(
+    'offers no opening balance to an account with %s',
+    (_, name, type, bankCents) => {
+      const account = newAccount('Fake Statement', type)
+      const { preview: shown } = preview(sample(name), { '': account })
+      expect(shown.errors.length).toBeGreaterThan(0)
+      expect(shown.balances).toEqual([
+        { ...check(account, '2026-05-31', bankCents, 0), openingCents: null },
+      ])
+    },
+  )
+
+  it('offers the opening balance still to an account of the file whose rows all read', () => {
+    const savings = newAccount('Fake Savings', 'savings')
+    const card = newAccount('Fake Card', 'credit')
+    const text = sample('two-accounts.qfx')
+      .toString('latin1')
+      .replace('<TRNAMT>-60.00', '<TRNAMT>-60.00 X')
+    const { preview: shown } = preview(latin1(text), {
+      '87654321': savings,
+      '5555': card,
+    })
+    expect(shown.errors).toHaveLength(1)
+    expect(shown.balances).toEqual([
+      { ...check(savings, '2026-05-31', 180734, 0), openingCents: 200000 },
+      { ...check(card, '2026-05-31', -6960, 0), openingCents: null },
+    ])
+  })
+
   it('checks nothing for a statement without a closing balance, or in another currency', () => {
     const everyday = newAccount('Fake Everyday', 'bank')
     const data = bytes(statement([row('20260501', '-4.50', 'F1')]))

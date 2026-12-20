@@ -331,6 +331,7 @@
 ## D055 The balance check before an import, and an opening balance from the file
 - Date: 2026-12-18
 - Decision: the comparison of D054 came only after Import, while the user decides on the likely duplicates the import page leaves unselected, and a first import into a new account showed a difference equal to the bank's balance before the file. The import page now shows, for each account a file states a balance for, the sentence the notice gives after Import, as if the selected rows were imported, and updates it as rows are selected or cleared. When the account has no transactions and no opening balance, and the bank's balance before the file's first row is not zero, the page offers, unselected, to set the account's opening balance to that balance so the balance matches the bank's; chosen, Import sets it in the same transaction as the rows. Undoing the import puts back the opening balance it replaced, which the import records in `import_openings` (schema version 10), unless the user has changed the account's opening balance since
+- Update 2026-12-20: the bank's balance before the file is its stated balance less the rows read, so a row that did not read, such as a card's row in another currency, went into the opening balance offered, and the check then showed a match with that row missing. The page no longer offers an opening balance to an account the file gives a row that cannot be read; the bank's and the ledger's balances still show
 
 ## D056 Exporting every transaction as CSV
 - Date: 2026-12-18
