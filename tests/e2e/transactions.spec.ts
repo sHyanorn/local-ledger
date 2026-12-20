@@ -229,6 +229,85 @@ test('a row recategorized out of the category shown leaves the list, and the tot
   await expect(rows(home).first()).not.toContainText(description ?? '')
 })
 
+test('a transaction is split by keyboard, listed by each line, and made whole again', async ({
+  home,
+}) => {
+  await sidebar(home)
+    .getByRole('button', { name: /^Everyday/ })
+    .click()
+  await home.getByRole('button', { name: 'Add Transaction' }).click()
+  const dialog = home.getByRole('dialog', { name: 'New Transaction' })
+  const status = dialog.getByRole('status')
+  await dialog.getByLabel('Description').fill('Fake Split Shop')
+  await dialog.getByLabel('Amount').fill('100')
+  await dialog
+    .getByLabel('Category')
+    .selectOption({ label: 'Food › Groceries' })
+  await dialog.getByRole('button', { name: 'Split' }).click()
+  // The first line keeps the category; the keyboard goes on at its amount.
+  await expect(
+    dialog.getByLabel('Category, line 1').locator('option:checked'),
+  ).toHaveText('Food › Groceries')
+  await expect(dialog.getByLabel('Amount, line 1')).toBeFocused()
+  await home.keyboard.type('70')
+  await expect(status).toHaveText('$30.00 left to assign.')
+  await home.keyboard.press('Tab')
+  await expect(dialog.getByLabel('Note, line 1')).toBeFocused()
+  await home.keyboard.press('Tab')
+  const second = dialog.getByLabel('Category, line 2')
+  await expect(second).toBeFocused()
+  await second.selectOption({ label: 'Shopping › Household' })
+  await home.keyboard.press('Tab')
+  await home.keyboard.type('40')
+  await expect(status).toHaveText('$10.00 over the amount.')
+  await home.keyboard.press('Enter')
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'The lines must add up to the amount.',
+  )
+
+  await dialog.getByRole('button', { name: 'Add Line' }).click()
+  await expect(dialog.getByLabel('Category, line 3')).toBeFocused()
+  await dialog.getByRole('button', { name: 'Remove line 3' }).click()
+  await expect(dialog.getByRole('button', { name: 'Add Line' })).toBeFocused()
+  await dialog.getByLabel('Amount, line 2').fill('30')
+  await expect(status).toHaveText('The lines match the amount.')
+  await home.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+
+  const added = rows(home).filter({ hasText: 'Fake Split Shop' })
+  const cell = added.getByRole('button', {
+    name: 'Split · 2 lines: Fake Split Shop',
+  })
+  await expect(cell).toHaveText('Split · 2 lines')
+  await expect(added).toContainText('-$100.00')
+  // Under a category, the row shows its part there.
+  await home
+    .getByLabel('Category', { exact: true })
+    .selectOption({ label: 'Shopping › Household' })
+  await expect(added.locator('.amount')).toHaveText('-$30.00')
+  await home.getByLabel('Category', { exact: true }).selectOption('')
+
+  // Made whole, it takes its first line's category.
+  await cell.click()
+  const edit = home.getByRole('dialog', { name: 'Edit Transaction' })
+  await expect(edit.getByLabel('Amount, line 2')).toHaveValue('30.00')
+  await expect(
+    edit.getByRole('button', { name: /Pair as Transfer/ }),
+  ).toHaveCount(0)
+  await edit.getByRole('button', { name: 'Remove Split' }).click()
+  const category = edit.getByLabel('Category', { exact: true })
+  await expect(category).toBeFocused()
+  await expect(category.locator('option:checked')).toHaveText(
+    'Food › Groceries',
+  )
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(edit).toBeHidden()
+  await expect(
+    added.getByRole('button', { name: /^Category of Fake Split Shop/ }),
+  ).toHaveText('Food › Groceries')
+  await expect(added.locator('.amount')).toHaveText('-$100.00')
+})
+
 test('after a lock, no transaction text stays in a page or its vault host, nor is reachable in the main process', async ({
   app,
   home,

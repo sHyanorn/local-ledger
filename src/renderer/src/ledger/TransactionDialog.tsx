@@ -1,10 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Confirm, Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { isIsoDate, isoDate } from '../../../shared/dates'
-import { DESCRIPTION_MAX, NOTES_MAX } from '../../../shared/ledger'
-import type { Transaction } from '../../../shared/ledger'
+import {
+  DESCRIPTION_MAX,
+  NOTES_MAX,
+  SPLIT_LINES_MAX,
+} from '../../../shared/ledger'
+import type { SplitLine, Transaction } from '../../../shared/ledger'
 import {
   centsToDecimal,
   formatAmount,
@@ -12,12 +16,14 @@ import {
 } from '../../../shared/money'
 import { formatDate } from './format'
 import { CategoryOptions } from './CategoryOptions'
+import { drafts, leftToAssign, splitLines, type LineDraft } from './splitting'
 import { useLedger } from './store'
 import { TransferField } from './TransferField'
 
 /**
  * Adds a transaction, or with `transaction`, edits or deletes it. Amounts
  * are entered as positive numbers, with the direction chosen separately.
+ * Split, the transaction's category gives way to lines (D061).
  */
 export function TransactionDialog({
   transaction,
@@ -53,9 +59,36 @@ export function TransactionDialog({
   )
   const [categoryId, setCategoryId] = useState(transaction?.categoryId ?? null)
   const [notes, setNotes] = useState(transaction?.notes ?? '')
+  const [lines, setLines] = useState(() => drafts(transaction?.lines ?? []))
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const currency =
+    accounts.find((option) => option.id === account)?.currency ?? 'AUD'
+
+  // Adding or removing lines moves focus to where the user goes next, once
+  // the lines are on the page.
+  const targets = useRef(new Map<string, HTMLElement | null>())
+  const target = (key: string) => (element: HTMLElement | null) => {
+    targets.current.set(key, element)
+  }
+  const focusNext = useRef<string | null>(null)
+  useEffect(() => {
+    if (focusNext.current === null) return
+    targets.current.get(focusNext.current)?.focus()
+    focusNext.current = null
+  })
+  const editLines = (next: LineDraft[], focus: string) => {
+    setLines(next)
+    focusNext.current = focus
+  }
+  const setLine = (index: number, change: Partial<LineDraft>) =>
+    setLines(
+      lines.map((line, at) => (at === index ? { ...line, ...change } : line)),
+    )
+  const blank = { categoryId: null, amount: '', note: '' }
+  const total = parseAmount(amount)
+  const left = total === null ? null : leftToAssign(total, lines)
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -68,6 +101,12 @@ export function TransactionDialog({
     if (cents === null || cents < 0) {
       return setProblem('Enter the amount without a sign, such as 12.50.')
     }
+    let split: SplitLine[] = []
+    if (lines.length > 0) {
+      const result = splitLines(lines, cents, moneyIn)
+      if ('problem' in result) return setProblem(result.problem)
+      split = result.lines
+    }
     setBusy(true)
     try {
       const fields = {
@@ -75,9 +114,9 @@ export function TransactionDialog({
         date,
         amountCents: moneyIn ? cents : -cents,
         description,
-        categoryId,
+        categoryId: split.length > 0 ? null : categoryId,
         notes,
-        lines: transaction?.lines ?? [],
+        lines: split,
       }
       let id = transaction?.id
       if (transaction) {
@@ -96,7 +135,9 @@ export function TransactionDialog({
         id = result.id
       }
       const categorized =
-        categoryId !== null && categoryId !== (transaction?.categoryId ?? null)
+        split.length === 0 &&
+        categoryId !== null &&
+        categoryId !== (transaction?.categoryId ?? null)
       onSaved(categorized ? id : undefined)
       onClose()
     } catch {
@@ -203,31 +244,155 @@ export function TransactionDialog({
           </label>
         </div>
         {/* A transfer's category plays no part in reports, so it is not offered. */}
-        {transaction?.transferAccountId == null && (
-          <label>
-            Category
-            <select
-              value={categoryId ?? ''}
-              onChange={(event) =>
-                setCategoryId(
-                  event.target.value === '' ? null : Number(event.target.value),
-                )
+        {transaction?.transferAccountId == null && lines.length === 0 && (
+          <div className="row category-row">
+            <label>
+              Category
+              <select
+                ref={target('category')}
+                value={categoryId ?? ''}
+                onChange={(event) =>
+                  setCategoryId(
+                    event.target.value === ''
+                      ? null
+                      : Number(event.target.value),
+                  )
+                }
+              >
+                <option value="">Uncategorized</option>
+                <CategoryOptions />
+              </select>
+            </label>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() =>
+                editLines([{ ...blank, categoryId }, blank], 'amount-0')
               }
             >
-              <option value="">Uncategorized</option>
-              <CategoryOptions />
-            </select>
-          </label>
+              Split
+            </button>
+          </div>
         )}
-        {transaction && (
-          <TransferField
-            transaction={transaction}
-            onChanged={() => {
-              onSaved()
-              onClose()
-            }}
-          />
+        {lines.length > 0 && (
+          <fieldset className="split">
+            <legend>Split</legend>
+            <div className="split-line split-head" aria-hidden="true">
+              <span>Category</span>
+              <span>Amount</span>
+              <span>Note</span>
+            </div>
+            {lines.map((line, index) => {
+              const n = index + 1
+              return (
+                <div className="split-line" key={index}>
+                  <select
+                    ref={target(`category-${index}`)}
+                    aria-label={`Category, line ${n}`}
+                    value={line.categoryId ?? ''}
+                    onChange={(event) =>
+                      setLine(index, {
+                        categoryId:
+                          event.target.value === ''
+                            ? null
+                            : Number(event.target.value),
+                      })
+                    }
+                  >
+                    <option value="">Uncategorized</option>
+                    <CategoryOptions />
+                  </select>
+                  <input
+                    ref={target(`amount-${index}`)}
+                    aria-label={`Amount, line ${n}`}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={line.amount}
+                    onChange={(event) =>
+                      setLine(index, { amount: event.target.value })
+                    }
+                  />
+                  <input
+                    aria-label={`Note, line ${n}`}
+                    maxLength={DESCRIPTION_MAX}
+                    value={line.note}
+                    onChange={(event) =>
+                      setLine(index, { note: event.target.value })
+                    }
+                  />
+                  {/* A split has two lines at least. */}
+                  {index >= 2 && (
+                    <button
+                      ref={target(`remove-${index}`)}
+                      type="button"
+                      className="secondary"
+                      aria-label={`Remove line ${n}`}
+                      onClick={() =>
+                        editLines(
+                          lines.filter((_, at) => at !== index),
+                          index < lines.length - 1
+                            ? `remove-${index}`
+                            : 'add-line',
+                        )
+                      }
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+            <div className="split-actions">
+              {lines.length < SPLIT_LINES_MAX ? (
+                <button
+                  ref={target('add-line')}
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    editLines([...lines, blank], `category-${lines.length}`)
+                  }
+                >
+                  Add Line
+                </button>
+              ) : (
+                <span className="muted">
+                  A split has at most {SPLIT_LINES_MAX} lines.
+                </span>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setCategoryId(lines[0]!.categoryId)
+                  editLines([], 'category')
+                }}
+              >
+                Remove Split
+              </button>
+            </div>
+            <p role="status" className="muted">
+              {left === null
+                ? ''
+                : left > 0
+                  ? `${formatAmount(left, currency)} left to assign.`
+                  : left < 0
+                    ? `${formatAmount(-left, currency)} over the amount.`
+                    : 'The lines match the amount.'}
+            </p>
+          </fieldset>
         )}
+        {/* A split transaction is never a transfer. */}
+        {transaction &&
+          transaction.lines.length === 0 &&
+          lines.length === 0 && (
+            <TransferField
+              transaction={transaction}
+              onChanged={() => {
+                onSaved()
+                onClose()
+              }}
+            />
+          )}
         <label>
           Notes
           <textarea

@@ -925,6 +925,52 @@ select.inline:focus {
   min-width: 0;
 }
 
+/* A split transaction's lines (D061) */
+
+.dialog:has(.split) {
+  width: 540px;
+}
+
+.form .category-row {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+}
+
+.split {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.split legend {
+  margin-bottom: 5px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.split-line {
+  display: grid;
+  grid-template-columns: 1.2fr 6em 1fr 5.5em;
+  gap: 6px;
+}
+
+.split-head {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.split-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.split [role='status'] {
+  min-height: 1.4em;
+}
+
 /* Budgets */
 
 .month-switch {

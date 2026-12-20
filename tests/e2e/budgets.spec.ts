@@ -1,3 +1,4 @@
+import { formatAmount } from '../../src/shared/money'
 import { expect, ledgerTest, sidebar } from './fixtures'
 
 ledgerTest(
@@ -80,5 +81,49 @@ ledgerTest(
       home.getByRole('row').filter({ hasText: 'Fake Grinder' }),
     ).toBeVisible()
     await expect(notice).toBeHidden()
+  },
+)
+
+ledgerTest(
+  'a split transaction counts each line against its own category’s budget',
+  async ({ home }) => {
+    await sidebar(home)
+      .getByRole('button', { name: /^Budgets/ })
+      .click()
+    const coffee = home
+      .getByRole('listitem')
+      .filter({ has: home.getByText('Coffee', { exact: true }) })
+    await coffee.getByRole('button', { name: 'Set budget for Coffee' }).click()
+    await coffee.getByLabel(/^Budget for Coffee from/).fill('99999')
+    await coffee.getByRole('button', { name: 'Save' }).click()
+    const figure = /(\$[\d,]+\.\d\d) of \$99,999\.00/
+    await expect(coffee).toContainText(figure)
+    const spent = figure.exec((await coffee.textContent()) ?? '')![1]!
+    const spentCents = Math.round(Number(spent.replace(/[$,]/g, '')) * 100)
+
+    await sidebar(home)
+      .getByRole('button', { name: 'All Transactions' })
+      .click()
+    await home.getByRole('button', { name: 'Add Transaction' }).click()
+    const dialog = home.getByRole('dialog', { name: 'New Transaction' })
+    await dialog.getByLabel('Description').fill('Fake Cafe Fit-out')
+    await dialog.getByLabel('Amount').fill('100005')
+    await dialog.getByRole('button', { name: 'Split' }).click()
+    await dialog
+      .getByLabel('Category, line 1')
+      .selectOption({ label: 'Food › Coffee' })
+    await dialog.getByLabel('Amount, line 1').fill('100000')
+    await dialog
+      .getByLabel('Category, line 2')
+      .selectOption({ label: 'Shopping › Household' })
+    await dialog.getByLabel('Amount, line 2').fill('5')
+    await dialog.getByRole('button', { name: 'Add Transaction' }).click()
+    await expect(dialog).toBeHidden()
+    // Coffee's line goes $1.00 over the budget; the whole amount would go $6.00 over.
+    await expect(
+      home.getByRole('region', { name: 'Budget notice' }),
+    ).toContainText(
+      `Coffee is ${formatAmount(spentCents + 100, 'AUD')} over its budget for `,
+    )
   },
 )

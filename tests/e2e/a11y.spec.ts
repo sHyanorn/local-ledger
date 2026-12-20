@@ -206,6 +206,16 @@ for (const scheme of ['light', 'dark'] as const) {
         .nth(1)
         .hover()
       await scan(home, 'account, pointer on a transaction')
+      await home.getByRole('button', { name: 'Add Transaction' }).click()
+      const adding = home.getByRole('dialog', { name: 'New Transaction' })
+      await adding.getByLabel('Amount').fill('100')
+      await adding.getByRole('button', { name: 'Split' }).click()
+      await adding.getByLabel('Amount, line 1').fill('70')
+      await expect(adding.getByRole('status')).toHaveText(
+        '$30.00 left to assign.',
+      )
+      await scan(home, 'split transaction')
+      await adding.getByRole('button', { name: 'Cancel' }).click()
       await home.getByRole('button', { name: 'Check Balance…' }).click()
       await scan(home, 'check balance')
       await home

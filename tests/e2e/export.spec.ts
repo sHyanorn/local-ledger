@@ -204,6 +204,23 @@ ledgerTest(
   async ({ app, home, ledger }, testInfo) => {
     const path = testInfo.outputPath('transactions.csv')
     await saveTo(app, path)
+    // A split transaction is a row per line.
+    const split = await home.evaluate(async () => {
+      const [first] = await window.ledger.accounts.list()
+      return window.ledger.transactions.create({
+        accountId: first!.id,
+        date: '2026-01-15',
+        amountCents: -1000,
+        description: 'Fake Split Export',
+        categoryId: null,
+        notes: '',
+        lines: [
+          { amountCents: -700, categoryId: null, note: '' },
+          { amountCents: -300, categoryId: null, note: 'Fake part' },
+        ],
+      })
+    })
+    expect(split.ok).toBe(true)
     await sidebar(home).getByRole('button', { name: 'Reports' }).click()
     await home.getByRole('button', { name: 'Export…' }).click()
     await home
@@ -230,8 +247,16 @@ ledgerTest(
     )
     expect(rows.filter((row) => row[0] === '')).toHaveLength(openings.length)
     expect(rows.filter((row) => row[0] !== '')).toHaveLength(
-      ledger.transactions.length,
+      ledger.transactions.length + 2,
     )
+    expect(
+      rows
+        .filter((row) => row[3] === 'Fake Split Export')
+        .map((row) => [row[4], row[8], row[9]]),
+    ).toEqual([
+      ['-7.00', '1 of 2', ''],
+      ['-3.00', '2 of 2', 'Fake part'],
+    ])
     if (process.platform !== 'win32') {
       expect(statSync(path).mode & 0o777).toBe(0o600)
     }

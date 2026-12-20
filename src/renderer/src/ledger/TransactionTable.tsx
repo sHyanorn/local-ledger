@@ -86,22 +86,19 @@ export function TransactionTable({
               </button>
             </span>
             <span role="cell">
-              <CategoryCell
-                row={row}
-                onChange={onCategory}
-                onTransfer={onEdit}
-              />
+              <CategoryCell row={row} onChange={onCategory} onOpen={onEdit} />
             </span>
             {showAccount && (
               <span role="cell" className="muted">
                 {names.get(row.accountId)}
               </span>
             )}
+            {/* With a category filter, a split row shows its part there. */}
             <span
               role="cell"
-              className={`amount${row.amountCents > 0 ? ' positive' : ''}`}
+              className={`amount${(row.categoryCents ?? row.amountCents) > 0 ? ' positive' : ''}`}
             >
-              {formatAmount(row.amountCents, row.currency)}
+              {formatAmount(row.categoryCents ?? row.amountCents, row.currency)}
             </span>
           </div>
         ))}
@@ -126,12 +123,15 @@ export function TransactionTable({
 function CategoryCell({
   row,
   onChange,
-  onTransfer,
+  onOpen,
 }: {
   row: Transaction
   onChange: (row: Transaction, value: string) => void
-  /** A transfer has no category; its cell opens the transaction instead. */
-  onTransfer: (row: Transaction) => void
+  /**
+   * A transfer has no category, and a split transaction has its lines'; the
+   * cell opens the transaction instead.
+   */
+  onOpen: (row: Transaction) => void
 }) {
   const categories = useLedger((store) => store.categories)
   const accounts = useLedger((store) => store.accounts)
@@ -173,7 +173,21 @@ function CategoryCell({
         type="button"
         className="inline muted"
         aria-label={`${shown}: ${row.description}`}
-        onClick={() => onTransfer(row)}
+        onClick={() => onOpen(row)}
+      >
+        {shown}
+      </button>
+    )
+  }
+
+  if (row.lines.length > 0) {
+    const shown = `Split · ${row.lines.length} lines`
+    return (
+      <button
+        type="button"
+        className="inline"
+        aria-label={`${shown}: ${row.description}`}
+        onClick={() => onOpen(row)}
       >
         {shown}
       </button>
