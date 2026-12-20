@@ -20,6 +20,8 @@ interface StatementRow {
   /** "Parent › Child", "Transfer › Account", or empty. */
   category: string
   amountCents: number
+  /** A split transaction's line as "1 of 2", as in the CSV; empty otherwise. */
+  split: string
   notes: string
 }
 
@@ -59,6 +61,8 @@ export function statement(
         `SELECT t.date, a.name AS account, t.description,
            coalesce(s.category_id, t.category_id) AS categoryId,
            coalesce(s.amount_cents, t.amount_cents) AS amountCents,
+           ifnull(s.position || ' of ' || (SELECT count(*) FROM split_lines n
+             WHERE n.transaction_id = t.id), '') AS split,
            -- The transaction's note, then the line's.
            concat_ws(' · ', t.notes, s.note) AS notes,
            oa.name AS transferAccount
@@ -76,6 +80,7 @@ export function statement(
       description: string
       categoryId: number | null
       amountCents: number
+      split: string
       notes: string
       transferAccount: string | null
     }[]
@@ -164,7 +169,7 @@ export function statementSheets(statement: Statement): Sheet[] {
   }
   sheets.push({
     name: 'Transactions',
-    widths: [12, 18, 44, 28, 14, 32],
+    widths: [12, 18, 44, 28, 14, 32, 10],
     freezeHeader: true,
     rows: [
       {
@@ -175,6 +180,7 @@ export function statementSheets(statement: Statement): Sheet[] {
           'Category',
           `Amount (${currency})`,
           'Notes',
+          'Split',
         ],
         bold: true,
       },
@@ -186,6 +192,7 @@ export function statementSheets(statement: Statement): Sheet[] {
           row.category || null,
           { cents: row.amountCents },
           row.notes || null,
+          row.split || null,
         ],
       })),
     ],

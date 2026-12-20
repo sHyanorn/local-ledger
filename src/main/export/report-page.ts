@@ -88,7 +88,7 @@ export function statementPage(statement: Statement): string {
 <tbody>${statement.rows
           .map(
             (row) =>
-              `<tr><td class="date">${escapeHtml(day(row.date))}</td><td>${escapeHtml(row.account)}</td><td>${escapeHtml(row.description)}${row.notes ? `<span class="note">${escapeHtml(row.notes)}</span>` : ''}</td><td>${escapeHtml(row.category)}</td><td class="number">${money(row.amountCents)}</td></tr>`,
+              `<tr><td class="date">${escapeHtml(day(row.date))}</td><td>${escapeHtml(row.account)}</td><td>${escapeHtml(row.description)}${row.split ? `<span class="note">Split · ${escapeHtml(row.split)}</span>` : ''}${row.notes ? `<span class="note">${escapeHtml(row.notes)}</span>` : ''}</td><td>${escapeHtml(row.category)}</td><td class="number">${money(row.amountCents)}</td></tr>`,
           )
           .join('')}</tbody></table>`
 

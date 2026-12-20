@@ -3,7 +3,8 @@
 import { parse } from 'csv-parse/sync'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ledgerCsv } from '../../src/main/export/csv'
-import { statement } from '../../src/main/export/statement'
+import { statementPage } from '../../src/main/export/report-page'
+import { statement, statementSheets } from '../../src/main/export/statement'
 import { balanceOn, createAccount } from '../../src/main/ledger/accounts'
 import { monthBudgets, setBudget } from '../../src/main/ledger/budgets'
 import {
@@ -526,19 +527,38 @@ describe('exporting split transactions', () => {
     expect(everyday).toBe(balanceOn(db, ids.everyday!, '2026-05-31'))
   })
 
-  it('lists a line per row in the month’s statement, with both notes', () => {
-    const rows = statement(db, '2026-05', 'AUD').rows.filter(
+  it('lists a line per row in the month’s statement, marked as in the CSV, with both notes', () => {
+    const may = statement(db, '2026-05', 'AUD')
+    const rows = may.rows.filter(
       (row) =>
         row.description === 'FAKE WOOLWORTHS' ||
         row.description === 'FAKE TARGET',
     )
     expect(
-      rows.map((row) => [row.amountCents, row.category, row.notes]),
+      rows.map((row) => [row.amountCents, row.category, row.split, row.notes]),
     ).toEqual([
-      [-7000, 'Fake Food › Fake Groceries', ''],
-      [-3000, 'Fake Household', ''],
-      [-4500, 'Fake Household', 'Fake receipt 12'],
-      [-1500, '', 'Fake receipt 12 · Fake batteries'],
+      [-7000, 'Fake Food › Fake Groceries', '1 of 2', ''],
+      [-3000, 'Fake Household', '2 of 2', ''],
+      [-4500, 'Fake Household', '1 of 2', 'Fake receipt 12'],
+      [-1500, '', '2 of 2', 'Fake receipt 12 · Fake batteries'],
     ])
+    expect(
+      may.rows.find((row) => row.description === 'FAKE COLES')?.split,
+    ).toBe('')
+
+    // The workbook gives the place in a column of its own.
+    const sheet = statementSheets(may).find(
+      (entry) => entry.name === 'Transactions',
+    )!
+    expect(sheet.rows[0]!.cells.at(-1)).toBe('Split')
+    expect(
+      sheet.rows
+        .filter((row) => row.cells[2] === 'FAKE WOOLWORTHS')
+        .map((row) => row.cells.at(-1)),
+    ).toEqual(['1 of 2', '2 of 2'])
+    // The PDF under the description, where the notes go.
+    expect(statementPage(may)).toContain(
+      'FAKE WOOLWORTHS<span class="note">Split · 1 of 2</span>',
+    )
   })
 })
