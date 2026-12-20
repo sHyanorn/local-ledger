@@ -72,7 +72,8 @@ export function applyRule(db: Db, id: number): number {
     .prepare(
       `SELECT id, description FROM transactions
        WHERE category_id IS NULL
-         AND id NOT IN (SELECT id FROM transfer_members)`,
+         AND id NOT IN (SELECT id FROM transfer_members)
+         AND id NOT IN (SELECT transaction_id FROM split_lines)`,
     )
     .all() as { id: number; description: string }[]
   const set = db.prepare(
@@ -170,23 +171,21 @@ export function ruleReach(
   const earlier = at === -1 ? rules : rules.slice(0, at)
   const rows = db
     .prepare(
-      `SELECT description, category_id AS categoryId,
-         id IN (SELECT id FROM transfer_members) AS transfer
+      `SELECT description, category_id IS NULL
+         AND id NOT IN (SELECT id FROM transfer_members)
+         AND id NOT IN (SELECT transaction_id FROM split_lines) AS open
        FROM transactions`,
     )
-    .all() as {
-    description: string
-    categoryId: number | null
-    transfer: number
-  }[]
+    .all() as { description: string; open: number }[]
   const reach: RuleReach = { matches: 0, taken: 0, uncategorized: 0 }
   for (const row of rows) {
     const key = matchKey(row.description)
     if (!matches(rule, key)) continue
     reach.matches++
     if (earlier.some((other) => matches(other, key))) reach.taken++
-    // A transfer needs no category, so applying a rule leaves it alone.
-    else if (row.categoryId === null && !row.transfer) reach.uncategorized++
+    // A transfer needs no category and a split one has its lines' (D061),
+    // so applying a rule leaves them alone.
+    else if (row.open) reach.uncategorized++
   }
   return reach
 }

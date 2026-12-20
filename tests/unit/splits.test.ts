@@ -6,16 +6,25 @@ import { monthBudgets, setBudget } from '../../src/main/ledger/budgets'
 import {
   createCategory,
   deleteCategory,
+  listCategories,
 } from '../../src/main/ledger/categories'
 import { categoryTrend, reportData } from '../../src/main/ledger/reports'
+import { createRule, ruleReach } from '../../src/main/ledger/rules'
 import {
   createTransaction,
   deleteTransaction,
   pageTransactions,
   setTransactionCategory,
+  totalTransactions,
   updateTransaction,
 } from '../../src/main/ledger/transactions'
-import { linkTransfer } from '../../src/main/ledger/transfers'
+import {
+  linkTransfer,
+  pairTransfers,
+  possibleTransfers,
+  transferChoices,
+} from '../../src/main/ledger/transfers'
+import type { TransactionFilter } from '../../src/shared/ledger'
 import type { Db } from '../../src/main/vault/database'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
@@ -72,6 +81,28 @@ const row = (id: number) =>
   pageTransactions(db, { filter: {}, limit: 100 }).rows.find(
     (transaction) => transaction.id === id,
   )!
+/** What the dialog would send for this transaction, as it is. */
+const fieldsOf = (id: number) => {
+  const {
+    accountId,
+    date,
+    amountCents,
+    description,
+    categoryId,
+    notes,
+    lines,
+  } = row(id)
+  return {
+    id,
+    accountId,
+    date,
+    amountCents,
+    description,
+    categoryId,
+    notes,
+    lines,
+  }
+}
 const lineCount = (id: number) =>
   db
     .prepare('SELECT count(*) FROM split_lines WHERE transaction_id = ?')
@@ -197,11 +228,6 @@ describe('a split transaction', () => {
 describe('saving lines', () => {
   const edited = (id: number) =>
     db.prepare('SELECT edited FROM transactions WHERE id = ?').pluck().get(id)
-  const fieldsOf = (id: number) => {
-    const { accountId, date, amountCents, description, categoryId, notes } =
-      row(id)
-    return { id, accountId, date, amountCents, description, categoryId, notes }
-  }
 
   it('gives a transaction back with its lines in order', () => {
     expect(row(ids.woolworths!)).toMatchObject({
@@ -310,5 +336,126 @@ describe('saving lines', () => {
         [-3000, 'household'],
       ]),
     })
+  })
+})
+
+describe('finding split transactions', () => {
+  const may = { from: '2026-05-01', to: '2026-05-31' }
+  /** The list under a filter: description and the amount shown, and its total. */
+  const list = (filter: TransactionFilter) => ({
+    rows: pageTransactions(db, { filter, limit: 100 }).rows.map((found) => [
+      found.description,
+      found.categoryCents ?? found.amountCents,
+    ]),
+    totals: totalTransactions(db, filter),
+  })
+
+  it('lists a split transaction under each category of its lines, with its part there', () => {
+    expect(list({ ...may, category: ids.groceries! })).toEqual({
+      rows: [
+        ['FAKE COLES', -4000],
+        ['FAKE WOOLWORTHS', -7000],
+      ],
+      totals: [{ currency: 'AUD', count: 2, cents: -11000 }],
+    })
+    expect(list({ ...may, category: ids.food! }).totals).toEqual([
+      { currency: 'AUD', count: 2, cents: -11000 },
+    ])
+    expect(list({ ...may, category: ids.household! })).toEqual({
+      rows: [
+        ['FAKE REFUND', 1000],
+        ['FAKE TARGET', -4500],
+        ['FAKE WOOLWORTHS', -3000],
+      ],
+      totals: [{ currency: 'AUD', count: 3, cents: -6500 }],
+    })
+    expect(list({ ...may, category: 'none' })).toEqual({
+      rows: [['FAKE TARGET', -1500]],
+      totals: [{ currency: 'AUD', count: 1, cents: -1500 }],
+    })
+    // Without a category, a transaction is its whole amount.
+    expect(list(may).totals).toEqual([
+      { currency: 'AUD', count: 7, cents: 281000 },
+    ])
+  })
+
+  it('adds up under each category as the month’s report does', () => {
+    const { report } = reportData(db, '2026-05', 'AUD')
+    for (const { categoryId, netCents } of report.categories) {
+      const [total] = totalTransactions(db, {
+        ...may,
+        category: categoryId ?? 'none',
+      })
+      expect(total?.cents, String(categoryId)).toBe(netCents)
+    }
+  })
+
+  it('finds a split transaction by a line’s note', () => {
+    const fields = fieldsOf(ids.target!)
+    fields.lines[1] = { ...fields.lines[1]!, note: 'Fake batteries' }
+    expect(updateTransaction(db, fields)).toEqual({ ok: true })
+    expect(list({ text: 'batteries' }).rows).toEqual([['FAKE TARGET', -6000]])
+  })
+
+  it('counts a split transaction once in each category of its lines', () => {
+    const count = (name: string) =>
+      listCategories(db).find((entry) => entry.id === ids[name])
+        ?.transactionCount
+    expect(['food', 'groceries', 'household', 'salary'].map(count)).toEqual([
+      0, 2, 3, 1,
+    ])
+    const fields = fieldsOf(ids.woolworths!)
+    fields.lines[1] = { ...fields.lines[1]!, categoryId: ids.groceries! }
+    expect(updateTransaction(db, fields)).toEqual({ ok: true })
+    expect(['groceries', 'household'].map(count)).toEqual([2, 2])
+  })
+})
+
+describe('what leaves a split transaction alone', () => {
+  it('a rule, which categorizes only transactions with no lines', () => {
+    const plain = add('2026-05-08', -2500, 'FAKE TARGET 2', null)
+    const rule = { pattern: 'FAKE TARGET', match: 'contains' as const }
+    expect(ruleReach(db, rule)).toEqual({
+      matches: 2,
+      taken: 0,
+      uncategorized: 1,
+    })
+    expect(
+      createRule(db, { ...rule, categoryId: ids.household!, apply: true }),
+    ).toMatchObject({ ok: true, applied: 1 })
+    expect(row(plain).categoryId).toBe(ids.household)
+    expect(row(ids.target!)).toMatchObject({
+      categoryId: null,
+      lines: toLines([
+        [-4500, 'household'],
+        [-1500, null],
+      ]),
+    })
+  })
+
+  it('a transfer, which never pairs a split transaction', () => {
+    // As much into savings, the day the split purchase left everyday.
+    const deposit = add('2026-05-05', 6000, 'FAKE DEPOSIT', null, 'savings')
+    expect(possibleTransfers(db)).toEqual([])
+    expect(pairTransfers(db)).toBe(0)
+    expect(transferChoices(db, ids.target!)).toEqual([])
+    expect(transferChoices(db, deposit)).toEqual([])
+    const notAPair = { ok: false, reason: 'not-a-pair' }
+    expect(linkTransfer(db, ids.target!, deposit)).toEqual(notAPair)
+    expect(linkTransfer(db, deposit, ids.target!)).toEqual(notAPair)
+
+    // Without its lines it is a candidate again.
+    const unsplit = { ...fieldsOf(ids.target!), lines: [] }
+    expect(updateTransaction(db, unsplit)).toEqual({ ok: true })
+    expect(possibleTransfers(db)).toHaveLength(1)
+  })
+
+  it('a move to another account, which takes the lines along', () => {
+    const before = reportData(db, '2026-05', 'AUD')
+    const moved = { ...fieldsOf(ids.woolworths!), accountId: ids.savings! }
+    expect(updateTransaction(db, moved)).toEqual({ ok: true })
+    expect(row(ids.woolworths!).lines).toEqual(moved.lines)
+    expect(reportData(db, '2026-05', 'AUD')).toEqual(before)
+    expect(balanceOn(db, ids.savings!, '2026-05-31')).toBe(50000 - 10000)
   })
 })

@@ -519,6 +519,24 @@ describe('duplicates by FITID', () => {
     expect(rows).toEqual([['2026-05-01', -4600, 'FAKE SHOP', 'new']])
   })
 
+  it('finds a split row again by its FITID, and leaves its lines', () => {
+    const everyday = account('Fake Everyday')
+    const data = bytes(statement([row('20260501', '-40.00', 'SPLIT')]))
+    importAsProposed(data, { '': everyday })
+    const [split] = pageTransactions(db, { filter: {}, limit: 1 }).rows
+    const lines = [
+      { amountCents: -3000, categoryId: null, note: '' },
+      { amountCents: -1000, categoryId: null, note: '' },
+    ]
+    expect(updateTransaction(db, { ...split!, lines })).toEqual({ ok: true })
+    expect(importAsProposed(data, { '': everyday }).rows).toEqual([
+      ['2026-05-01', -4000, 'FAKE SHOP', 'duplicate'],
+    ])
+    expect(pageTransactions(db, { filter: {}, limit: 2 }).rows).toEqual([
+      { ...split, lines },
+    ])
+  })
+
   it('finds rows listed in another order and place', () => {
     const savings = account('Fake Savings')
     const card = account('Fake Card')

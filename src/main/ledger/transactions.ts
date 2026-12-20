@@ -27,6 +27,40 @@ export const TRANSFER_JOIN = `
 /** LIKE treats % and _ as wildcards; a search means them literally. */
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&')
 
+/** The split transactions. */
+const SPLIT = 'SELECT transaction_id FROM split_lines'
+
+/** The filter's category, with its subcategories, as a test of a category_id. */
+function inCategory(category: number | 'none'): {
+  sql: string
+  params: unknown[]
+} {
+  return category === 'none'
+    ? { sql: 'category_id IS NULL', params: [] }
+    : {
+        sql: 'category_id IN (SELECT id FROM categories WHERE id = ? OR parent_id = ?)',
+        params: [category, category],
+      }
+}
+
+/**
+ * Each matching amount's part in the filter's category: a split
+ * transaction's lines there, so the list adds up as reports do (D061).
+ */
+function categoryPart(filter: TransactionFilter): {
+  sql: string
+  params: unknown[]
+} {
+  if (filter.category === undefined)
+    return { sql: 't.amount_cents', params: [] }
+  const { sql, params } = inCategory(filter.category)
+  return {
+    sql: `coalesce((SELECT sum(s.amount_cents) FROM split_lines s
+            WHERE s.transaction_id = t.id AND s.${sql}), t.amount_cents)`,
+    params,
+  }
+}
+
 function where(
   filter: TransactionFilter,
   after?: TransactionCursor,
@@ -37,16 +71,17 @@ function where(
     clauses.push('t.account_id = ?')
     params.push(filter.accountId)
   }
+  if (filter.category !== undefined) {
+    // A split transaction is in the categories of its lines (D061).
+    const { sql, params: values } = inCategory(filter.category)
+    clauses.push(
+      `(t.id IN (${SPLIT} WHERE ${sql}) OR (t.${sql} AND t.id NOT IN (${SPLIT})))`,
+    )
+    params.push(...values, ...values)
+  }
   if (filter.category === 'none') {
     // A transfer needs no category, so it is not left to categorize.
-    clauses.push(
-      't.category_id IS NULL AND t.id NOT IN (SELECT id FROM transfer_members)',
-    )
-  } else if (filter.category !== undefined) {
-    clauses.push(
-      't.category_id IN (SELECT id FROM categories WHERE id = ? OR parent_id = ?)',
-    )
-    params.push(filter.category, filter.category)
+    clauses.push('t.id NOT IN (SELECT id FROM transfer_members)')
   }
   if (filter.from !== undefined) {
     clauses.push('t.date >= ?')
@@ -60,9 +95,10 @@ function where(
   if (text) {
     const pattern = `%${escapeLike(text)}%`
     clauses.push(
-      "(t.description LIKE ? ESCAPE '\\' OR ifnull(t.notes, '') LIKE ? ESCAPE '\\')",
+      `(t.description LIKE ? ESCAPE '\\' OR ifnull(t.notes, '') LIKE ? ESCAPE '\\'
+        OR t.id IN (${SPLIT} WHERE note LIKE ? ESCAPE '\\'))`,
     )
-    params.push(pattern, pattern)
+    params.push(pattern, pattern, pattern)
   }
   if (after) {
     clauses.push('(t.date, t.id) < (?, ?)')
@@ -83,17 +119,20 @@ export function pageTransactions(
   }: { filter: TransactionFilter; after?: TransactionCursor; limit: number },
 ): TransactionPage {
   const { sql, params } = where(filter, after)
+  const part = categoryPart(filter)
+  const categoryCents =
+    filter.category === undefined ? '' : `, ${part.sql} AS categoryCents`
   // One row more than asked tells whether another page follows.
   const rows = db
     .prepare(
-      `SELECT ${COLUMNS}
+      `SELECT ${COLUMNS}${categoryCents}
        FROM transactions t JOIN accounts a ON a.id = t.account_id
        ${TRANSFER_JOIN}
        ${sql}
        ORDER BY t.date DESC, t.id DESC
        LIMIT ?`,
     )
-    .all(...params, limit + 1) as Omit<Transaction, 'lines'>[]
+    .all(...part.params, ...params, limit + 1) as Omit<Transaction, 'lines'>[]
   const more = rows.length > limit
   if (more) rows.pop()
   const last = rows.at(-1)
@@ -151,15 +190,16 @@ export function totalTransactions(
   filter: TransactionFilter,
 ): CurrencyTotal[] {
   const { sql, params } = where(filter)
+  const part = categoryPart(filter)
   return db
     .prepare(
-      `SELECT a.currency, count(*) AS count, sum(t.amount_cents) AS cents
+      `SELECT a.currency, count(*) AS count, sum(${part.sql}) AS cents
        FROM transactions t JOIN accounts a ON a.id = t.account_id
        ${sql}
        GROUP BY a.currency
        ORDER BY a.currency`,
     )
-    .all(...params) as CurrencyTotal[]
+    .all(...part.params, ...params) as CurrencyTotal[]
 }
 
 const row = ({ lines, ...fields }: TransactionFields) => ({

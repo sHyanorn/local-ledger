@@ -51,6 +51,8 @@ export interface Transaction extends TransactionFields {
   currency: Currency
   /** The other account, when this is one side of a transfer. */
   transferAccountId: number | null
+  /** With a category filter, the part of the amount in that category (D061). */
+  categoryCents?: number
 }
 
 export interface TransactionPage {

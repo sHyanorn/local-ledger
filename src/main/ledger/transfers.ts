@@ -19,6 +19,9 @@ import type { Db } from '../vault/database'
 import { found } from './errors'
 import { matchKey } from './match-key'
 
+/** A split transaction is never one side of a transfer (D061). */
+const SPLIT = 'SELECT transaction_id FROM split_lines'
+
 interface Candidate {
   outId: number
   inId: number
@@ -50,6 +53,8 @@ function candidates(db: Db): Candidate[] {
        WHERE o.amount_cents < 0
          AND o.id NOT IN (SELECT id FROM transfer_members)
          AND i.id NOT IN (SELECT id FROM transfer_members)
+         AND o.id NOT IN (${SPLIT})
+         AND i.id NOT IN (${SPLIT})
          AND NOT EXISTS (
            SELECT 1 FROM transfer_links l
            WHERE l.out_id = o.id AND l.in_id = i.id AND l.status = 'rejected')
@@ -193,6 +198,8 @@ export function transferChoices(db: Db, id: number): TransferSide[] {
        WHERE t.id = ? AND t.amount_cents <> 0
          AND t.id NOT IN (SELECT id FROM transfer_members)
          AND c.id NOT IN (SELECT id FROM transfer_members)
+         AND t.id NOT IN (${SPLIT})
+         AND c.id NOT IN (${SPLIT})
        ORDER BY abs(julianday(c.date) - julianday(t.date)), c.id
        LIMIT 20`,
     )
@@ -208,7 +215,8 @@ export function linkTransfer(
   return db.transaction((): Outcome<'not-found' | 'not-a-pair'> => {
     const side = db.prepare(
       `SELECT t.amount_cents AS cents, t.account_id AS accountId, a.currency,
-         t.id IN (SELECT id FROM transfer_members) AS paired
+         t.id IN (SELECT id FROM transfer_members) AS paired,
+         t.id IN (${SPLIT}) AS split
        FROM transactions t JOIN accounts a ON a.id = t.account_id
        WHERE t.id = ?`,
     )
@@ -217,6 +225,7 @@ export function linkTransfer(
       accountId: number
       currency: string
       paired: number
+      split: number
     }
     const a = side.get(id) as Side | undefined
     const b = side.get(otherId) as Side | undefined
@@ -227,7 +236,9 @@ export function linkTransfer(
       a.accountId === b.accountId ||
       a.currency !== b.currency ||
       a.paired ||
-      b.paired
+      b.paired ||
+      a.split ||
+      b.split
     ) {
       return { ok: false, reason: 'not-a-pair' }
     }

@@ -6,6 +6,7 @@ import { createAccount } from '../../src/main/ledger/accounts'
 import {
   createTransaction,
   deleteTransaction,
+  pageTransactions,
   updateTransaction,
 } from '../../src/main/ledger/transactions'
 import type { Db } from '../../src/main/vault/database'
@@ -245,5 +246,59 @@ describe('undoing an import', () => {
 
     expect(undoBatch(db, second.id)).toEqual({ ok: true, count: 2, kept: 0 })
     expect(links()).toBe(0)
+  })
+})
+
+describe('a split imported row', () => {
+  /** Splits the purchase of this day of February into two lines. */
+  const split = (day: number) => {
+    const found = pageTransactions(db, { filter: {}, limit: 100 }).rows.find(
+      (row) => row.date === `2026-02-0${day}`,
+    )!
+    const lines = [
+      { amountCents: found.amountCents + 100, categoryId: null, note: '' },
+      { amountCents: -100, categoryId: null, note: 'Fake part' },
+    ]
+    expect(updateTransaction(db, { ...found, lines })).toEqual({ ok: true })
+    return found.id
+  }
+  const lineCount = () =>
+    db.prepare('SELECT count(*) FROM split_lines').pluck().get() as number
+
+  it('is the same row to an import of its file again, and keeps its lines', () => {
+    importFile('first.csv', days(1, 2, 3, 4))
+    const id = split(4)
+    // Even with every row ticked, each is in the ledger already.
+    expect(() =>
+      importFile('first.csv', days(1, 2, 3, 4), everyday, () => true),
+    ).toThrow(/^nothing$/)
+    expect(daysLeft()).toEqual([1, 2, 3, 4])
+    expect(lineCount()).toBe(2)
+    expect(
+      db
+        .prepare('SELECT amount_cents FROM transactions WHERE id = ?')
+        .pluck()
+        .get(id),
+    ).toBe(-400)
+  })
+
+  it('counts as edited, and leaves with its lines when its import is undone', () => {
+    const first = importFile('first.csv', days(1, 2, 3, 4))
+    split(4)
+    expect(batch(first.id)).toMatchObject({ count: 4, edited: 1 })
+    expect(undoBatch(db, first.id)).toEqual({ ok: true, count: 4, kept: 0 })
+    expect(lineCount()).toBe(0)
+  })
+
+  it('keeps its lines when a later import also held it (D042)', () => {
+    const first = importFile('first.csv', days(1, 2, 3, 4))
+    const second = importFile('second.csv', days(4, 5))
+    split(4)
+    expect(undoBatch(db, first.id)).toEqual({ ok: true, count: 3, kept: 1 })
+    expect(ledger()).toEqual([
+      { day: 4, batch: second.id },
+      { day: 5, batch: second.id },
+    ])
+    expect(lineCount()).toBe(2)
   })
 })

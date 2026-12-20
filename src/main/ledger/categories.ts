@@ -9,10 +9,12 @@ export function listCategories(db: Db): Category[] {
   return db
     .prepare(
       `SELECT c.id, c.name, c.parent_id AS parentId,
-         count(t.id) AS transactionCount,
+         (SELECT count(*) FROM transactions t WHERE t.category_id = c.id)
+           -- A split transaction counts in each category of its lines (D061).
+           + (SELECT count(DISTINCT transaction_id) FROM split_lines s
+              WHERE s.category_id = c.id) AS transactionCount,
          (SELECT count(*) FROM rules r WHERE r.category_id = c.id) AS ruleCount
-       FROM categories c LEFT JOIN transactions t ON t.category_id = c.id
-       GROUP BY c.id
+       FROM categories c
        ORDER BY c.name COLLATE NOCASE`,
     )
     .all() as Category[]
