@@ -50,6 +50,11 @@ export function rowProblem({ problem, value }: RowError): string {
       return value === '' ? 'no amount' : `“${value}” is not an amount`
     case 'decimal-comma':
       return `“${value}” is not an amount; if the file uses a decimal comma, tick Amounts use a decimal comma under Columns…`
+    case 'sign':
+      // Only a CREDIT is listed with a negative amount, a DEBIT with a positive.
+      return value.startsWith('-')
+        ? `“${value}” is negative for a credit`
+        : `“${value}” is positive for a debit`
     case 'currency':
       return value === ''
         ? 'no currency'

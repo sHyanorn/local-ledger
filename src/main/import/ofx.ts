@@ -41,6 +41,8 @@ export interface OfxRow {
   /** The account of its statement, or '' in a file of one account. */
   key: string
   fitid: string | null
+  /** TRNTYPE, such as DEBIT, CREDIT or POS. */
+  type: string
   posted: string
   amount: string
   name: string
@@ -223,6 +225,7 @@ export function readOfx(bytes: Uint8Array): OfxFile | null {
         line: row.line,
         key,
         fitid: valueAt(row, 'FITID') || null,
+        type: valueAt(row, 'TRNTYPE').toUpperCase(),
         posted: valueAt(row, 'DTPOSTED'),
         amount: valueAt(row, 'TRNAMT'),
         name: valueAt(row, 'NAME') || valueAt(row, 'PAYEE', 'NAME'),
@@ -294,6 +297,14 @@ export function readOfxRow(
   if (date === null) return { line, problem: 'date', value: row.posted }
   const cents = amountCents(row.amount)
   if (cents === null) return { line, problem: 'amount', value: row.amount }
+  // A sign against DEBIT or CREDIT contradicts it, as "-12.50 CR" does in a
+  // CSV file; the other types take the amount's sign.
+  if (
+    (row.type === 'DEBIT' && cents > 0) ||
+    (row.type === 'CREDIT' && cents < 0)
+  ) {
+    return { line, problem: 'sign', value: row.amount }
+  }
   if (row.currency !== currency) {
     return { line, problem: 'currency', value: row.currency }
   }

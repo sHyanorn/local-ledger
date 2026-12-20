@@ -101,6 +101,7 @@
 - [x] Electron 45.3.1, which no longer trusts certificates from eMudhra's revoked RSA intermediates
 - [x] An OFX or QFX file with text in CDATA sections, or a closing balance without an amount, opens; such a balance is not checked (D059)
 - [x] Tests check that an account given the rows of two statements gets no balance check or opening balance, and that the release workflow stops a tag while Unreleased lists a change
+- [x] An OFX row whose amount's sign contradicts its DEBIT or CREDIT type is listed as unreadable, and its account is offered no opening balance (D058)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

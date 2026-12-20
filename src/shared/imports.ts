@@ -37,6 +37,8 @@ type RowProblem =
   | 'amount'
   /** An amount perhaps split at a decimal comma in a comma-separated file. */
   | 'decimal-comma'
+  /** An OFX amount whose sign contradicts its TRNTYPE, DEBIT or CREDIT. */
+  | 'sign'
   | 'currency'
   | 'description'
   | 'description-too-long'

@@ -11,7 +11,10 @@ import type { Db } from '../../src/main/vault/database'
 import type { ImportFile, Mapping, RowStatus } from '../../src/shared/imports'
 import type { AccountType } from '../../src/shared/ledger'
 import type { Currency } from '../../src/shared/money'
-import { balancesAfter } from '../../src/renderer/src/ledger/importing'
+import {
+  balancesAfter,
+  rowProblem,
+} from '../../src/renderer/src/ledger/importing'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
 let temp: TempDatabase
@@ -733,6 +736,25 @@ describe('the balance check', () => {
       ])
     },
   )
+
+  it('lists a DEBIT row that is not negative and a CREDIT row that is not positive, and offers no opening balance', () => {
+    const card = newAccount('Fake Card', 'credit')
+    const { rows, preview: shown } = preview(sample('sign-against-type.qfx'), {
+      '': card,
+    })
+    expect(rows).toEqual([['2026-05-04', -1250, 'FAKE CINEMA', 'new']])
+    expect(shown.errors).toEqual([
+      { line: 9, problem: 'sign', value: '45.90' },
+      { line: 11, problem: 'sign', value: '-100.00' },
+    ])
+    expect(shown.balances).toEqual([
+      { ...check(card, '2026-05-31', -15840, 0), openingCents: null },
+    ])
+    expect(shown.errors.map(rowProblem)).toEqual([
+      '“45.90” is positive for a debit',
+      '“-100.00” is negative for a credit',
+    ])
+  })
 
   it('offers the opening balance still to an account of the file whose rows all read', () => {
     const savings = newAccount('Fake Savings', 'savings')
