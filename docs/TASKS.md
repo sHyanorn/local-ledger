@@ -108,6 +108,7 @@
 - [x] A vault opened by 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 12. Make a backup with 0.5.0 before upgrading
 - [x] Split a transaction into 2 to 20 lines in their own categories that add up to its amount; reports, budgets, the category filter, search and exports count each line in its category (D061)
 - [x] A Linux x64 AppImage on the Releases page, listed in `SHA256SUMS`; CI builds it and runs the packaged app's checks against it (D062)
+- [x] A Linux x64 deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces; CI installs it on Ubuntu 24.04 and runs its self-test there (D063)
 - [x] Started with a switch it refuses, the app shows an error box before it closes, where it only printed a line (D010)
 
 ## Nice to have

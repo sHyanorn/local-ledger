@@ -116,6 +116,6 @@ All amounts are stored as integers (cents). An imported transaction's `hash` is 
 
 ## 8. Deliverables
 
-- macOS and Windows installers and a Linux AppImage (GitHub Releases), unsigned (D006), with SHA-256 checksums and a build provenance attestation
+- macOS and Windows installers and a Linux deb and AppImage (GitHub Releases), unsigned (D006), with SHA-256 checksums and a build provenance attestation
 - English README: screenshots, GIFs, security design notes, download links, first-launch steps on each platform, and how to verify a download
 - `docs/SECURITY_DESIGN.md`: Electron hardening checklist and encryption scheme

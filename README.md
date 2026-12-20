@@ -28,13 +28,13 @@ The [specification](docs/SPEC.md) and the [security design](docs/SECURITY_DESIGN
 
 ## Install
 
-Download the installer for your system from [Releases](https://github.com/shyanorn/local-ledger/releases): `mac-arm64.dmg` for Macs with an M-series chip, `mac-x64.dmg` for Intel Macs, `windows-x64-setup.exe` for Windows, `linux-x64.AppImage` for Linux. The builds are not signed with a paid developer certificate ([D006](docs/DECISIONS.md#d006-unsigned-releases-without-auto-update)), so macOS and Windows warn the first time you open the app.
+Download the installer for your system from [Releases](https://github.com/shyanorn/local-ledger/releases): `mac-arm64.dmg` for Macs with an M-series chip, `mac-x64.dmg` for Intel Macs, `windows-x64-setup.exe` for Windows, `linux-x64.deb` for Ubuntu and Debian, `linux-x64.AppImage` for other Linux distributions. The builds are not signed with a paid developer certificate ([D006](docs/DECISIONS.md#d006-unsigned-releases-without-auto-update)), so macOS and Windows warn the first time you open the app.
 
 **macOS.** Opening the app the first time shows "Local Ledger" cannot be opened, or that it could not be verified, with no option to open it. Close the message, then go to System Settings → Privacy & Security, scroll to Security, and click **Open Anyway** next to the message about Local Ledger. Confirm with your login password. After that, the app opens normally.
 
 **Windows.** The installer shows "Windows protected your PC" (Microsoft Defender SmartScreen). Click **More info**, check that the app is `local-ledger-…-setup.exe`, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned apps entirely and offers no way to allow just this one.
 
-**Linux.** Run `chmod +x local-ledger-*-linux-x64.AppImage`, then open the file. It needs FUSE 2, which Ubuntu 24.04 does not install: `sudo apt install libfuse2t64`. If it says it cannot start because of `--no-sandbox`, see the Linux line under Limits.
+**Linux.** On Ubuntu and Debian, install the deb with `sudo apt install ./local-ledger-*-linux-x64.deb`. On other distributions, run `chmod +x local-ledger-*-linux-x64.AppImage`, then open the file; it needs FUSE 2 (`libfuse2t64` on Ubuntu 24.04). If the AppImage says it cannot start because of `--no-sandbox`, see the Linux line under Limits.
 
 Help → Check for Updates… opens the Releases page.
 
@@ -60,7 +60,7 @@ npm test                           # unit tests
 npm run test:e2e                   # end-to-end, Playwright for Electron
 npm run lint && npm run typecheck && npm run format:check
 npm run seed && npm run demo       # the app on a vault of made-up data
-npm run build                      # installers: dmg on macOS, NSIS on Windows, AppImage on Linux
+npm run build                      # installers: dmg on macOS, NSIS on Windows, deb and AppImage on Linux
 npm run screenshots                # the images above, from made-up data
 ```
 
@@ -77,7 +77,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 - Undoing an import keeps the transactions a later import also contained, provided that import added at least one new transaction. Imports made before version 0.2.0 kept no record of the rows they skipped as duplicates: undoing an earlier import still removes the transactions such an import also contained.
 - Budgets count one home currency; amounts in other currencies are listed, never converted.
 - There is no automatic update.
-- On Linux the app opens only where unprivileged user namespaces are allowed, since its sandbox needs them and it does not start without the sandbox ([D010](docs/DECISIONS.md#d010-the-chromium-sandbox-stays-on)). Ubuntu 23.10 and later restrict them by default; there the app shows that it cannot start, and closes.
+- On Linux the AppImage opens only where unprivileged user namespaces are allowed, since the app's sandbox needs them and it does not start without the sandbox ([D010](docs/DECISIONS.md#d010-the-chromium-sandbox-stays-on)). Ubuntu 23.10 and later restrict them by default; there the AppImage shows that it cannot start, and closes. The deb installs an AppArmor profile that allows them for the app.
 - Excel and Numbers have not been tried with exported workbooks; LibreOffice opens them correctly.
 - The macOS translucent sidebar has not been seen on a real Mac.
 - A vault opened by version 0.2.0 no longer opens in 0.1.0: its database moves to schema version 8 and `vault.json` gains a checksum the older version refuses. Make a backup with 0.1.0 before upgrading.
