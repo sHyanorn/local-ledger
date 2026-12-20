@@ -79,3 +79,21 @@ describe('the release notes of 0.5.0', () => {
     expect(notes).toContain(words)
   })
 })
+
+// A tag stops while Unreleased in TASKS.md lists a change (D038).
+describe('the release workflow', () => {
+  const workflow = readFileSync('.github/workflows/release.yml', 'utf8')
+
+  it('stops a tag while the Unreleased section lists a change', () => {
+    const step =
+      /- name: Nothing waits under Unreleased\s+if: github\.event_name == 'push'\s+run: \|\s+if node scripts\/release-notes\.mjs (\S+) 2> \/dev\/null; then\s+echo [^\n]*\s+exit 1\s+fi/.exec(
+        workflow,
+      )
+    expect(step?.[1]).toBe('Unreleased')
+    expect(releaseNotes('## Unreleased\n- [x] A change', 'Unreleased')).toBe(
+      '- A change',
+    )
+    // The checks, and so the builds, wait for it.
+    expect(workflow).toMatch(/\n {2}checks:\s+needs: unreleased\s/)
+  })
+})

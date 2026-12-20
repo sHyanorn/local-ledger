@@ -751,6 +751,16 @@ describe('the balance check', () => {
     ])
   })
 
+  it('checks nothing for an account given the rows of two statements', () => {
+    const savings = newAccount('Fake Savings', 'savings')
+    const { rows, preview: shown } = preview(sample('two-accounts.qfx'), {
+      '87654321': savings,
+      '5555': savings,
+    })
+    expect(rows).toHaveLength(6)
+    expect(shown.balances).toEqual([])
+  })
+
   it('checks nothing for a statement without a closing balance, or in another currency', () => {
     const everyday = newAccount('Fake Everyday', 'bank')
     const data = bytes(statement([row('20260501', '-4.50', 'F1')]))
