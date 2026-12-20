@@ -22,7 +22,7 @@ export class FileError extends Error {
   }
 }
 
-/** A record and the line of the file it ends on, for messages. */
+/** A record and the line of the file it starts on, for messages. */
 export interface Row {
   line: number
   cells: string[]
@@ -54,8 +54,15 @@ function parseRows(text: string, options: Options): Row[] {
       record: string[]
       info: { lines: number }
     }[]
+    // The parser gives the line a record ends on; its line breaks are all
+    // in its quoted cells.
     return records.map(({ record, info }) => ({
-      line: info.lines,
+      line:
+        info.lines -
+        record.reduce(
+          (breaks, cell) => breaks + (cell.match(/[\r\n]/g)?.length ?? 0),
+          0,
+        ),
       cells: record,
     }))
   } catch (error) {
@@ -136,9 +143,11 @@ function detectDelimiter(text: string): string {
 export function readTable(bytes: Uint8Array, encoding?: Encoding): Table {
   if (bytes.byteLength > MAX_FILE_BYTES) throw new FileError('too-large')
   const decoded = decode(bytes, encoding)
-  const delimiter = detectDelimiter(decoded.text)
+  // The parser counts a CRLF inside quotes as two lines.
+  const text = decoded.text.replaceAll('\r\n', '\n')
+  const delimiter = detectDelimiter(text)
   // One row past the limit is enough to know the file is over it.
-  const rows = parseRows(decoded.text, { delimiter, to: MAX_ROWS + 2 })
+  const rows = parseRows(text, { delimiter, to: MAX_ROWS + 2 })
   if (rows.length === 0) throw new FileError('empty')
   if (rows.length > MAX_ROWS + 1) throw new FileError('too-many-rows')
   if (rows.some((row) => row.cells.length > MAX_COLUMNS)) {

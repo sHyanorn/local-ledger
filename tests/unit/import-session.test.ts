@@ -569,6 +569,32 @@ describe('ImportSession', () => {
     expect(rows()).toMatchObject([{ description: 'Fake C' }])
   })
 
+  it('gives a row that spans lines the line it starts on, counting a quoted CRLF as one', () => {
+    const everyday = account()
+    const session = new ImportSession()
+    const file = opened(
+      session,
+      bytes(
+        [
+          '01/05/2026,"-4.50","FAKE CAFE\nSYDNEY","+995.50"',
+          '02/05/2026,"-1,500.00","FAKE RENT ""MAY""\r\nREF 123456","-504.50"',
+          '03/05/2026,"+3,000.00","FAKE SALARY","+2,495.50"',
+          '04/05/2026,"abc","FAKE BAD\nAMOUNT","+2,495.50"',
+          '05/05/2026,"-10.00","FAKE SHOP, CITY\n\nLINE3","+2,485.50"',
+          '06/05/2026,"-4.50","FAKE CAFE SYDNEY","+2,481.00"',
+          '',
+        ].join('\r\n'),
+      ),
+    )
+    expect(file.template).toBe('commbank')
+    const shown = session.preview(db, request(file, everyday))
+    if (!shown.ok) throw new Error(shown.reason)
+    expect(shown.preview.errors).toEqual([
+      { line: 6, problem: 'amount', value: 'abc' },
+    ])
+    expect(shown.preview.rows.map((row) => row.line)).toEqual([1, 3, 5, 8, 11])
+  })
+
   it('takes a header and 50,000 rows, and refuses 50,001 rows with a header or without', () => {
     const everyday = account()
     const header = 'Date,Description,Amount\n'

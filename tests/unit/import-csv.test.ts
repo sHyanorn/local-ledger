@@ -106,7 +106,7 @@ describe('readTable', () => {
         line: 1,
         cells: ['01/02/2026', '-5.00', 'Fake "Corner" Shop, Town', ''],
       },
-      { line: 3, cells: ['02/02/2026', '+10.00', 'Two\nlines', ''] },
+      { line: 2, cells: ['02/02/2026', '+10.00', 'Two\nlines', ''] },
     ])
   })
 
