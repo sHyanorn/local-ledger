@@ -93,6 +93,7 @@ jobs:
             release/*.dmg
             release/*-setup.exe
             release/*.AppImage
+            release/*.deb
           if-no-files-found: error
           retention-days: 7
 

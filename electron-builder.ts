@@ -43,7 +43,17 @@ const config: Configuration = {
   },
   linux: {
     // An AppImage names x64 x86_64; the name matches the other downloads.
-    target: [{ target: 'AppImage', arch: ['x64'] }],
+    // Ubuntu and Debian install the deb, whose AppArmor profile lets the
+    // sandbox start where Ubuntu restricts user namespaces (D063); other
+    // distributions run the AppImage.
+    target: [
+      { target: 'deb', arch: ['x64'] },
+      { target: 'AppImage', arch: ['x64'] },
+    ],
+    // Not a personal address: the package's metadata is public.
+    maintainer: 'Aaron Yang <sHyanorn@users.noreply.github.com>',
+    // The deb's one-line summary, which is empty without it.
+    synopsis: 'Personal finance with an encrypted database',
     artifactName: 'local-ledger-${version}-linux-x64.${ext}',
     // electron-builder's AppImage default passes a switch that turns the
     // sandbox off, which the app refuses (D010).

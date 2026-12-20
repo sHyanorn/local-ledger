@@ -67,6 +67,17 @@ jobs:
       - name: The AppImage where user namespaces are blocked
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum node tests/native/check-refusal.mjs
+      # The deb installs an AppArmor profile that lets the sandbox start there;
+      # apt runs its scripts, and purging it leaves nothing behind.
+      - name: The deb where user namespaces are blocked
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./release/local-ledger-*-linux-x64.deb
+          test -f /etc/apparmor.d/local-ledger
+          xvfb-run --auto-servernum node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/native/check-deb.mjs
+          sudo apt-get purge -y local-ledger
+          test ! -e /etc/apparmor.d/local-ledger
+          test ! -e '/opt/Local Ledger'
       # Allow them from here on, so the app runs sandboxed.
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
