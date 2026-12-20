@@ -40,7 +40,10 @@ export interface Account extends AccountFields {
 
 export interface Category extends CategoryFields {
   id: number
+  /** Transactions in it or its subcategories, each counted once. */
   transactionCount: number
+  /** Of those, the split ones, which have lines there (D061). */
+  splitCount: number
   /** Rules that give this category. */
   ruleCount: number
 }

@@ -305,3 +305,44 @@ test('categories nest two levels, and a deleted one takes its subcategories', as
     ).toHaveCount(0)
   }
 })
+
+test('a split transaction counts once under its lines’ parent, and deleting it leaves only the lines uncategorized', async ({
+  home,
+  ledger,
+}) => {
+  // Lines in two subcategories of Food.
+  await home.getByRole('button', { name: 'Add Transaction' }).click()
+  const dialog = home.getByRole('dialog', { name: 'New Transaction' })
+  await dialog.getByLabel('Description').fill('Fake Split Lunch')
+  await dialog.getByLabel('Amount').fill('10')
+  await dialog.getByRole('button', { name: 'Split' }).click()
+  await dialog
+    .getByLabel('Category, line 1')
+    .selectOption({ label: 'Food › Groceries' })
+  await dialog.getByLabel('Amount, line 1').fill('7')
+  await dialog
+    .getByLabel('Category, line 2')
+    .selectOption({ label: 'Food › Coffee' })
+  await dialog.getByLabel('Amount, line 2').fill('3')
+  await dialog.getByRole('button', { name: 'Add Transaction' }).click()
+  await expect(dialog).toBeHidden()
+
+  await sidebar(home).getByRole('button', { name: 'Settings' }).click()
+  const categories = home.getByRole('region', { name: 'Categories' })
+  const food = ledger.transactions.filter((row) =>
+    row.category?.startsWith('Food'),
+  ).length
+  await expect(
+    categories.getByRole('button', { name: /^Food/ }).locator('.muted'),
+  ).toHaveText((food + 1).toLocaleString('en-AU'))
+  await categories.getByRole('button', { name: /^Food/ }).click()
+  await home
+    .getByRole('dialog', { name: 'Edit Category' })
+    .getByRole('button', { name: 'Delete Category…' })
+    .click()
+  await expect(
+    home.getByRole('alertdialog', { name: 'Delete category?' }),
+  ).toContainText(
+    `“Food” and its 3 subcategories will be deleted. ${food.toLocaleString('en-AU')} transactions will become uncategorized. In 1 split transaction, the lines in them will become uncategorized.`,
+  )
+})

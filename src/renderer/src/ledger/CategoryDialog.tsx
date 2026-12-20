@@ -76,9 +76,10 @@ export function CategoryDialog({
   }
 
   if (deleting && category) {
-    const affected =
-      category.transactionCount +
-      children.reduce((sum, child) => sum + child.transactionCount, 0)
+    // Counted with its subcategories; a split transaction keeps its
+    // amount, and only its lines here lose their category (D061).
+    const whole = category.transactionCount - category.splitCount
+    const split = category.splitCount
     const subject =
       children.length > 0
         ? `“${category.name}” and its ${count(children.length, 'subcategory', 'subcategories')}`
@@ -87,8 +88,9 @@ export function CategoryDialog({
       category.ruleCount +
       children.reduce((sum, child) => sum + child.ruleCount, 0)
     const effect = [
-      affected > 0 &&
-        ` ${count(affected, 'transaction')} will become uncategorized.`,
+      whole > 0 && ` ${count(whole, 'transaction')} will become uncategorized.`,
+      split > 0 &&
+        ` In ${count(split, 'split transaction')}, the lines in ${children.length > 0 ? 'them' : 'it'} will become uncategorized.`,
       rules > 0 && ` ${count(rules, 'rule')} for it will be deleted.`,
     ]
       .filter(Boolean)

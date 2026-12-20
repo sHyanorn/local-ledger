@@ -274,6 +274,7 @@ describe('categories', () => {
         name: 'Fake Food',
         parentId: null,
         transactionCount: 2,
+        splitCount: 0,
         ruleCount: 0,
       },
     ])

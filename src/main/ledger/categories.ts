@@ -5,17 +5,26 @@ import type { Category, CategoryFields } from '../../shared/ledger'
 import type { Db } from '../vault/database'
 import { found, orDuplicate } from './errors'
 
+/** Category c with its subcategories, as filtering by it takes them. */
+const SUBTREE = 'SELECT id FROM categories WHERE id = c.id OR parent_id = c.id'
+
 export function listCategories(db: Db): Category[] {
   return db
     .prepare(
-      `SELECT c.id, c.name, c.parent_id AS parentId,
-         (SELECT count(*) FROM transactions t WHERE t.category_id = c.id)
-           -- A split transaction counts in each category of its lines (D061).
-           + (SELECT count(DISTINCT transaction_id) FROM split_lines s
-              WHERE s.category_id = c.id) AS transactionCount,
-         (SELECT count(*) FROM rules r WHERE r.category_id = c.id) AS ruleCount
-       FROM categories c
-       ORDER BY c.name COLLATE NOCASE`,
+      `SELECT id, name, parentId, whole + splitCount AS transactionCount,
+         splitCount, ruleCount
+       FROM (
+         SELECT c.id, c.name, c.parent_id AS parentId,
+           (SELECT count(*) FROM transactions t
+            WHERE t.category_id IN (${SUBTREE})) AS whole,
+           -- A split transaction has no category of its own, and counts
+           -- once however many of its lines are here (D061).
+           (SELECT count(DISTINCT s.transaction_id) FROM split_lines s
+            WHERE s.category_id IN (${SUBTREE})) AS splitCount,
+           (SELECT count(*) FROM rules r WHERE r.category_id = c.id) AS ruleCount
+         FROM categories c
+       )
+       ORDER BY name COLLATE NOCASE`,
     )
     .all() as Category[]
 }

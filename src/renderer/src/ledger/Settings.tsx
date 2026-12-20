@@ -46,9 +46,7 @@ export function Settings() {
     return <ChangePassword onCancel={replaceAt('change-password')} />
   }
 
-  // A top-level category counts its subcategories' transactions too, as
-  // filtering by it does.
-  const row = (category: Category, transactions: number, child = false) => (
+  const row = (category: Category, child = false) => (
     <li key={category.id} className={child ? 'child' : undefined}>
       <button
         type="button"
@@ -56,7 +54,9 @@ export function Settings() {
         onClick={() => setEditing({ category })}
       >
         <span className="name">{category.name}</span>
-        <span className="muted">{transactions.toLocaleString('en-AU')}</span>
+        <span className="muted">
+          {category.transactionCount.toLocaleString('en-AU')}
+        </span>
       </button>
     </li>
   )
@@ -82,16 +82,8 @@ export function Settings() {
             </div>
             <ul className="list">
               {categoryTree(categories).flatMap(({ category, children }) => [
-                row(
-                  category,
-                  children.reduce(
-                    (sum, child) => sum + child.transactionCount,
-                    category.transactionCount,
-                  ),
-                ),
-                ...children.map((child) =>
-                  row(child, child.transactionCount, true),
-                ),
+                row(category),
+                ...children.map((child) => row(child, true)),
               ])}
             </ul>
           </section>

@@ -400,17 +400,29 @@ describe('finding split transactions', () => {
     expect(list({ text: 'batteries' }).rows).toEqual([['FAKE TARGET', -6000]])
   })
 
-  it('counts a split transaction once in each category of its lines', () => {
-    const count = (name: string) =>
-      listCategories(db).find((entry) => entry.id === ids[name])
-        ?.transactionCount
-    expect(['food', 'groceries', 'household', 'salary'].map(count)).toEqual([
-      0, 2, 3, 1,
+  it('counts a split transaction once in each category of its lines, and once under their parent', () => {
+    const counts = (name: string) => {
+      const found = listCategories(db).find((entry) => entry.id === ids[name])
+      return [found?.transactionCount, found?.splitCount]
+    }
+    // Food counts its subcategories' transactions, as filtering by it does.
+    expect(['food', 'groceries', 'household', 'salary'].map(counts)).toEqual([
+      [2, 1],
+      [2, 1],
+      [3, 2],
+      [1, 0],
     ])
+    // Lines in two subcategories of Food are one transaction under Food.
+    ids.takeaway = category('Fake Takeaway', 'food')
     const fields = fieldsOf(ids.woolworths!)
-    fields.lines[1] = { ...fields.lines[1]!, categoryId: ids.groceries! }
+    fields.lines[1] = { ...fields.lines[1]!, categoryId: ids.takeaway }
     expect(updateTransaction(db, fields)).toEqual({ ok: true })
-    expect(['groceries', 'household'].map(count)).toEqual([2, 2])
+    expect(['food', 'groceries', 'takeaway', 'household'].map(counts)).toEqual([
+      [2, 1],
+      [2, 1],
+      [1, 1],
+      [2, 1],
+    ])
   })
 })
 
