@@ -89,6 +89,15 @@ describe('envelope', () => {
     expect(open(key, seal(key, secret, aad), aad)).toEqual(secret)
   })
 
+  // GCM under one key with a nonce used twice gives away the XOR of the
+  // two plaintexts and lets a tag be forged.
+  it('draws a new nonce each time', () => {
+    const first = seal(key, secret, aad)
+    const second = seal(key, secret, aad)
+    expect(first.nonce).not.toEqual(second.nonce)
+    expect(first.sealed).not.toEqual(second.sealed)
+  })
+
   it('refuses a wrong key, altered bytes or other associated data', () => {
     const sealed = seal(key, secret, aad)
     const flip = (buffer: Buffer, index: number) => {

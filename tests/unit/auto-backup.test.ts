@@ -470,6 +470,8 @@ it.each([
     if (password !== OLD)
       expect(await opened(newest(folder), OLD)).toBe('wrong-password')
   },
+  // Several key derivations each, which a busy machine slows past 5 s.
+  30_000,
 )
 
 it('a restored vault saves a series of its own and never removes the files of the vault it came from', async () => {
@@ -597,7 +599,8 @@ it('the first page after an open hears that its backup failed, and is offered ba
   expect(await call('backup:auto-choose')).toEqual({ ok: true })
   change(vault)
   await lock(vault)
-  renameSync(folder, `${folder}-moved`)
+  const moved = join(newDir(), 'moved')
+  renameSync(folder, moved)
   await unlock(vault)
   expect(await call('vault:take-notice')).toBe('auto-backup-failed')
   expect(await call('backup:auto')).toEqual({
@@ -606,5 +609,5 @@ it('the first page after an open hears that its backup failed, and is offered ba
   })
   expect(await call('backup:auto-off')).toBeUndefined()
   expect(await call('backup:auto')).toEqual({ folder: null, last: null })
-  expect(numbers(`${folder}-moved`)).toEqual([1, 2])
+  expect(numbers(moved)).toEqual([1, 2])
 })
