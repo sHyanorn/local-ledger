@@ -308,6 +308,41 @@ test('a transaction is split by keyboard, listed by each line, and made whole ag
   await expect(added.locator('.amount')).toHaveText('-$100.00')
 })
 
+test('the split dialog fits the smallest window without scrolling sideways', async ({
+  app,
+  home,
+}) => {
+  await app.evaluate(({ BaseWindow }) => {
+    const window = BaseWindow.getAllWindows()[0]!
+    const [width, height] = window.getMinimumSize()
+    window.setSize(width!, height!)
+  })
+  await home.getByRole('button', { name: 'Add Transaction' }).click()
+  const dialog = home.getByRole('dialog', { name: 'New Transaction' })
+  await dialog.getByLabel('Amount').fill('100')
+  await dialog.getByRole('button', { name: 'Split' }).click()
+  // A third line has a Remove button.
+  await dialog.getByRole('button', { name: 'Add Line' }).click()
+  await expect(
+    dialog.getByRole('button', { name: 'Remove line 3' }),
+  ).toBeVisible()
+  // The dialog, and anything in it that scrolls, holds its content's width.
+  const overflowing = await dialog.evaluate((element) =>
+    [element, ...element.querySelectorAll('*')]
+      .filter(
+        (node) =>
+          node === element ||
+          ['auto', 'scroll'].includes(getComputedStyle(node).overflowX),
+      )
+      .filter((node) => node.scrollWidth > node.clientWidth)
+      .map(
+        (node) =>
+          `${node.tagName} ${node.className}: ${node.scrollWidth} > ${node.clientWidth}`,
+      ),
+  )
+  expect(overflowing).toEqual([])
+})
+
 test('after a lock, no transaction text stays in a page or its vault host, nor is reachable in the main process', async ({
   app,
   home,

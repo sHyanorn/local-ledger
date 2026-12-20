@@ -939,6 +939,9 @@ select.inline:focus {
 .split {
   display: grid;
   gap: 6px;
+  /* A fieldset and grid items are otherwise as wide as their content, and
+     a select as wide as its longest category name. */
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
@@ -954,6 +957,10 @@ select.inline:focus {
   display: grid;
   grid-template-columns: 1.2fr 6em 1fr 5.5em;
   gap: 6px;
+}
+
+.split-line > * {
+  min-width: 0;
 }
 
 .split-head {
