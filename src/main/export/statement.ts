@@ -1,6 +1,7 @@
 // A month's statement in one currency, for the Excel and PDF exports: the
 // report's figures, budgets when the currency is the home one, and every
-// transaction of the month, transfers included and marked as such.
+// transaction of the month, transfers included and marked as such, and a
+// split one as a row per line (D061).
 import { budgetState, type CategoryBudget } from '../../shared/budgets'
 import type { Currency } from '../../shared/money'
 import { formatMonth, shiftMonth } from '../../shared/months'
@@ -56,14 +57,18 @@ export function statement(
     db
       .prepare(
         `SELECT t.date, a.name AS account, t.description,
-           t.category_id AS categoryId, t.amount_cents AS amountCents,
-           ifnull(t.notes, '') AS notes, oa.name AS transferAccount
+           coalesce(s.category_id, t.category_id) AS categoryId,
+           coalesce(s.amount_cents, t.amount_cents) AS amountCents,
+           -- The transaction's note, then the line's.
+           concat_ws(' · ', t.notes, s.note) AS notes,
+           oa.name AS transferAccount
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN split_lines s ON s.transaction_id = t.id
          ${TRANSFER_JOIN}
          LEFT JOIN accounts oa ON oa.id = other.account_id
          WHERE a.currency = ? AND t.date >= ? AND t.date < ?
-         ORDER BY t.date, t.id`,
+         ORDER BY t.date, t.id, s.position`,
       )
       .all(currency, `${month}-01`, `${shiftMonth(month, 1)}-01`) as {
       date: string

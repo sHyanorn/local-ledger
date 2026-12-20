@@ -1,7 +1,8 @@
 // Every transaction of the ledger as one CSV file (D056): UTF-8 with a byte
 // order mark, CRLF between records, every field quoted, and text that starts
 // like a formula prefixed with an apostrophe (D030). Each account's opening
-// balance that is not zero comes first, as a row without a date.
+// balance that is not zero comes first, as a row without a date. A split
+// transaction is a row per line, in its line's category (D061).
 import { centsToDecimal } from '../../shared/money'
 import { TRANSFER_JOIN } from '../ledger/transactions'
 import type { Db } from '../vault/database'
@@ -16,6 +17,8 @@ const HEADER = [
   'Category',
   'Transfer account',
   'Notes',
+  'Split',
+  'Line note',
 ]
 
 const quoted = (value: string) => `"${value.replaceAll('"', '""')}"`
@@ -34,17 +37,21 @@ export function ledgerCsv(db: Db): string {
   const transactions = db
     .prepare(
       `SELECT t.date, a.name AS account, a.currency, t.description,
-         t.amount_cents AS cents,
+         coalesce(s.amount_cents, t.amount_cents) AS cents,
          CASE WHEN p.name IS NULL THEN ifnull(c.name, '')
            ELSE p.name || ' › ' || c.name END AS category,
-         ifnull(oa.name, '') AS transfer, ifnull(t.notes, '') AS notes
+         ifnull(oa.name, '') AS transfer, ifnull(t.notes, '') AS notes,
+         ifnull(s.position || ' of ' || (SELECT count(*) FROM split_lines n
+           WHERE n.transaction_id = t.id), '') AS split,
+         ifnull(s.note, '') AS note
        FROM transactions t
        JOIN accounts a ON a.id = t.account_id
-       LEFT JOIN categories c ON c.id = t.category_id
+       LEFT JOIN split_lines s ON s.transaction_id = t.id
+       LEFT JOIN categories c ON c.id = coalesce(s.category_id, t.category_id)
        LEFT JOIN categories p ON p.id = c.parent_id
        ${TRANSFER_JOIN}
        LEFT JOIN accounts oa ON oa.id = other.account_id
-       ORDER BY t.date, t.id`,
+       ORDER BY t.date, t.id, s.position`,
     )
     .all() as {
     date: string
@@ -55,6 +62,8 @@ export function ledgerCsv(db: Db): string {
     category: string
     transfer: string
     notes: string
+    split: string
+    note: string
   }[]
   const lines = [
     HEADER.map(quoted).join(','),
@@ -65,6 +74,8 @@ export function ledgerCsv(db: Db): string {
         quoted(account.currency),
         quoted('Opening balance'),
         quoted(centsToDecimal(account.cents)),
+        quoted(''),
+        quoted(''),
         quoted(''),
         quoted(''),
         quoted(''),
@@ -80,6 +91,8 @@ export function ledgerCsv(db: Db): string {
         text(row.category),
         text(row.transfer),
         text(row.notes),
+        quoted(row.split),
+        text(row.note),
       ].join(','),
     ),
   ]

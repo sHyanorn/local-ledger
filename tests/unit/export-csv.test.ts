@@ -18,6 +18,8 @@ const HEADER = [
   'Category',
   'Transfer account',
   'Notes',
+  'Split',
+  'Line note',
 ]
 
 /** The file as a CSV parser reads it: the header, then the records. */
@@ -99,14 +101,38 @@ describe('ledger CSV', () => {
     expect(header).toEqual(HEADER)
     // Opening balances have no date and come first; zero ones are left out.
     expect(rows).toEqual([
-      ['', 'Fake Everyday', 'AUD', 'Opening balance', '1234.56', '', '', ''],
-      ['', 'Fake Travel', 'CNY', 'Opening balance', '-50.00', '', '', ''],
+      [
+        '',
+        'Fake Everyday',
+        'AUD',
+        'Opening balance',
+        '1234.56',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ],
+      [
+        '',
+        'Fake Travel',
+        'CNY',
+        'Opening balance',
+        '-50.00',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ],
       [
         '2025-01-31',
         'Fake Everyday',
         'AUD',
         'Fake salary',
         '2500.00',
+        '',
+        '',
         '',
         '',
         '',
@@ -120,6 +146,8 @@ describe('ledger CSV', () => {
         'Fake Food › Fake Coffee',
         '',
         'x',
+        '',
+        '',
       ],
       [
         '2026-11-03',
@@ -129,6 +157,8 @@ describe('ledger CSV', () => {
         '-100.00',
         '',
         'Fake Savings',
+        '',
+        '',
         '',
       ],
       [
@@ -140,6 +170,8 @@ describe('ledger CSV', () => {
         'Fake Food',
         '',
         '',
+        '',
+        '',
       ],
       [
         '2026-11-05',
@@ -149,6 +181,8 @@ describe('ledger CSV', () => {
         '100.00',
         '',
         'Fake Everyday',
+        '',
+        '',
         '',
       ],
     ])
@@ -231,6 +265,8 @@ describe('ledger CSV', () => {
         '',
         '',
         'a,b\n"c"',
+        '',
+        '',
       ],
     ])
   })

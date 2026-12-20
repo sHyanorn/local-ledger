@@ -1,6 +1,9 @@
 // Split transactions (D061): a transaction's lines count in their own
 // categories, each once, while the transaction stays one row for balances.
+import { parse } from 'csv-parse/sync'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ledgerCsv } from '../../src/main/export/csv'
+import { statement } from '../../src/main/export/statement'
 import { balanceOn, createAccount } from '../../src/main/ledger/accounts'
 import { monthBudgets, setBudget } from '../../src/main/ledger/budgets'
 import {
@@ -457,5 +460,73 @@ describe('what leaves a split transaction alone', () => {
     expect(row(ids.woolworths!).lines).toEqual(moved.lines)
     expect(reportData(db, '2026-05', 'AUD')).toEqual(before)
     expect(balanceOn(db, ids.savings!, '2026-05-31')).toBe(50000 - 10000)
+  })
+})
+
+describe('exporting split transactions', () => {
+  beforeEach(() => {
+    const fields = { ...fieldsOf(ids.target!), notes: 'Fake receipt 12' }
+    fields.lines[1] = { ...fields.lines[1]!, note: 'Fake batteries' }
+    expect(updateTransaction(db, fields)).toEqual({ ok: true })
+  })
+
+  it('writes a CSV row per line, in its category, with its place and note', () => {
+    const [header, ...rows] = parse(ledgerCsv(db), { bom: true }) as string[][]
+    expect(header!.slice(-3)).toEqual(['Notes', 'Split', 'Line note'])
+    const split = rows
+      .filter((row) => row[3] === 'FAKE WOOLWORTHS' || row[3] === 'FAKE TARGET')
+      .map((row) => [row[3], row[4], row[5], row[7], row[8], row[9]])
+    expect(split).toEqual([
+      [
+        'FAKE WOOLWORTHS',
+        '-70.00',
+        'Fake Food › Fake Groceries',
+        '',
+        '1 of 2',
+        '',
+      ],
+      ['FAKE WOOLWORTHS', '-30.00', 'Fake Household', '', '2 of 2', ''],
+      [
+        'FAKE TARGET',
+        '-45.00',
+        'Fake Household',
+        'Fake receipt 12',
+        '1 of 2',
+        '',
+      ],
+      [
+        'FAKE TARGET',
+        '-15.00',
+        '',
+        'Fake receipt 12',
+        '2 of 2',
+        'Fake batteries',
+      ],
+    ])
+    expect(rows.find((row) => row[3] === 'FAKE COLES')!.slice(8)).toEqual([
+      '',
+      '',
+    ])
+    // Each account's rows still add up to its balance.
+    const everyday = rows
+      .filter((row) => row[1] === 'Fake Everyday')
+      .reduce((sum, row) => sum + Math.round(Number(row[4]) * 100), 0)
+    expect(everyday).toBe(balanceOn(db, ids.everyday!, '2026-05-31'))
+  })
+
+  it('lists a line per row in the month’s statement, with both notes', () => {
+    const rows = statement(db, '2026-05', 'AUD').rows.filter(
+      (row) =>
+        row.description === 'FAKE WOOLWORTHS' ||
+        row.description === 'FAKE TARGET',
+    )
+    expect(
+      rows.map((row) => [row.amountCents, row.category, row.notes]),
+    ).toEqual([
+      [-7000, 'Fake Food › Fake Groceries', ''],
+      [-3000, 'Fake Household', ''],
+      [-4500, 'Fake Household', 'Fake receipt 12'],
+      [-1500, '', 'Fake receipt 12 · Fake batteries'],
+    ])
   })
 })
