@@ -11,8 +11,31 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  # A change still under Unreleased in docs/TASKS.md would ship without a
+  # line in the release notes, so such a tag stops before anything runs.
+  # The job runs on a dry run too, so that the jobs that need it are not
+  # skipped; only its step is for a tag.
+  unreleased:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Nothing waits under Unreleased
+        if: github.event_name == 'push'
+        run: |
+          if node scripts/release-notes.mjs Unreleased 2> /dev/null; then
+            echo "::error::docs/TASKS.md lists changes under Unreleased; move them into the version's section"
+            exit 1
+          fi
+
   # The same checks as CI, so a tag on a commit that fails them builds nothing.
   checks:
+    needs: unreleased
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -43,16 +66,6 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           test "${GITHUB_REF_NAME}" = "v${version}"
-      # A change still under Unreleased in docs/TASKS.md would ship without
-      # a line in the release notes.
-      - name: Nothing waits under Unreleased
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          if node scripts/release-notes.mjs Unreleased 2> /dev/null; then
-            echo "::error::docs/TASKS.md lists changes under Unreleased; move them into the version's section"
-            exit 1
-          fi
       - run: npm ci
       - uses: ./.github/actions/install-electron
       - name: Self-test of the unpackaged app
