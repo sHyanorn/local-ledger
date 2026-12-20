@@ -9,5 +9,7 @@ Hand-made files in the shapes of the OFX 1.0.2 and 2.1.1 specifications. Every m
 | `card-211.ofx` | OFX 2.1.1 XML, credit card statement | XML and OFX declarations, a comment, `<MEMO/>`, one decimal place, a row in USD |
 | `two-accounts.qfx` | QFX (OFX 1.0.2 with `INTU.BID`) | a savings and a card statement in one file, LF, two rows alike in `FITID`, date and amount, a row without `FITID` |
 | `edge.ofx` | OFX 1.0.2 SGML, bank statement | amounts that do not read (`1,234`, `-12.345`, `(30.00)`, `abc`), a date that does not exist, a decimal comma, `-.5`, a time zone; its closing balance of 100.00 takes in only the rows that read |
+| `cdata-200.ofx` | OFX 2.0 XML, bank statement | `NAME` and `MEMO` in CDATA sections, with `&` and trailing spaces |
+| `empty-balance.ofx` | OFX 1.0.2 SGML with end tags on one line, bank statement | blank lines before the header, empty elements, `LEDGERBAL` with an empty `BALAMT` and `DTASOF`, a row with only a `MEMO`, `TRNTYPE` in mixed case |
 
-Each closing balance (`LEDGERBAL`) is the balance before the statement plus its rows: 0.00 before `bank-102.ofx`, whose balance `bank-102-june.ofx` carries on from; 2,000.00 and 0.00 before the savings and the card of `two-accounts.qfx`; -863.20 before `card-211.ofx`, leaving out its row in USD.
+Each closing balance (`LEDGERBAL`) is the balance before the statement plus its rows: 0.00 before `bank-102.ofx`, whose balance `bank-102-june.ofx` carries on from; 2,000.00 and 0.00 before the savings and the card of `two-accounts.qfx`; -863.20 before `card-211.ofx`, leaving out its row in USD; 1,000.00 before `cdata-200.ofx`.

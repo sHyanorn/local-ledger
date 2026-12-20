@@ -99,6 +99,7 @@
 - [x] Tests of backups after a password change, a recovery or a restore allow 30 s on a busy machine, and the test of the notice after a failed backup leaves no directory behind; a test checks that each sealing of a key draws a new nonce
 - [x] A CSV file of 50,000 rows and a header opens; the header no longer counts against the limit (D023)
 - [x] Electron 45.3.1, which no longer trusts certificates from eMudhra's revoked RSA intermediates
+- [x] An OFX or QFX file with text in CDATA sections, or a closing balance without an amount, opens; such a balance is not checked (D059)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

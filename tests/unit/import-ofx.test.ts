@@ -309,6 +309,33 @@ describe('reading OFX files', () => {
     }
   })
 
+  it('reads a value in a CDATA section as its literal text', () => {
+    const everyday = account('Fake Everyday')
+    const { rows, preview: shown } = preview(sample('cdata-200.ofx'), {
+      '': everyday,
+    })
+    expect(rows).toEqual([
+      [
+        '2013-12-15',
+        -1685,
+        'EFTPOS WDL FAKE FRUIT & VEG GEELONG WEST VICAU',
+        'new',
+      ],
+    ])
+    expect(shown.errors).toEqual([])
+    // Markup in a CDATA section is text, and its entities are not decoded.
+    const text = sample('cdata-200.ofx')
+      .toString('utf8')
+      .replace(/<MEMO>.*<\/MEMO>/, '<MEMO/>')
+      .replace(
+        /<NAME>.*<\/NAME>/,
+        '<NAME><![CDATA[ FAKE <A> &amp; B ]]></NAME>',
+      )
+    expect(preview(bytes(text), { '': everyday }).rows).toEqual([
+      ['2013-12-15', -1685, 'FAKE <A> &amp; B', 'new'],
+    ])
+  })
+
   it('refuses a damaged OFX file whole', () => {
     const text = sample('bank-102.ofx').toString('latin1')
     const damaged = [
@@ -740,7 +767,17 @@ describe('the balance check', () => {
     ).toEqual([])
   })
 
-  it('reads the closing balance as it reads rows, and refuses a file whose closing balance does not read', () => {
+  it('checks nothing for a closing balance without an amount', () => {
+    const everyday = newAccount('Fake Everyday', 'bank')
+    const { rows, preview: shown } = preview(sample('empty-balance.ofx'), {
+      '': everyday,
+    })
+    expect(rows).toEqual([['2018-05-07', 1234, 'CBA:Transfer', 'new']])
+    expect(shown.errors).toEqual([])
+    expect(shown.balances).toEqual([])
+  })
+
+  it('reads the closing balance as it reads rows, and refuses a file whose closing balance has an amount that does not read', () => {
     const everyday = newAccount('Fake Everyday', 'bank')
     const text = sample('bank-102.ofx').toString('latin1')
     const written = text
@@ -753,14 +790,21 @@ describe('the balance check', () => {
       text.replace('</LEDGERBAL>', ''),
       text.replace('<BALAMT>2268.75', '<BALAMT>2,268.75'),
       text.replace('<BALAMT>2268.75', '<BALAMT>1,200'),
-      text.replace('<BALAMT>2268.75', '<BALAMT>'),
-      text.replace('<BALAMT>2268.75\r\n', ''),
       text.replace('<DTASOF>20260531', '<DTASOF>20261301'),
       text.replace('<DTASOF>20260531\r\n', ''),
     ]
     expect(damaged.map((each) => outcome(latin1(each)))).toEqual(
       Array(damaged.length).fill('not-ofx'),
     )
+    // A closing balance with an empty or no amount states none.
+    for (const each of [
+      text.replace('<BALAMT>2268.75', '<BALAMT>'),
+      text.replace('<BALAMT>2268.75\r\n', ''),
+    ]) {
+      expect(preview(latin1(each), { '': everyday }).preview.balances).toEqual(
+        [],
+      )
+    }
   })
 })
 

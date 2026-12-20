@@ -75,9 +75,10 @@ export interface OfxValues {
   description: string
 }
 
-// Processing instructions, comments, start, end and empty tags, and text.
+// Processing instructions, comments, CDATA sections, start, end and empty
+// tags, and text.
 const TOKEN =
-  /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<(\/?)([A-Za-z][\w.]*)\s*(\/?)>|([^<]+)/y
+  /<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(\/?)([A-Za-z][\w.]*)\s*(\/?)>|([^<]+)/y
 const ENTITY = /&(?:(amp|lt|gt|quot|apos)|#(\d{1,7})|#x([\da-f]{1,6}));/gi
 const NAMED: Record<string, string> = {
   amp: '&',
@@ -119,14 +120,16 @@ function readTree(text: string, start: number): Element {
   do {
     const match = TOKEN.exec(text)
     if (!match) throw new FileError('not-ofx')
-    const [token, end, tag, empty, chars] = match
+    const [token, cdata, end, tag, empty, chars] = match
     const current = open.at(-1)!
-    if (chars !== undefined) {
-      if (chars.trim() !== '') {
+    const value = cdata ?? chars
+    if (value !== undefined) {
+      if (value.trim() !== '') {
         if (current === root || current.children.length > 0) {
           throw new FileError('not-ofx')
         }
-        current.value = unescape(chars.trim())
+        // A CDATA section is literal text, with no entities.
+        current.value = cdata?.trim() ?? unescape(value.trim())
         valued = open.pop()!
       }
     } else if (tag && !end) {
@@ -205,10 +208,11 @@ export function readOfx(bytes: Uint8Array): OfxFile | null {
       child(statement, 'BANKACCTFROM') ?? child(statement, 'CCACCTFROM')
     const key = cleanText(valueAt(account, 'ACCTID'))
     const currency = valueAt(statement, 'CURDEF')
-    const ledger = child(statement, 'LEDGERBAL')
-    if (ledger) {
-      const date = postedDate(valueAt(ledger, 'DTASOF'))
-      const cents = amountCents(valueAt(ledger, 'BALAMT'))
+    // A closing balance with no amount states none (D059).
+    const amount = valueAt(statement, 'LEDGERBAL', 'BALAMT')
+    if (amount !== '') {
+      const date = postedDate(valueAt(statement, 'LEDGERBAL', 'DTASOF'))
+      const cents = amountCents(amount)
       if (date === null || cents === null) throw new FileError('not-ofx')
       balances.set(key, { date, cents, currency: currency.toUpperCase() })
     }
