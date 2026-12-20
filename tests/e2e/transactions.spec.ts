@@ -295,7 +295,7 @@ test('a transaction is split by keyboard, listed by each line, and made whole ag
     edit.getByRole('button', { name: /Pair as Transfer/ }),
   ).toHaveCount(0)
   await edit.getByRole('button', { name: 'Remove Split' }).click()
-  const category = edit.getByLabel('Category', { exact: true })
+  const category = edit.getByRole('combobox', { name: 'Category', exact: true })
   await expect(category).toBeFocused()
   await expect(category.locator('option:checked')).toHaveText(
     'Food › Groceries',
