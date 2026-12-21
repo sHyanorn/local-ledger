@@ -181,6 +181,13 @@ const api: LedgerApi = {
       invoke('transfers:unlink', { id: transactionId }),
     reject: (outId, inId) => invoke('transfers:reject', { outId, inId }),
   },
+  schedules: {
+    list: () => invoke('schedules:list', undefined),
+    create: (fields) => invoke('schedules:create', fields),
+    update: (fields) => invoke('schedules:update', fields),
+    delete: (id) => invoke('schedules:delete', { id }),
+    post: () => invoke('schedules:post', undefined),
+  },
 }
 
 contextBridge.exposeInMainWorld('ledger', api)

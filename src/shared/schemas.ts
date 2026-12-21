@@ -229,6 +229,7 @@ export const schemas = {
     amountCents: z.number().int().min(0).max(MAX_CENTS).nullable(),
   }),
   transferReject: z.strictObject({ outId: id, inId: id }),
+  scheduleUpdate: scheduleObject.extend({ id }).refine(endsOnce),
   transactionPage: z.strictObject({
     filter: transactionFilter,
     after: transactionCursor.optional(),

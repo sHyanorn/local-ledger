@@ -67,6 +67,18 @@ const request: Payload<'import:preview'> = {
   },
   targets: [{ key: '', accountId: 1 }],
 }
+const schedule: Payload<'schedules:create'> = {
+  accountId: 1,
+  description: 'Fake',
+  amountCents: -100,
+  categoryId: null,
+  notes: '',
+  unit: 'month',
+  every: 1,
+  firstDate: '2026-05-01',
+  endDate: null,
+  times: null,
+}
 const rule: Omit<Payload<'rules:update'>, 'id'> = {
   pattern: 'Fake',
   match: 'contains',
@@ -112,6 +124,11 @@ const payloads: { [C in Refusing]: Payload<C> } = {
   'transfers:link': { id: 1, otherId: 2 },
   'transfers:unlink': { id: 1 },
   'transfers:reject': { outId: 1, inId: 2 },
+  'schedules:list': undefined,
+  'schedules:create': schedule,
+  'schedules:update': { ...schedule, id: 1 },
+  'schedules:delete': { id: 1 },
+  'schedules:post': undefined,
   'budgets:month': { month: '2026-05' },
   'budgets:set': { categoryId: 1, month: '2026-05', amountCents: 100 },
   'reports:month': { month: '2026-05', currency: 'AUD' },

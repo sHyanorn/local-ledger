@@ -5,6 +5,7 @@ import { z } from 'zod'
 import {
   accountFields,
   categoryFields,
+  scheduleFields,
   schemas,
   transactionFields,
   transactionFilter,
@@ -17,6 +18,7 @@ import {
   type ImportPreview,
 } from './imports'
 import type { Rule, RuleReach, RuleSuggestion } from './rules'
+import type { Posted, Schedule } from './schedules'
 import type { PossibleTransfer, TransferSide } from './transfers'
 import type { MonthBudgets } from './budgets'
 import type { ReportData, TrendPoint } from './reports'
@@ -125,6 +127,11 @@ export const channels = {
   'transfers:link': schemas.transferLink,
   'transfers:unlink': schemas.id,
   'transfers:reject': schemas.transferReject,
+  'schedules:list': z.undefined(),
+  'schedules:create': scheduleFields,
+  'schedules:update': schemas.scheduleUpdate,
+  'schedules:delete': schemas.id,
+  'schedules:post': z.undefined(),
   'budgets:month': schemas.budgetMonth,
   'budgets:set': schemas.budgetSet,
   'reports:month': schemas.report,
@@ -258,6 +265,13 @@ export interface Results {
   'transfers:link': Outcome<'not-found' | 'not-a-pair'>
   'transfers:unlink': Outcome<'not-found'>
   'transfers:reject': Outcome<'not-found'>
+  'schedules:list': Schedule[]
+  'schedules:create':
+    ({ ok: true; id: number } & Posted) | { ok: false; reason: 'not-found' }
+  'schedules:update':
+    ({ ok: true } & Posted) | { ok: false; reason: 'not-found' }
+  'schedules:delete': Outcome<'not-found'>
+  'schedules:post': Posted
   'budgets:month': MonthBudgets
   'budgets:set': Outcome<'not-found'>
   'reports:month': ReportData

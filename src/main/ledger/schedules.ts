@@ -4,7 +4,7 @@
 // each date with its transaction, written in the same SQLite transaction,
 // so no date is handled twice, also after a crash or with the clock set
 // back, and a deleted transaction is not added again.
-import type { Outcome } from '../../shared/ipc'
+import type { Outcome, Results } from '../../shared/ipc'
 import {
   datesThrough,
   shiftDays,
@@ -115,17 +115,12 @@ export function postSchedules(db: Db, today: string): Posted {
   })()
 }
 
-export type ScheduleCreated =
-  ({ ok: true; id: number } & Posted) | { ok: false; reason: 'not-found' }
-export type ScheduleUpdated =
-  ({ ok: true } & Posted) | { ok: false; reason: 'not-found' }
-
 /** Saves a schedule and handles its dates due by `today` with it. */
 export function createSchedule(
   db: Db,
   fields: ScheduleFields,
   today: string,
-): ScheduleCreated {
+): Results['schedules:create'] {
   return orNotFound(() =>
     db.transaction(() => {
       const { lastInsertRowid } = db
@@ -150,9 +145,9 @@ export function updateSchedule(
   db: Db,
   { id, ...fields }: ScheduleFields & { id: number },
   today: string,
-): ScheduleUpdated {
+): Results['schedules:update'] {
   return orNotFound(() =>
-    db.transaction((): ScheduleUpdated => {
+    db.transaction((): Results['schedules:update'] => {
       const { changes } = db
         .prepare(
           `UPDATE schedules SET account_id = @accountId,

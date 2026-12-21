@@ -1,6 +1,7 @@
 import type { ImportTarget, Mapping, Encoding } from './imports'
 import type { Results, VaultState } from './ipc'
 import type { RuleFields, RuleMatch } from './rules'
+import type { ScheduleFields } from './schedules'
 import type { Command } from './commands'
 import type { Place } from './places'
 import type { ExportFormat } from './export'
@@ -237,6 +238,19 @@ export interface LedgerApi {
     unlink(transactionId: number): Promise<Results['transfers:unlink']>
     /** Records that two transactions are not a transfer. */
     reject(outId: number, inId: number): Promise<Results['transfers:reject']>
+  }
+  readonly schedules: {
+    list(): Promise<Results['schedules:list']>
+    /** Saves it, then adds or takes its transactions due by today. */
+    create(fields: ScheduleFields): Promise<Results['schedules:create']>
+    /** The new fields reach only the dates after the last it handled. */
+    update(
+      fields: Updated<ScheduleFields>,
+    ): Promise<Results['schedules:update']>
+    /** The transactions it added stay in the ledger. */
+    delete(id: number): Promise<Results['schedules:delete']>
+    /** Adds or takes every schedule's transactions due by today. */
+    post(): Promise<Results['schedules:post']>
   }
 }
 

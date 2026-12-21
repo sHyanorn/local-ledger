@@ -376,6 +376,18 @@ describe('data channels', () => {
     categoryId: null,
     note,
   })
+  const schedule = {
+    accountId: 1,
+    description: 'Fake Rent',
+    amountCents: -200_000,
+    categoryId: null,
+    notes: '',
+    unit: 'month',
+    every: 1,
+    firstDate: '2026-01-31',
+    endDate: null,
+    times: null,
+  }
 
   it('store text in composed form, so look-alike names collide', async () => {
     const handler = vi.fn(ok)
@@ -465,6 +477,22 @@ describe('data channels', () => {
       { filter: {}, limit: 10, after: { date: 'x', id: 1 } },
     ],
     ['transactions:totals', { accountId: 1, sql: '1=1' }],
+    ['schedules:create', { ...schedule, amountCents: 0 }],
+    ['schedules:create', { ...schedule, description: ' ' }],
+    ['schedules:create', { ...schedule, unit: 'fortnight' }],
+    ['schedules:create', { ...schedule, every: 0 }],
+    ['schedules:create', { ...schedule, every: 100 }],
+    ['schedules:create', { ...schedule, every: 1.5 }],
+    ['schedules:create', { ...schedule, firstDate: '2026-02-30' }],
+    ['schedules:create', { ...schedule, endDate: '2026-01-30' }],
+    ['schedules:create', { ...schedule, times: 0 }],
+    ['schedules:create', { ...schedule, times: 1000 }],
+    ['schedules:create', { ...schedule, endDate: '2026-12-31', times: 12 }],
+    ['schedules:create', { ...schedule, times: undefined }],
+    ['schedules:create', { ...schedule, lines: [] }],
+    ['schedules:update', schedule],
+    ['schedules:update', { ...schedule, id: 1, endDate: '2026-01-30' }],
+    ['schedules:post', { today: '2026-01-31' }],
   ] as const)('%s refuses %j', async (channel, payload) => {
     const handler = vi.fn()
     await expect(dispatchTo(channel, handler)(payload)).rejects.toThrow(
@@ -490,6 +518,25 @@ describe('data channels', () => {
       amountCents: -2000,
       lines: [line(-100, 'Fake bread'), ...lines.slice(1)],
     })
+  })
+
+  it('accept a schedule that ends on a date, after a number of times, or never', async () => {
+    for (const ends of [
+      { endDate: '2026-01-31', times: null },
+      { endDate: null, times: 999 },
+      { endDate: null, times: null },
+    ]) {
+      const handler = vi.fn(() => ({ ...ok(), added: 0, taken: 0 }))
+      await dispatchTo(
+        'schedules:create',
+        handler,
+      )({
+        ...schedule,
+        ...ends,
+        description: '  Fake Rent  ',
+      })
+      expect(handler).toHaveBeenCalledWith({ ...schedule, ...ends })
+    }
   })
 
   it('accept a page request for uncategorized transactions', async () => {

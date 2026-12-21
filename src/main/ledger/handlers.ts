@@ -1,6 +1,7 @@
 // IPC handlers for the ledger. Each reads the open database from the vault,
 // so a call while the vault is locked fails with the code "locked".
 import type { Handle } from '../dispatch'
+import { isoDate } from '../../shared/dates'
 import type { Settings } from '../../shared/settings'
 import type { Vault } from '../vault/vault'
 import {
@@ -30,6 +31,13 @@ import {
   suggestRule,
   updateRule,
 } from './rules'
+import {
+  createSchedule,
+  deleteSchedule,
+  listSchedules,
+  postSchedules,
+  updateSchedule,
+} from './schedules'
 import {
   countPossibleTransfers,
   linkTransfer,
@@ -109,4 +117,11 @@ export function handleLedger(
     rejectTransfer(db(), outId, inId),
   )
   handle('rules:decline', ({ pattern }) => declineSuggestion(db(), pattern))
+  // Schedules fall on the user's local dates (D064).
+  const today = () => isoDate(new Date())
+  handle('schedules:list', () => listSchedules(db()))
+  handle('schedules:create', (fields) => createSchedule(db(), fields, today()))
+  handle('schedules:update', (fields) => updateSchedule(db(), fields, today()))
+  handle('schedules:delete', ({ id }) => deleteSchedule(db(), id))
+  handle('schedules:post', () => postSchedules(db(), today()))
 }
