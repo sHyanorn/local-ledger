@@ -51,5 +51,7 @@ export function dueText(
 ): string | null {
   const due = datesThrough(rule, lastDate, today).length
   if (due === 0) return null
-  return `${count(due, 'transaction')} ${due === 1 ? 'falls' : 'fall'} on or before today. Saving adds those the account does not already have.`
+  return due === 1
+    ? '1 transaction falls on or before today. Saving adds it unless the account already has it.'
+    : `${count(due, 'transaction')} fall on or before today. Saving adds those the account does not already have.`
 }

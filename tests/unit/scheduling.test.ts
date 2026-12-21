@@ -76,7 +76,7 @@ describe('the schedule dialog', () => {
   it('counts the dates due after the last one handled', () => {
     expect(dueText(RENT, null, '2026-01-30')).toBe(null)
     expect(dueText(RENT, null, '2026-01-31')).toBe(
-      '1 transaction falls on or before today. Saving adds those the account does not already have.',
+      '1 transaction falls on or before today. Saving adds it unless the account already has it.',
     )
     expect(dueText(RENT, '2026-01-31', '2026-03-31')).toBe(
       '2 transactions fall on or before today. Saving adds those the account does not already have.',
