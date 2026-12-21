@@ -111,6 +111,7 @@
 - [x] A Linux x64 deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces; CI installs it on Ubuntu 24.04 and runs its self-test there (D063)
 - [x] Started with a switch it refuses, the app shows an error box before it closes, where it only printed a line (D010)
 - [x] Schedule a transaction that repeats every 1 to 99 days, weeks, months or years; each time the vault opens, the app adds what is due, or takes a transaction the account already has within 4 days, and says how many of each (D064)
+- [x] OFX and QFX investment statements open: their cash transactions are imported and matched by FITID, and the import page counts the investment transactions left out; a file with only investment transactions is refused with a reason that says so (D065)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
