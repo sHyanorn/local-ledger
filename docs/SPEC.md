@@ -29,6 +29,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
   - User rules: if the description contains, starts with or is some text, assign it to a category
   - When the user changes a category manually, offer to create a new rule
 - Split transactions: an amount divided into 2 to 20 lines, each with its own category and note, counted by line in reports, budgets, the category filter and exports (D061)
+- Scheduled transactions: one account's transaction repeated every 1 to 99 days, weeks, months or years, added when due each time the vault opens, unless the account already has it within 4 days (D064)
 - Budgets: monthly budgets per category, with overspending alerts
 - Charts: monthly income and expenses, category breakdown, trends
 - Search and filtering
@@ -93,16 +94,19 @@ import_skips(batch_id, transaction_id)
 import_openings(batch_id, account_id, replaced_cents, set_cents)
 import_mappings(signature, mapping)
 transfer_links(out_id, in_id, status)
+schedules(id, account_id, description, amount_cents, category_id, notes,
+          unit, every, first_date, end_date, times)
+schedule_occurrences(schedule_id, date, transaction_id)
 settings(key, value)
 category_amounts: each transaction without lines, and the lines of each split one
 report_transactions: category_amounts minus both sides of confirmed transfers
 ```
 
-All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint, which starts with `fitid:` when it comes from a FITID, and `fitid` holds that FITID (D025, D058); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). A split transaction keeps its own row and has no category of its own; its lines in `split_lines` add up to its amount, and reports and budgets read them through `category_amounts` (D061). `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
+All amounts are stored as integers (cents). An imported transaction's `hash` is its fingerprint, which starts with `fitid:` when it comes from a FITID, and `fitid` holds that FITID (D025, D058); `edited` marks a change by the user. An archived account leaves the sidebar's list of accounts and the account pickers, except for a transaction already in it; its transactions still count everywhere (D048). Rules match by "contains", "starts with" or "is" (D026). Transfers are pairs of transactions (D027). A split transaction keeps its own row and has no category of its own; its lines in `split_lines` add up to its amount, and reports and budgets read them through `category_amounts` (D061). `import_skips` names the transactions an import left out because an earlier import had brought them in (D042). `import_openings` holds the opening balance an import set for an account and the one it replaced, which undoing the import puts back unless the user has changed it since (D055). Each date a schedule has handled is a row of `schedule_occurrences`, with the transaction it added or took, or none once that transaction is deleted or while the account is archived (D064). Preferences are rows of `settings`, read with defaults for missing keys (D032). `categories.color`, `categories.icon` and `import_batches.row_count` are in the schema but unused: an import writes `row_count`, and nothing reads any of them.
 
 ## 6. Interface
 
-- Sidebar: Overview, Transactions, Transfers (pairs to review), Budgets, Reports, Settings
+- Sidebar: Overview, Transactions, Transfers (pairs to review), Scheduled, Budgets, Reports, Settings
 - Overview: this month's income and expense cards, budget progress, recent transactions
 - Style: modeled on native macOS apps, with the system font, a translucent sidebar, subtle animations and keyboard shortcuts
 - All demo screenshots use fake data
