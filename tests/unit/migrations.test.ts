@@ -200,6 +200,13 @@ describe('migrating from each earlier schema version', () => {
     ).toThrow(NewerSchemaError)
   })
 
+  it('leaves a ledger with schedules to the versions that have them', () => {
+    openDatabase(file, KEY, { create: true }).close()
+    expect(() =>
+      openDatabase(file, KEY, { migrations: migrations.slice(0, 12) }),
+    ).toThrow(NewerSchemaError)
+  })
+
   it('opens the vault of the first release with its rows', async () => {
     const root = join(dir, 'user-data')
     cpSync(join(__dirname, '../fixtures/vault-v1/vault'), join(root, 'vault'), {

@@ -237,6 +237,37 @@ export const migrations: readonly Migration[] = [
         SELECT * FROM category_amounts
         WHERE id NOT IN (SELECT id FROM transfer_members);
     `),
+
+  // 13: schedules repeat one account's transaction on calendar dates. Each
+  // date a schedule has handled keeps a row, with the transaction it added
+  // or took, so none is handled twice; a deleted transaction leaves its
+  // date handled.
+  (db) =>
+    db.exec(`
+      CREATE TABLE schedules (
+        id INTEGER PRIMARY KEY,
+        account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        description TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+        category_id INTEGER REFERENCES categories (id) ON DELETE SET NULL,
+        notes TEXT,
+        unit TEXT NOT NULL CHECK (unit IN ('day', 'week', 'month', 'year')),
+        every INTEGER NOT NULL CHECK (every BETWEEN 1 AND 99),
+        first_date TEXT NOT NULL CHECK (first_date ${ISO_DATE}),
+        end_date TEXT CHECK (end_date ${ISO_DATE} AND end_date >= first_date),
+        times INTEGER CHECK (times BETWEEN 1 AND 999),
+        CHECK (end_date IS NULL OR times IS NULL)
+      ) STRICT;
+      CREATE INDEX schedules_account ON schedules (account_id);
+      CREATE INDEX schedules_category ON schedules (category_id);
+
+      CREATE TABLE schedule_occurrences (
+        schedule_id INTEGER NOT NULL REFERENCES schedules (id) ON DELETE CASCADE,
+        date TEXT NOT NULL CHECK (date ${ISO_DATE}),
+        transaction_id INTEGER UNIQUE REFERENCES transactions (id) ON DELETE SET NULL,
+        PRIMARY KEY (schedule_id, date)
+      ) STRICT;
+    `),
 ]
 
 export class NewerSchemaError extends Error {
