@@ -319,6 +319,93 @@ describe('posting a schedule', () => {
   })
 })
 
+describe('the dates of all schedules', () => {
+  // The rent falls on 30 January and a bond of the same amount, with no
+  // category, on 1 February. The bank has the rent on 31 January and a
+  // purchase of the amount on 3 February. In date order the rent takes its
+  // own row and the bond the purchase, as when the vault opens each day.
+  const rows = () => {
+    const shopping = createCategory(db, {
+      name: 'Fake Shopping',
+      parentId: null,
+    })
+    if (!shopping.ok) throw new Error('no category')
+    return {
+      rentRow: addTransaction('2026-01-31', -200_000, category),
+      purchase: addTransaction('2026-02-03', -200_000, shopping.id),
+    }
+  }
+  const BOND = {
+    description: 'Fake Bond',
+    categoryId: null,
+    firstDate: '2026-02-01',
+    times: 1,
+  }
+
+  it('are handled together in date order', () => {
+    const bond = schedule(BOND)
+    const lease = schedule({ firstDate: '2026-01-30', times: 1 })
+    const { rentRow, purchase } = rows()
+    expect(postSchedules(db, '2026-02-01')).toEqual({ added: 0, taken: 2 })
+    expect(handled(lease)).toEqual([
+      { date: '2026-01-30', transactionId: rentRow },
+    ])
+    expect(handled(bond)).toEqual([
+      { date: '2026-02-01', transactionId: purchase },
+    ])
+  })
+
+  it('take the same rows when the vault opens each day', () => {
+    const bond = schedule(BOND)
+    const lease = schedule({ firstDate: '2026-01-30', times: 1 })
+    const { rentRow, purchase } = rows()
+    for (const today of [
+      '2026-01-29',
+      '2026-01-30',
+      '2026-01-31',
+      '2026-02-01',
+    ])
+      expect(postSchedules(db, today).added).toBe(0)
+    expect(handled(lease)[0]!.transactionId).toBe(rentRow)
+    expect(handled(bond)[0]!.transactionId).toBe(purchase)
+  })
+
+  it('are handled in date order when a schedule is saved', () => {
+    const lease = schedule({ firstDate: '2026-01-30', times: 1 })
+    const { rentRow, purchase } = rows()
+    const saved = createSchedule(
+      db,
+      { ...RENT, ...BOND, accountId: account },
+      '2026-02-01',
+    )
+    expect(saved).toEqual({
+      ok: true,
+      id: expect.any(Number),
+      added: 0,
+      taken: 2,
+    })
+    expect(handled(lease)[0]!.transactionId).toBe(rentRow)
+    expect(handled((saved as { id: number }).id)[0]!.transactionId).toBe(
+      purchase,
+    )
+  })
+
+  it('are handled in date order when a schedule is changed', () => {
+    const bond = schedule(BOND)
+    const lease = schedule({ firstDate: '2026-01-30', times: 1 })
+    const { rentRow, purchase } = rows()
+    expect(
+      updateSchedule(
+        db,
+        { ...RENT, ...BOND, id: bond, accountId: account, notes: '' },
+        '2026-02-01',
+      ),
+    ).toEqual({ ok: true, added: 0, taken: 2 })
+    expect(handled(lease)[0]!.transactionId).toBe(rentRow)
+    expect(handled(bond)[0]!.transactionId).toBe(purchase)
+  })
+})
+
 describe('a transaction already in the ledger', () => {
   it('is taken for a date within 4 days of it, and none is added', () => {
     const early = addTransaction('2026-01-27', -200_000)

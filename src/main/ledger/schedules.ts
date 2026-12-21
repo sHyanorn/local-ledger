@@ -1,9 +1,10 @@
 // Scheduled transactions (D064). Each date a schedule falls on is handled
-// once, in date order: a transaction already in the ledger that matches it
-// is taken, or else one is added. A row of schedule_occurrences records
-// each date with its transaction, written in the same SQLite transaction,
-// so no date is handled twice, also after a crash or with the clock set
-// back, and a deleted transaction is not added again.
+// once, the dates of all schedules together in date order: a transaction
+// already in the ledger that matches it is taken, or else one is added. A
+// row of schedule_occurrences records each date with its transaction,
+// written in the same SQLite transaction, so no date is handled twice, also
+// after a crash or with the clock set back, and a deleted transaction is
+// not added again.
 import type { Outcome, Results } from '../../shared/ipc'
 import {
   datesThrough,
@@ -44,14 +45,15 @@ export function listSchedules(db: Db): Schedule[] {
 }
 
 /**
- * Handles the schedule's dates after the last it handled, through `today`.
- * A transaction is taken when it is in the account with the exact amount,
- * within TAKE_DAYS of the date, taken for no other date, and in the
- * schedule's category or with no category on either side; the nearest is
- * taken, then the one entered first. An archived account's dates are
- * handled with nothing added.
+ * Handles each schedule's dates after the last it handled, through `today`,
+ * all of them in date order, so an earlier date takes its transaction
+ * before a later date of another schedule can. A transaction is taken when
+ * it is in the account with the exact amount, within TAKE_DAYS of the date,
+ * taken for no other date, and in the schedule's category or with no
+ * category on either side; the nearest is taken, then the one entered
+ * first. An archived account's dates are handled with nothing added.
  */
-function post(db: Db, schedule: Row, today: string): Posted {
+function post(db: Db, today: string): Posted {
   const take = db.prepare<Record<string, unknown>, { id: number }>(
     `SELECT t.id FROM transactions t
      WHERE t.account_id = @accountId AND t.amount_cents = @amountCents
@@ -75,8 +77,23 @@ function post(db: Db, schedule: Row, today: string): Posted {
     `INSERT INTO schedule_occurrences (schedule_id, date, transaction_id)
      VALUES (?, ?, ?)`,
   )
+  const schedules = db.prepare(SELECT).all() as Row[]
+  const due = schedules
+    .flatMap((schedule) =>
+      datesThrough(schedule, schedule.lastDate, today).map((date) => ({
+        schedule,
+        date,
+      })),
+    )
+    .sort((a, b) =>
+      a.date === b.date
+        ? a.schedule.id - b.schedule.id
+        : a.date < b.date
+          ? -1
+          : 1,
+    )
   const posted = { added: 0, taken: 0 }
-  for (const date of datesThrough(schedule, schedule.lastDate, today)) {
+  for (const { schedule, date } of due) {
     let transactionId: number | null = null
     if (schedule.archived === 0) {
       const values = {
@@ -98,24 +115,12 @@ function post(db: Db, schedule: Row, today: string): Posted {
   return posted
 }
 
-const postOne = (db: Db, id: number, today: string) =>
-  post(db, db.prepare(`${SELECT} WHERE s.id = ?`).get(id) as Row, today)
-
 /** Handles every schedule's dates due by `today`, all or none. */
 export function postSchedules(db: Db, today: string): Posted {
-  return db.transaction(() => {
-    const total = { added: 0, taken: 0 }
-    const rows = db.prepare(`${SELECT} ORDER BY s.id`).all() as Row[]
-    for (const schedule of rows) {
-      const posted = post(db, schedule, today)
-      total.added += posted.added
-      total.taken += posted.taken
-    }
-    return total
-  })()
+  return db.transaction(() => post(db, today))()
 }
 
-/** Saves a schedule and handles its dates due by `today` with it. */
+/** Saves a schedule and handles every schedule's dates due by `today`. */
 export function createSchedule(
   db: Db,
   fields: ScheduleFields,
@@ -132,14 +137,14 @@ export function createSchedule(
         )
         .run(row(fields))
       const id = Number(lastInsertRowid)
-      return { ok: true as const, id, ...postOne(db, id, today) }
+      return { ok: true as const, id, ...post(db, today) }
     })(),
   )
 }
 
 /**
  * Saves a schedule's new fields, which reach only the dates after the last
- * it handled, and handles its dates due by `today` with them.
+ * it handled, and handles every schedule's dates due by `today`.
  */
 export function updateSchedule(
   db: Db,
@@ -159,7 +164,7 @@ export function updateSchedule(
         )
         .run({ id, ...row(fields) })
       if (changes === 0) return { ok: false, reason: 'not-found' }
-      return { ok: true, ...postOne(db, id, today) }
+      return { ok: true, ...post(db, today) }
     })(),
   )
 }
