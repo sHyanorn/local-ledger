@@ -85,6 +85,12 @@ export function Sidebar() {
           </span>
         )}
       </NavItem>
+      <NavItem
+        selected={view.name === 'scheduled'}
+        onClick={() => show({ name: 'scheduled' })}
+      >
+        Scheduled
+      </NavItem>
 
       <div className="sidebar-heading">
         <h2 id="accounts-heading">Accounts</h2>

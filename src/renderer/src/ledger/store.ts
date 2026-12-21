@@ -16,6 +16,7 @@ type View =
   /** Pairs that may be transfers, for the user to decide. */
   | { name: 'transfers' }
   | { name: 'budgets' }
+  | { name: 'scheduled' }
   /** A file chosen for import, into the account shown when it was chosen. */
   | { name: 'import'; file: ImportFile; accountId: number | null }
 
@@ -33,6 +34,9 @@ interface LedgerStore {
   /** A category that has just gone over its budget, shown over any view until dismissed. */
   budgetNotice: string | null
   setBudgetNotice(notice: string | null): void
+  /** What adding the scheduled transactions due did, shown over any view until dismissed. */
+  scheduleNotice: string | null
+  setScheduleNotice(notice: string | null): void
   view: View
   show(view: View): void
   /** A form that takes passwords is open; the view stays until it closes. */
@@ -69,6 +73,8 @@ export const useLedger = create<LedgerStore>((set, get) => ({
   setNotice: (notice) => set({ notice }),
   budgetNotice: null,
   setBudgetNotice: (budgetNotice) => set({ budgetNotice }),
+  scheduleNotice: null,
+  setScheduleNotice: (scheduleNotice) => set({ scheduleNotice }),
   view: place ? { name: 'settings' } : { name: 'overview' },
   show: (view) => set({ view }),
   passwordForm: false,

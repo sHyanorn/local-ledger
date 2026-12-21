@@ -6,6 +6,7 @@ const COMMANDS = [
   'budgets',
   'reports',
   'transfers',
+  'scheduled',
   'new-transaction',
   'find',
   'settings',

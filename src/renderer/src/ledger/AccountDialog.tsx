@@ -121,7 +121,7 @@ export function AccountDialog({
     ) : (
       <Confirm
         title="Delete account?"
-        message={`“${account.name}” will be deleted. This cannot be undone.`}
+        message={`“${account.name}” will be deleted.${account.scheduleCount > 0 ? ` Its ${count(account.scheduleCount, 'schedule')} will be deleted.` : ''} This cannot be undone.`}
         action="Delete"
         onConfirm={() => void remove()}
         onCancel={() => setDeleting(false)}

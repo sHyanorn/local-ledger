@@ -52,6 +52,7 @@ it.each([
   ['budgets', 'CmdOrCtrl+3'],
   ['reports', 'CmdOrCtrl+4'],
   ['transfers', 'CmdOrCtrl+5'],
+  ['scheduled', 'CmdOrCtrl+6'],
   ['new-transaction', 'CmdOrCtrl+N'],
   ['find', 'CmdOrCtrl+F'],
   ['settings', 'CmdOrCtrl+,'],

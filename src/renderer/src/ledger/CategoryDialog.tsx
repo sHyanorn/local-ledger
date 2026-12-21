@@ -92,6 +92,8 @@ export function CategoryDialog({
       split > 0 &&
         ` In ${count(split, 'split transaction')}, the lines in ${children.length > 0 ? 'them' : 'it'} will become uncategorized.`,
       rules > 0 && ` ${count(rules, 'rule')} for it will be deleted.`,
+      category.scheduleCount > 0 &&
+        ` ${count(category.scheduleCount, 'schedule')} will become uncategorized.`,
     ]
       .filter(Boolean)
       .join('')

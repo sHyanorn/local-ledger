@@ -925,6 +925,48 @@ select.inline:focus {
   min-width: 0;
 }
 
+/* Schedules (D064) */
+
+.tr.schedule {
+  grid-template-columns: minmax(0, 1fr) 140px 130px 110px 120px;
+}
+
+.schedule-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.schedule-fields legend {
+  margin-bottom: 5px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.form .choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+}
+
+.schedule-ends {
+  grid-template-columns: 5em minmax(0, 1fr);
+  align-items: center;
+}
+
+.schedule-ends .choice:first-of-type {
+  grid-column: 1 / -1;
+}
+
+.schedule-status {
+  min-height: 1.4em;
+}
+
 /* A split transaction's lines (D061) */
 
 .dialog:has(.split) {

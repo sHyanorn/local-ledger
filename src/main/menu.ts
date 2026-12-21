@@ -87,6 +87,7 @@ export function setMenu({
         item('budgets', 'Budgets', 'CmdOrCtrl+3'),
         item('reports', 'Reports', 'CmdOrCtrl+4'),
         item('transfers', 'Transfers', 'CmdOrCtrl+5'),
+        item('scheduled', 'Scheduled', 'CmdOrCtrl+6'),
       ],
     },
     // Reload and DevTools only while developing.

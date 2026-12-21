@@ -5,6 +5,8 @@ import { dropImportFile } from './importing'
 import { BudgetsView } from './BudgetsView'
 import { OverviewView } from './OverviewView'
 import { ReportsView } from './ReportsView'
+import { ScheduledView } from './ScheduledView'
+import { postedText } from './scheduling'
 import { ImportView } from './ImportView'
 import { Settings } from './Settings'
 import { Sidebar } from './Sidebar'
@@ -20,6 +22,8 @@ export function Ledger() {
   const setNotice = useLedger((store) => store.setNotice)
   const budgetNotice = useLedger((store) => store.budgetNotice)
   const setBudgetNotice = useLedger((store) => store.setBudgetNotice)
+  const scheduleNotice = useLedger((store) => store.scheduleNotice)
+  const setScheduleNotice = useLedger((store) => store.setScheduleNotice)
   const reloadFailed = useLedger((store) => store.reloadFailed)
   const setReloadFailed = useLedger((store) => store.setReloadFailed)
   const [dragging, setDragging] = useState(false)
@@ -69,6 +73,20 @@ export function Ledger() {
     void refresh()
   }, [refresh])
 
+  // The vault has just opened: add the scheduled transactions due (D064).
+  // Run twice, as React does while developing, the second call finds none,
+  // so only an answer with something to say replaces the notice.
+  useEffect(() => {
+    window.ledger.schedules.post().then(
+      (posted) => {
+        const text = postedText(posted)
+        if (text) setScheduleNotice(text)
+        if (posted.added > 0) void refresh()
+      },
+      () => setScheduleNotice('The scheduled transactions could not be added.'),
+    )
+  }, [refresh, setScheduleNotice])
+
   const [passwordChanged, setPasswordChanged] = useState(false)
   const [recordDamaged, setRecordDamaged] = useState(false)
   const [backupFailed, setBackupFailed] = useState<string | null>(null)
@@ -96,6 +114,7 @@ export function Ledger() {
           case 'budgets':
           case 'reports':
           case 'transfers':
+          case 'scheduled':
           case 'settings':
             return show({ name: command })
           case 'transactions':
@@ -131,6 +150,8 @@ export function Ledger() {
             <BudgetsView />
           ) : view.name === 'transfers' ? (
             <TransfersView />
+          ) : view.name === 'scheduled' ? (
+            <ScheduledView />
           ) : view.name === 'import' ? (
             <ImportView
               key={view.file.id}
@@ -197,6 +218,11 @@ export function Ledger() {
             label="Budget notice"
             message={budgetNotice}
             onDismiss={() => setBudgetNotice(null)}
+          />
+          <NoticeBar
+            label="Schedule notice"
+            message={scheduleNotice}
+            onDismiss={() => setScheduleNotice(null)}
           />
         </div>
       </main>
