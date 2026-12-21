@@ -12,7 +12,7 @@ export function listCategories(db: Db): Category[] {
   return db
     .prepare(
       `SELECT id, name, parentId, whole + splitCount AS transactionCount,
-         splitCount, ruleCount
+         splitCount, ruleCount, scheduleCount
        FROM (
          SELECT c.id, c.name, c.parent_id AS parentId,
            (SELECT count(*) FROM transactions t
@@ -21,7 +21,9 @@ export function listCategories(db: Db): Category[] {
            -- once however many of its lines are here (D061).
            (SELECT count(DISTINCT s.transaction_id) FROM split_lines s
             WHERE s.category_id IN (${SUBTREE})) AS splitCount,
-           (SELECT count(*) FROM rules r WHERE r.category_id = c.id) AS ruleCount
+           (SELECT count(*) FROM rules r WHERE r.category_id = c.id) AS ruleCount,
+           (SELECT count(*) FROM schedules s
+            WHERE s.category_id IN (${SUBTREE})) AS scheduleCount
          FROM categories c
        )
        ORDER BY name COLLATE NOCASE`,

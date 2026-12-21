@@ -9,7 +9,9 @@ export function listAccounts(db: Db): Account[] {
       `SELECT a.id, a.name, a.type, a.currency,
          a.opening_balance_cents AS openingBalanceCents,
          a.opening_balance_cents + ifnull(sum(t.amount_cents), 0) AS balanceCents,
-         count(t.id) AS transactionCount, a.archived
+         count(t.id) AS transactionCount, a.archived,
+         (SELECT count(*) FROM schedules s WHERE s.account_id = a.id)
+           AS scheduleCount
        FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id
        GROUP BY a.id
        ORDER BY a.name COLLATE NOCASE`,

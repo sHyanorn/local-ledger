@@ -36,6 +36,8 @@ export interface Account extends AccountFields {
   balanceCents: number
   transactionCount: number
   archived: boolean
+  /** Its schedules, which go with it (D064). */
+  scheduleCount: number
 }
 
 export interface Category extends CategoryFields {
@@ -46,6 +48,8 @@ export interface Category extends CategoryFields {
   splitCount: number
   /** Rules that give this category. */
   ruleCount: number
+  /** Schedules in it or its subcategories (D064). */
+  scheduleCount: number
 }
 
 export interface Transaction extends TransactionFields {

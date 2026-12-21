@@ -5,10 +5,12 @@ import {
   archiveAccount,
   createAccount,
   deleteAccount,
+  listAccounts,
 } from '../../src/main/ledger/accounts'
 import {
   createCategory,
   deleteCategory,
+  listCategories,
 } from '../../src/main/ledger/categories'
 import {
   createSchedule,
@@ -483,5 +485,23 @@ describe('saving a schedule', () => {
     expect(deleteSchedule(db, id)).toEqual({ ok: false, reason: 'not-found' })
     expect(listSchedules(db)).toEqual([])
     expect(ledger()).toEqual(rent('2026-01-31', '2026-02-28'))
+  })
+})
+
+describe('the schedules of an account or category', () => {
+  it('are counted, a category’s with its subcategories', () => {
+    const rentals = createCategory(db, {
+      name: 'Fake Rentals',
+      parentId: category,
+    })
+    if (!rentals.ok) throw new Error('no category')
+    schedule()
+    schedule({ categoryId: rentals.id })
+    schedule({ categoryId: null })
+    expect(listAccounts(db)).toMatchObject([{ scheduleCount: 3 }])
+    expect(listCategories(db)).toMatchObject([
+      { id: category, scheduleCount: 2 },
+      { id: rentals.id, scheduleCount: 1 },
+    ])
   })
 })

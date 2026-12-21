@@ -276,6 +276,7 @@ describe('categories', () => {
         transactionCount: 2,
         splitCount: 0,
         ruleCount: 0,
+        scheduleCount: 0,
       },
     ])
   })
