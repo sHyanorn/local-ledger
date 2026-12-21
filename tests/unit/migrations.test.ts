@@ -70,6 +70,14 @@ function seed(db: Db, version: number): void {
     )
   if (version >= 7)
     db.exec("INSERT INTO settings (key, value) VALUES ('homeCurrency', 'AUD')")
+  if (version >= 13)
+    db.exec(`
+      INSERT INTO schedules
+        (id, account_id, description, amount_cents, category_id, unit, every, first_date)
+      VALUES (1, 2, 'Fake Rent', 20000, 1, 'month', 1, '2026-05-02');
+      INSERT INTO schedule_occurrences (schedule_id, date, transaction_id)
+      VALUES (1, '2026-05-02', 3);
+    `)
 }
 
 /** Every row of every table, by table. */
@@ -201,7 +209,7 @@ describe('migrating from each earlier schema version', () => {
   })
 
   it('leaves a ledger with schedules to the versions that have them', () => {
-    openDatabase(file, KEY, { create: true }).close()
+    ledgerAt(13)
     expect(() =>
       openDatabase(file, KEY, { migrations: migrations.slice(0, 12) }),
     ).toThrow(NewerSchemaError)
