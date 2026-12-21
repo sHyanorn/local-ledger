@@ -52,8 +52,9 @@ export function listSchedules(db: Db): Schedule[] {
  * it is in the account with the exact amount, within TAKE_DAYS of the date,
  * taken for no other date, no side of a transfer, and in the schedule's
  * category, a subcategory of it or its parent, or with no category on
- * either side; the nearest is taken, then the one entered first. An
- * archived account's dates are handled with nothing added.
+ * either side, where a split one goes by its lines with a category; the
+ * nearest is taken, then the one entered first. An archived account's
+ * dates are handled with nothing added.
  */
 function post(db: Db, today: string): Posted {
   const take = db.prepare<Record<string, unknown>, { id: number }>(
@@ -63,15 +64,17 @@ function post(db: Db, today: string): Posted {
        AND NOT EXISTS (
          SELECT 1 FROM schedule_occurrences o WHERE o.transaction_id = t.id)
        AND NOT ${IN_TRANSFER}
-       -- A split transaction is in its lines' categories (D061). The
-       -- schedule's category matches itself, its subcategories and its
-       -- parent.
+       -- A split transaction is in its lines' categories (D061), and a
+       -- line with none does not match. The schedule's category matches
+       -- itself, its subcategories and its parent.
        AND (@categoryId IS NULL OR EXISTS (
          SELECT 1 FROM category_amounts c
          WHERE c.id = t.id
-           AND (c.category_id IS NULL OR c.category_id IN (
-             SELECT id FROM categories WHERE @categoryId IN (id, parent_id)
-             UNION SELECT parent_id FROM categories WHERE id = @categoryId))))
+           AND ((c.category_id IS NULL AND NOT EXISTS (
+                  SELECT 1 FROM split_lines s WHERE s.transaction_id = t.id))
+             OR c.category_id IN (
+               SELECT id FROM categories WHERE @categoryId IN (id, parent_id)
+               UNION SELECT parent_id FROM categories WHERE id = @categoryId))))
      ORDER BY abs(julianday(t.date) - julianday(@date)), t.id
      LIMIT 1`,
   )

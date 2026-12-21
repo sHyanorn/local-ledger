@@ -545,6 +545,43 @@ describe('a transaction already in the ledger', () => {
     expect(handled(uncategorized)[0]!.transactionId).toBe(purchase)
   })
 
+  it('is taken when split only for a line with a category that matches', () => {
+    const shopping = createCategory(db, {
+      name: 'Fake Shopping',
+      parentId: null,
+    })
+    const rentals = createCategory(db, {
+      name: 'Fake Rentals',
+      parentId: category,
+    })
+    if (!shopping.ok || !rentals.ok) throw new Error('no category')
+    const lines = (categoryId: number) => [
+      { amountCents: -150_000, categoryId, note: '' },
+      { amountCents: -50_000, categoryId: null, note: '' },
+    ]
+    // A line with no category does not put the split in the schedule's.
+    const elsewhere = addTransaction(
+      '2026-01-31',
+      -200_000,
+      null,
+      lines(shopping.id),
+    )
+    const rented = addTransaction(
+      '2026-02-28',
+      -200_000,
+      null,
+      lines(rentals.id),
+    )
+    const id = schedule({ times: 2 })
+    expect(postSchedules(db, '2026-02-28')).toEqual({ added: 1, taken: 1 })
+    expect(handled(id)[1]!.transactionId).toBe(rented)
+
+    // A schedule with no category takes it.
+    const uncategorized = schedule({ categoryId: null, times: 1 })
+    postSchedules(db, '2026-01-31')
+    expect(handled(uncategorized)[0]!.transactionId).toBe(elsewhere)
+  })
+
   it('is taken in a subcategory of the schedule’s category, or its parent', () => {
     const subcategory = (name: string) => {
       const result = createCategory(db, { name, parentId: category })
