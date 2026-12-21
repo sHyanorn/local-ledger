@@ -29,6 +29,8 @@ export type FileProblem =
   | 'not-csv'
   | 'not-ofx'
   | 'empty'
+  /** An OFX file whose investment statements list no cash rows. */
+  | 'investments-only'
   | 'unreadable'
 
 /** Why one row cannot be imported. */
@@ -68,6 +70,8 @@ export interface ImportFile {
   sample: string[][]
   /** The bank accounts in a file that holds several, with their row counts. */
   groups: { key: string; rows: number }[] | null
+  /** Transactions of an OFX file's investment statements left out: only cash rows are read. */
+  investments: number
 }
 
 export interface RowError {

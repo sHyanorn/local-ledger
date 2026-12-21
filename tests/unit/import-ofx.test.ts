@@ -13,6 +13,8 @@ import type { AccountType } from '../../src/shared/ledger'
 import type { Currency } from '../../src/shared/money'
 import {
   balancesAfter,
+  FILE_PROBLEMS,
+  investmentsLeftOut,
   rowProblem,
 } from '../../src/renderer/src/ledger/importing'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
@@ -869,8 +871,157 @@ function random(seed: number) {
   }
 }
 
+describe('investment statements', () => {
+  /** The account's transactions as date, cents, description and FITID. */
+  const imported = (accountId: number) =>
+    db
+      .prepare<[number], [string, number, string, string | null]>(
+        `SELECT date, amount_cents, description, fitid FROM transactions
+         WHERE account_id = ? ORDER BY date`,
+      )
+      .raw()
+      .all(accountId)
+
+  const CASH = [
+    ['2026-05-04', 150000, 'FAKE DEPOSIT From everyday account', 'CASH-0504'],
+    ['2026-05-30', -250, 'FAKE ACCOUNT FEE', 'CASH-0530'],
+  ]
+
+  it('reads the cash rows of an investment statement and counts the rest as left out', () => {
+    const cash = account('Fake Cash Management')
+    const {
+      file,
+      preview: shown,
+      rows,
+    } = preview(sample('invest-102.qfx'), {
+      '': cash,
+    })
+    expect(file.groups).toBeNull()
+    expect(rows).toEqual(
+      CASH.map(([date, cents, description]) => [
+        date,
+        cents,
+        description,
+        'new',
+      ]),
+    )
+    expect(shown.errors).toEqual([])
+    expect(file.investments).toBe(1)
+    expect(investmentsLeftOut(file.investments)).toBe(
+      '1 investment transaction left out: only cash transactions are imported',
+    )
+    expect(investmentsLeftOut(2)).toBe(
+      '2 investment transactions left out: only cash transactions are imported',
+    )
+    // AVAILCASH takes in the trade, which is not read.
+    expect(shown.balances).toEqual([])
+    expect(
+      importAsProposed(sample('invest-102.qfx'), { '': cash }).done,
+    ).toEqual({ ok: true, id: 1, count: 2, paired: 0, balances: [] })
+    expect(imported(cash)).toEqual(CASH)
+  })
+
+  it('finds both cash rows again by FITID', () => {
+    const cash = account('Fake Cash Management')
+    importAsProposed(sample('invest-102.qfx'), { '': cash })
+    const { rows, done } = importAsProposed(sample('invest-102.qfx'), {
+      '': cash,
+    })
+    expect(rows.map((cells) => cells[3])).toEqual(['duplicate', 'duplicate'])
+    expect(done).toEqual({ ok: false, reason: 'nothing' })
+    expect(imported(cash)).toEqual(CASH)
+  })
+
+  it('refuses a file with only investment transactions, saying so', () => {
+    expect(outcome(sample('invest-only.qfx'))).toBe('investments-only')
+    expect(FILE_PROBLEMS['investments-only']).toBe(
+      'The file has no cash transactions, and its investment transactions are not imported.',
+    )
+    // An investment statement with no transactions at all is empty.
+    const text = sample('invest-only.qfx').toString('latin1')
+    const none = text.replace(/<BUYMF>[\s\S]*<\/INCOME>\n/, '')
+    expect(outcome(bytes(none))).toBe('empty')
+  })
+
+  it('reads the same rows from OFX 1.0.2 and 2.1.1', () => {
+    const sgml = account('Fake Cash SGML')
+    const xml = account('Fake Cash XML')
+    const first = preview(sample('invest-102.qfx'), { '': sgml })
+    const second = preview(sample('invest-211.ofx'), { '': xml })
+    expect(second.rows).toEqual(first.rows)
+    expect(second.file.investments).toBe(1)
+    importAsProposed(sample('invest-102.qfx'), { '': sgml })
+    importAsProposed(sample('invest-211.ofx'), { '': xml })
+    expect(imported(xml)).toEqual(imported(sgml))
+  })
+
+  it('lists a DEBIT cash row with a positive amount as unreadable', () => {
+    const cash = account('Fake Cash Management')
+    const text = sample('invest-102.qfx')
+      .toString('latin1')
+      .replace('<TRNAMT>-2.50', '<TRNAMT>2.50')
+    const { rows, preview: shown } = preview(bytes(text), { '': cash })
+    expect(rows.map((cells) => cells[2])).toEqual([
+      'FAKE DEPOSIT From everyday account',
+    ])
+    expect(shown.errors).toEqual([{ line: 72, problem: 'sign', value: '2.50' }])
+  })
+
+  it('gives the cash rows their own account in a file that also holds a bank statement', () => {
+    const savings = account('Fake Savings')
+    const card = account('Fake Card')
+    const cash = account('Fake Cash Management')
+    const invest = sample('invest-102.qfx').toString('latin1')
+    const text = sample('two-accounts.qfx')
+      .toString('latin1')
+      .replace(
+        '</OFX>',
+        invest.slice(
+          invest.indexOf('<INVSTMTMSGSRSV1>'),
+          invest.indexOf('<SECLISTMSGSRSV1>'),
+        ) + '</OFX>',
+      )
+    const {
+      file,
+      rows,
+      preview: shown,
+    } = preview(bytes(text), {
+      '87654321': savings,
+      '5555': card,
+      'INV-7001': cash,
+    })
+    expect(file.groups).toEqual([
+      { key: '87654321', rows: 3 },
+      { key: '5555', rows: 3 },
+      { key: 'INV-7001', rows: 2 },
+    ])
+    expect(file.investments).toBe(1)
+    expect(rows.slice(6).map((cells) => cells[2])).toEqual([
+      'FAKE DEPOSIT From everyday account',
+      'FAKE ACCOUNT FEE',
+    ])
+    // Only the bank statements state a closing balance.
+    expect(shown.balances.map((balance) => balance.accountId)).toEqual([
+      savings,
+      card,
+    ])
+  })
+
+  it('refuses a file whose investment list or cash row is left open', () => {
+    const text = sample('invest-102.qfx').toString('latin1')
+    for (const tag of [
+      'INVSTMTRS',
+      'INVACCTFROM',
+      'INVTRANLIST',
+      'INVBANKTRAN',
+    ]) {
+      expect(outcome(bytes(text.replaceAll(`</${tag}>`, '')))).toBe('not-ofx')
+    }
+  })
+})
+
 describe('damaged files', () => {
-  it('gives rows or refuses the file, for 2,100 damaged copies of the samples', () => {
+  it('gives rows or refuses the file, for 2,800 damaged copies of the samples', () => {
     const next = random(20261218)
     const below = (n: number) => Math.floor(next() * n)
     // The header stays, so each copy is still taken for OFX.
@@ -879,7 +1030,12 @@ describe('damaged files', () => {
     const card = account('Fake Card')
     const accounts = { '': savings, '87654321': savings, '5555': card }
     const outcomes = new Map<string, number>()
-    for (const name of ['bank-102.ofx', 'card-211.ofx', 'two-accounts.qfx']) {
+    for (const name of [
+      'bank-102.ofx',
+      'card-211.ofx',
+      'two-accounts.qfx',
+      'invest-102.qfx',
+    ]) {
       const original = sample(name)
       for (let n = 0; n < 700; n++) {
         // Cut short, or one to four bytes changed, or one to four runs
@@ -901,7 +1057,9 @@ describe('damaged files', () => {
         const session = new ImportSession()
         const result = session.open(db, name, data)
         if (!result.ok) {
-          expect(['not-ofx', 'empty']).toContain(result.reason)
+          expect(['not-ofx', 'empty', 'investments-only']).toContain(
+            result.reason,
+          )
           outcomes.set(result.reason, (outcomes.get(result.reason) ?? 0) + 1)
           continue
         }
@@ -912,7 +1070,7 @@ describe('damaged files', () => {
         session.clear()
       }
     }
-    expect([...outcomes.values()].reduce((a, b) => a + b)).toBe(2100)
+    expect([...outcomes.values()].reduce((a, b) => a + b)).toBe(2800)
     expect(outcomes.get('rows')).toBeGreaterThan(100)
     expect(outcomes.get('not-ofx')).toBeGreaterThan(100)
   }, 30_000)

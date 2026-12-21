@@ -9,6 +9,7 @@ import {
   type TemplateId,
 } from '../../../shared/imports'
 import type { BalanceCheck } from '../../../shared/ledger'
+import { count } from './format'
 
 export const FILE_PROBLEMS: Record<FileProblem, string> = {
   'too-large': 'The file is larger than 10 MB.',
@@ -18,6 +19,8 @@ export const FILE_PROBLEMS: Record<FileProblem, string> = {
   'not-csv': 'The file could not be read as CSV.',
   'not-ofx': 'The file could not be read as OFX.',
   empty: 'The file has no rows.',
+  'investments-only':
+    'The file has no cash transactions, and its investment transactions are not imported.',
   unreadable: 'The file could not be opened.',
 }
 
@@ -40,6 +43,10 @@ export const ENCODING_NAMES: Record<Encoding, string> = {
   'utf-16be': 'UTF-16 BE',
   'windows-1252': 'Windows (Western)',
 }
+
+/** The transactions of an investment statement left out, and why. */
+export const investmentsLeftOut = (n: number) =>
+  `${count(n, 'investment transaction')} left out: only cash transactions are imported`
 
 /** Why a row was left out, with the cell at fault. */
 export function rowProblem({ problem, value }: RowError): string {

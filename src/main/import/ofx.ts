@@ -11,15 +11,22 @@ import { matchKey } from '../ledger/match-key'
 import { FileError, MAX_FILE_BYTES, MAX_ROWS } from './csv'
 import { decode } from './decode'
 
-/** Elements open at once past which a file is refused; a statement needs 8. */
+/**
+ * Elements open at once past which a file is refused; a bank statement
+ * needs 8, an investment statement 9.
+ */
 const MAX_OPEN = 64
 /** Elements read below, which only their own end tags may close. */
 const READ = new Set([
   'STMTRS',
   'CCSTMTRS',
+  'INVSTMTRS',
   'BANKACCTFROM',
   'CCACCTFROM',
+  'INVACCTFROM',
   'BANKTRANLIST',
+  'INVTRANLIST',
+  'INVBANKTRAN',
   'STMTTRN',
   'PAYEE',
   'CURRENCY',
@@ -64,6 +71,8 @@ export interface OfxBalance {
 export interface OfxFile {
   encoding: Encoding
   rows: OfxRow[]
+  /** Transactions of investment statements other than cash rows, which are not read. */
+  investments: number
   /** By the account of its statement, or '' in a file of one account. */
   balances: Map<string, OfxBalance>
 }
@@ -188,12 +197,16 @@ function* elements(root: Element, names: ReadonlySet<string>) {
   }
 }
 
-const STATEMENTS = new Set(['STMTRS', 'CCSTMTRS'])
+const STATEMENTS = new Set(['STMTRS', 'CCSTMTRS', 'INVSTMTRS'])
+/** Elements of an investment statement's list that are not transactions. */
+const RANGE = new Set(['DTSTART', 'DTEND'])
 
 /**
- * The transactions of the bank and card statements in an OFX file, and the
- * balance each states, or null if the file is not one: its first kilobyte
- * names no OFX header or element.
+ * The transactions of the bank, card and investment statements in an OFX
+ * file, and the balance each states, or null if the file is not one: its
+ * first kilobyte names no OFX header or element. Of an investment
+ * statement only the cash rows, INVBANKTRAN, are read, and it states no
+ * balance: its AVAILCASH takes in trades that are not read.
  */
 export function readOfx(bytes: Uint8Array): OfxFile | null {
   if (bytes.byteLength > MAX_FILE_BYTES) throw new FileError('too-large')
@@ -205,9 +218,12 @@ export function readOfx(bytes: Uint8Array): OfxFile | null {
   if (start === -1) throw new FileError('not-ofx')
   const rows: OfxRow[] = []
   const balances = new Map<string, OfxBalance>()
+  let investments = 0
   for (const statement of elements(readTree(text, start), STATEMENTS)) {
     const account =
-      child(statement, 'BANKACCTFROM') ?? child(statement, 'CCACCTFROM')
+      child(statement, 'BANKACCTFROM') ??
+      child(statement, 'CCACCTFROM') ??
+      child(statement, 'INVACCTFROM')
     const key = cleanText(valueAt(account, 'ACCTID'))
     const currency = valueAt(statement, 'CURDEF')
     // A closing balance with no amount states none (D059).
@@ -218,8 +234,16 @@ export function readOfx(bytes: Uint8Array): OfxFile | null {
       if (date === null || cents === null) throw new FileError('not-ofx')
       balances.set(key, { date, cents, currency: currency.toUpperCase() })
     }
-    for (const row of child(statement, 'BANKTRANLIST')?.children ?? []) {
-      if (row.name !== 'STMTTRN') continue
+    const list =
+      child(statement, 'BANKTRANLIST') ?? child(statement, 'INVTRANLIST')
+    for (const entry of list?.children ?? []) {
+      const row = entry.name === 'INVBANKTRAN' ? child(entry, 'STMTTRN') : entry
+      if (row?.name !== 'STMTTRN') {
+        if (statement.name === 'INVSTMTRS' && !RANGE.has(entry.name)) {
+          investments++
+        }
+        continue
+      }
       if (rows.length === MAX_ROWS) throw new FileError('too-many-rows')
       rows.push({
         line: row.line,
@@ -236,13 +260,20 @@ export function readOfx(bytes: Uint8Array): OfxFile | null {
       })
     }
   }
-  if (rows.length === 0) throw new FileError('empty')
+  if (rows.length === 0) {
+    throw new FileError(investments > 0 ? 'investments-only' : 'empty')
+  }
   // Rows of one account need no account chosen for each.
   const keys = new Set(rows.map((row) => row.key))
-  if (keys.size > 1) return { encoding, rows, balances }
+  if (keys.size > 1) return { encoding, rows, investments, balances }
   for (const row of rows) row.key = ''
   const balance = balances.get([...keys][0]!)
-  return { encoding, rows, balances: new Map(balance ? [['', balance]] : []) }
+  return {
+    encoding,
+    rows,
+    investments,
+    balances: new Map(balance ? [['', balance]] : []),
+  }
 }
 
 // YYYYMMDD, then a time with optional seconds and fraction, and a zone.

@@ -255,7 +255,7 @@ export class ImportSession {
     const id = randomUUID()
     this.#pending = { id, fileName, bytes, source, previewed: null }
     if (source.kind === 'ofx') {
-      const { encoding, rows } = source
+      const { encoding, rows, investments } = source
       return {
         ok: true,
         file: {
@@ -272,6 +272,7 @@ export class ImportSession {
           groups: rows.some((row) => row.key)
             ? groupsOf(rows.map((row) => row.key))
             : null,
+          investments,
         },
       }
     }
@@ -290,6 +291,7 @@ export class ImportSession {
         columns: Math.max(...table.rows.map((row) => row.cells.length)),
         sample: table.rows.slice(0, SAMPLE_ROWS).map((row) => row.cells),
         groups: csvGroups(table, layout),
+        investments: 0,
       },
     }
   }

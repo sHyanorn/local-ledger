@@ -19,6 +19,7 @@ import { balanceText, count } from './format'
 import {
   balancesAfter,
   FILE_PROBLEMS,
+  investmentsLeftOut,
   rowProblem,
   TEMPLATE_NAMES,
 } from './importing'
@@ -344,6 +345,10 @@ export function ImportView({
             .filter(Boolean)
             .join(' · ')}
         </p>
+      )}
+
+      {file.investments > 0 && (
+        <p className="import-summary">{investmentsLeftOut(file.investments)}</p>
       )}
 
       {checks.length > 0 && (

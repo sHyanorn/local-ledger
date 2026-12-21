@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<?OFX OFXHEADER="200" VERSION="211" SECURITY="NONE" OLDFILEUID="NONE" NEWFILEUID="NONE"?>
+<OFX>
+  <SIGNONMSGSRSV1>
+    <SONRS>
+      <STATUS><CODE>0</CODE><SEVERITY>INFO</SEVERITY></STATUS>
+      <DTSERVER>20260601</DTSERVER>
+      <LANGUAGE>ENG</LANGUAGE>
+    </SONRS>
+  </SIGNONMSGSRSV1>
+  <INVSTMTMSGSRSV1>
+    <INVSTMTTRNRS>
+      <TRNUID>1</TRNUID>
+      <STATUS><CODE>0</CODE><SEVERITY>INFO</SEVERITY></STATUS>
+      <INVSTMTRS>
+        <DTASOF>20260531</DTASOF>
+        <CURDEF>AUD</CURDEF>
+        <INVACCTFROM>
+          <BROKERID>broker.example</BROKERID>
+          <ACCTID>INV-7001</ACCTID>
+        </INVACCTFROM>
+        <INVTRANLIST>
+          <DTSTART>20260501</DTSTART>
+          <DTEND>20260531</DTEND>
+          <INVBANKTRAN>
+            <STMTTRN>
+              <TRNTYPE>CREDIT</TRNTYPE>
+              <DTPOSTED>20260504120000[+10:AEST]</DTPOSTED>
+              <TRNAMT>1500.00</TRNAMT>
+              <FITID>CASH-0504</FITID>
+              <NAME>FAKE DEPOSIT</NAME>
+              <MEMO>From everyday account</MEMO>
+            </STMTTRN>
+            <SUBACCTFUND>CASH</SUBACCTFUND>
+          </INVBANKTRAN>
+          <BUYSTOCK>
+            <INVBUY>
+              <INVTRAN>
+                <FITID>TRADE-0506</FITID>
+                <DTTRADE>20260506</DTTRADE>
+                <MEMO>Buy FAKE</MEMO>
+              </INVTRAN>
+              <SECID>
+                <UNIQUEID>AU000FAKE01</UNIQUEID>
+                <UNIQUEIDTYPE>ISIN</UNIQUEIDTYPE>
+              </SECID>
+              <UNITS>100</UNITS>
+              <UNITPRICE>12.00</UNITPRICE>
+              <COMMISSION>9.95</COMMISSION>
+              <TOTAL>-1209.95</TOTAL>
+              <SUBACCTSEC>CASH</SUBACCTSEC>
+              <SUBACCTFUND>CASH</SUBACCTFUND>
+            </INVBUY>
+            <BUYTYPE>BUY</BUYTYPE>
+          </BUYSTOCK>
+          <INVBANKTRAN>
+            <STMTTRN>
+              <TRNTYPE>DEBIT</TRNTYPE>
+              <DTPOSTED>20260530</DTPOSTED>
+              <TRNAMT>-2.50</TRNAMT>
+              <FITID>CASH-0530</FITID>
+              <NAME>FAKE ACCOUNT FEE</NAME>
+            </STMTTRN>
+            <SUBACCTFUND>CASH</SUBACCTFUND>
+          </INVBANKTRAN>
+        </INVTRANLIST>
+        <INVBAL>
+          <AVAILCASH>287.55</AVAILCASH>
+          <MARGINBALANCE>0</MARGINBALANCE>
+          <SHORTBALANCE>0</SHORTBALANCE>
+        </INVBAL>
+      </INVSTMTRS>
+    </INVSTMTTRNRS>
+  </INVSTMTMSGSRSV1>
+</OFX>
