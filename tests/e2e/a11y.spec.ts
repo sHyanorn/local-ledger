@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
+import { isoDate } from '../../src/shared/dates'
 import {
   cancelForm,
   chooseFile,
@@ -239,6 +240,23 @@ for (const scheme of ['light', 'dark'] as const) {
         await nav.getByRole('button', { name: view }).first().click()
         await scan(home, view)
       }
+      // A schedule that starts next month, so it adds no transaction.
+      await nav.getByRole('button', { name: 'Scheduled' }).click()
+      await home.getByRole('button', { name: 'Add Schedule…' }).click()
+      const scheduling = home.getByRole('dialog', { name: 'New Schedule' })
+      await scheduling.getByLabel('Description').fill('Fake Gym')
+      await scheduling.getByLabel('Amount').fill('47.13')
+      await scheduling.getByRole('radio', { name: 'After' }).check()
+      await scheduling.getByLabel('Times').fill('3')
+      await scan(home, 'new schedule')
+      const next = new Date()
+      next.setMonth(next.getMonth() + 1, 1)
+      await scheduling.getByLabel('First date').fill(isoDate(next))
+      await scheduling.getByRole('button', { name: 'Add Schedule' }).click()
+      await expect(
+        home.getByRole('table', { name: 'Schedules' }).getByRole('row'),
+      ).toHaveCount(2)
+      await scan(home, 'Scheduled')
 
       await nav.getByRole('button', { name: 'Settings' }).click()
       await expect(

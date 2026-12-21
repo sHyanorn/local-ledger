@@ -17,6 +17,7 @@ ledgerTest('menu commands move between pages', async ({ app, home }) => {
     ['budgets', /^Budgets/],
     ['reports', 'Reports'],
     ['transfers', /^Transfers/],
+    ['scheduled', 'Scheduled'],
     ['settings', 'Settings'],
     ['transactions', 'All Transactions'],
   ] as const) {
