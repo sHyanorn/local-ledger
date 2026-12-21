@@ -4,6 +4,11 @@
 // is reckoned from the first, never from the one before, so a schedule from
 // the 31st falls on the last day of shorter months and on the 31st again
 // after them, and one from 29 February on 28 February in other years.
+import type { Currency } from './money'
+import type { ScheduleFields } from './schemas'
+
+export type { ScheduleFields } from './schemas'
+
 export const SCHEDULE_UNITS = ['day', 'week', 'month', 'year'] as const
 export type ScheduleUnit = (typeof SCHEDULE_UNITS)[number]
 /** A schedule repeats every 1 to EVERY_MAX units. */
@@ -21,6 +26,22 @@ export interface Recurrence {
   endDate: string | null
   /** How many dates it has, or null. */
   times: number | null
+}
+
+export interface Schedule extends ScheduleFields {
+  id: number
+  /** The account's currency. */
+  currency: Currency
+  /** Whether its account is archived, so it adds nothing. */
+  archived: boolean
+  /** The last date it has handled, or null before its first. */
+  lastDate: string | null
+}
+
+/** What handling the dates due did: transactions added, and ones already in the ledger taken. */
+export interface Posted {
+  added: number
+  taken: number
 }
 
 /** Dates run to the end of 2999, as everywhere in the ledger. */

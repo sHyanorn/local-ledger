@@ -1,15 +1,28 @@
 // Scheduled transactions (D064): each date a schedule falls on is handled
 // once, by adding its transaction or taking one already in the ledger.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createAccount, deleteAccount } from '../../src/main/ledger/accounts'
+import {
+  archiveAccount,
+  createAccount,
+  deleteAccount,
+} from '../../src/main/ledger/accounts'
 import {
   createCategory,
   deleteCategory,
 } from '../../src/main/ledger/categories'
 import {
+  createSchedule,
+  deleteSchedule,
+  listSchedules,
+  postSchedules,
+  updateSchedule,
+} from '../../src/main/ledger/schedules'
+import {
   createTransaction,
   deleteTransaction,
 } from '../../src/main/ledger/transactions'
+import type { SplitLine } from '../../src/shared/ledger'
+import type { ScheduleFields } from '../../src/shared/schedules'
 import type { Db } from '../../src/main/vault/database'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
@@ -33,15 +46,20 @@ beforeEach(() => {
 })
 afterEach(() => temp.dispose())
 
-const addTransaction = (date: string, amountCents: number) => {
+const addTransaction = (
+  date: string,
+  amountCents: number,
+  categoryId: number | null = null,
+  lines: SplitLine[] = [],
+) => {
   const result = createTransaction(db, {
     accountId: account,
     date,
     amountCents,
-    description: 'Fake Rent',
-    categoryId: null,
+    description: 'Fake Bank Row',
+    categoryId,
     notes: '',
-    lines: [],
+    lines,
   })
   if (!result.ok) throw new Error('no transaction')
   return result.id
@@ -138,5 +156,332 @@ describe('the schedule tables', () => {
     expect(deleteAccount(db, account)).toEqual({ ok: true })
     expect(db.prepare('SELECT count(*) FROM schedules').pluck().get()).toBe(0)
     expect(occurrences()).toEqual([])
+  })
+})
+
+const RENT: ScheduleFields = {
+  accountId: 0,
+  description: 'Fake Rent',
+  amountCents: -200_000,
+  categoryId: null,
+  notes: 'Fake lease',
+  unit: 'month',
+  every: 1,
+  firstDate: '2026-01-31',
+  endDate: null,
+  times: null,
+}
+
+/** A schedule of rent, saved on `today`; it has handled the dates due then. */
+const schedule = (
+  fields: Partial<ScheduleFields> = {},
+  today = '2000-01-01',
+) => {
+  const result = createSchedule(
+    db,
+    { ...RENT, accountId: account, categoryId: category, ...fields },
+    today,
+  )
+  if (!result.ok) throw new Error('no schedule')
+  return result.id
+}
+
+/** The ledger's transactions in date order, as date, amount and description. */
+const ledger = () =>
+  db
+    .prepare(
+      `SELECT date, amount_cents AS amountCents, description FROM transactions
+       ORDER BY date, id`,
+    )
+    .all()
+const rent = (...dates: string[]) =>
+  dates.map((date) => ({
+    date,
+    amountCents: -200_000,
+    description: 'Fake Rent',
+  }))
+const handled = (id: number) =>
+  db
+    .prepare(
+      `SELECT date, transaction_id AS transactionId FROM schedule_occurrences
+       WHERE schedule_id = ? ORDER BY date`,
+    )
+    .all(id) as { date: string; transactionId: number | null }[]
+
+describe('posting a schedule', () => {
+  it('adds each date due, in date order, and nothing more that day', () => {
+    schedule()
+    expect(postSchedules(db, '2026-04-29')).toEqual({ added: 3, taken: 0 })
+    expect(ledger()).toEqual(rent('2026-01-31', '2026-02-28', '2026-03-31'))
+    expect(
+      db
+        .prepare(
+          `SELECT category_id AS categoryId, notes, import_batch_id AS batch, hash
+           FROM transactions ORDER BY id`,
+        )
+        .all(),
+    ).toEqual(
+      Array(3).fill({
+        categoryId: category,
+        notes: 'Fake lease',
+        batch: null,
+        hash: null,
+      }),
+    )
+    expect(postSchedules(db, '2026-04-29')).toEqual({ added: 0, taken: 0 })
+    expect(ledger()).toHaveLength(3)
+  })
+
+  it('adds the dates missed while the vault was closed, in date order', () => {
+    const id = schedule()
+    postSchedules(db, '2026-02-01')
+    expect(postSchedules(db, '2026-05-30')).toEqual({ added: 3, taken: 0 })
+    const ids = handled(id).map((row) => row.transactionId)
+    expect(handled(id).map((row) => row.date)).toEqual([
+      '2026-01-31',
+      '2026-02-28',
+      '2026-03-31',
+      '2026-04-30',
+    ])
+    expect(ids).toEqual([...ids].sort((a, b) => a! - b!))
+  })
+
+  it('adds nothing again when the clock is set back, and goes on once it is right', () => {
+    schedule()
+    postSchedules(db, '2026-03-31')
+    expect(postSchedules(db, '2026-01-01')).toEqual({ added: 0, taken: 0 })
+    expect(postSchedules(db, '2026-03-31')).toEqual({ added: 0, taken: 0 })
+    expect(postSchedules(db, '2026-04-30')).toEqual({ added: 1, taken: 0 })
+    expect(ledger()).toEqual(
+      rent('2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30'),
+    )
+  })
+
+  it('leaves nothing behind when it stops partway, and adds each date once after', () => {
+    schedule()
+    db.exec(`
+      CREATE TEMP TRIGGER crash BEFORE INSERT ON schedule_occurrences
+        WHEN (SELECT count(*) FROM schedule_occurrences) = 2
+      BEGIN SELECT RAISE(ABORT, 'fake crash'); END
+    `)
+    expect(() => postSchedules(db, '2026-04-30')).toThrow('fake crash')
+    expect(ledger()).toEqual([])
+    db.exec('DROP TRIGGER crash')
+    expect(postSchedules(db, '2026-04-30')).toEqual({ added: 4, taken: 0 })
+    expect(ledger()).toEqual(
+      rent('2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30'),
+    )
+  })
+
+  it('does not add again a transaction the user deleted', () => {
+    const id = schedule()
+    postSchedules(db, '2026-02-28')
+    // The last date handled too, which still counts as handled.
+    for (const { transactionId } of handled(id))
+      deleteTransaction(db, transactionId!)
+    expect(postSchedules(db, '2026-03-31')).toEqual({ added: 1, taken: 0 })
+    expect(ledger()).toEqual(rent('2026-03-31'))
+  })
+
+  it('adds one for each of two schedules of the same amount and day', () => {
+    schedule()
+    schedule({ description: 'Fake Rent' })
+    expect(postSchedules(db, '2026-01-31')).toEqual({ added: 2, taken: 0 })
+    expect(ledger()).toEqual(rent('2026-01-31', '2026-01-31'))
+  })
+
+  it('ends on its end date or after its number of times', () => {
+    schedule({ endDate: '2026-03-15' })
+    schedule({ times: 2, description: 'Fake Rent' })
+    expect(postSchedules(db, '2027-01-01')).toEqual({ added: 4, taken: 0 })
+    expect(ledger()).toEqual(
+      rent('2026-01-31', '2026-01-31', '2026-02-28', '2026-02-28'),
+    )
+  })
+
+  it('handles the dates of an archived account without adding them', () => {
+    const id = schedule()
+    archiveAccount(db, account, true)
+    expect(postSchedules(db, '2026-02-28')).toEqual({ added: 0, taken: 0 })
+    expect(handled(id)).toEqual([
+      { date: '2026-01-31', transactionId: null },
+      { date: '2026-02-28', transactionId: null },
+    ])
+    expect(listSchedules(db)[0]).toMatchObject({
+      archived: true,
+      lastDate: '2026-02-28',
+    })
+    archiveAccount(db, account, false)
+    expect(postSchedules(db, '2026-03-31')).toEqual({ added: 1, taken: 0 })
+    expect(ledger()).toEqual(rent('2026-03-31'))
+  })
+})
+
+describe('a transaction already in the ledger', () => {
+  it('is taken for a date within 4 days of it, and none is added', () => {
+    const early = addTransaction('2026-01-27', -200_000)
+    const late = addTransaction('2026-04-04', -200_000)
+    const id = schedule()
+    expect(postSchedules(db, '2026-02-28')).toEqual({ added: 1, taken: 1 })
+    expect(postSchedules(db, '2026-03-31')).toEqual({ added: 0, taken: 1 })
+    expect(handled(id).map((row) => row.transactionId)).toEqual([
+      early,
+      expect.any(Number),
+      late,
+    ])
+  })
+
+  it('is left alone 5 days away, or with another amount or account', () => {
+    addTransaction('2026-01-26', -200_000)
+    addTransaction('2026-02-05', -200_000)
+    addTransaction('2026-01-31', -200_001)
+    const savings = createAccount(db, {
+      name: 'Fake Savings',
+      type: 'savings',
+      currency: 'AUD',
+      openingBalanceCents: 0,
+    })
+    if (!savings.ok) throw new Error('no account')
+    createTransaction(db, {
+      accountId: savings.id,
+      date: '2026-01-31',
+      amountCents: -200_000,
+      description: 'Fake Bank Row',
+      categoryId: null,
+      notes: '',
+      lines: [],
+    })
+    schedule()
+    expect(postSchedules(db, '2026-01-31')).toEqual({ added: 1, taken: 0 })
+  })
+
+  it('is taken nearest the date first, then the one entered first', () => {
+    addTransaction('2026-01-28', -200_000)
+    const near = addTransaction('2026-02-02', -200_000)
+    const id = schedule({ times: 1 })
+    postSchedules(db, '2026-01-31')
+    expect(handled(id)[0]!.transactionId).toBe(near)
+
+    const before = addTransaction('2026-04-28', -200_000)
+    addTransaction('2026-05-02', -200_000)
+    const other = schedule({ firstDate: '2026-04-30', times: 1 })
+    postSchedules(db, '2026-04-30')
+    expect(handled(other)[0]!.transactionId).toBe(before)
+  })
+
+  it('is taken once, so the next date or schedule adds its own', () => {
+    const row = addTransaction('2026-01-31', -200_000)
+    const first = schedule({ unit: 'day' })
+    const second = schedule({ unit: 'day', description: 'Fake Rent' })
+    expect(postSchedules(db, '2026-02-01')).toEqual({ added: 3, taken: 1 })
+    expect(handled(first).map((r) => r.transactionId)).toEqual([
+      row,
+      expect.any(Number),
+    ])
+    expect(handled(second).map((r) => r.transactionId)).not.toContain(row)
+  })
+
+  it('is taken only in the schedule’s category, or where either has none', () => {
+    const other = createCategory(db, { name: 'Fake Shopping', parentId: null })
+    if (!other.ok) throw new Error('no category')
+    // A purchase of the same amount near the date is another expense.
+    const purchase = addTransaction('2026-01-31', -200_000, other.id)
+    const id = schedule()
+    expect(postSchedules(db, '2026-01-31')).toEqual({ added: 1, taken: 0 })
+
+    const same = addTransaction('2026-02-28', -200_000, category)
+    const none = addTransaction('2026-03-31', -200_000)
+    const split = addTransaction('2026-04-30', -200_000, null, [
+      { amountCents: -150_000, categoryId: category, note: '' },
+      { amountCents: -50_000, categoryId: other.id, note: '' },
+    ])
+    expect(postSchedules(db, '2026-04-30')).toEqual({ added: 0, taken: 3 })
+    expect(
+      handled(id)
+        .slice(1)
+        .map((r) => r.transactionId),
+    ).toEqual([same, none, split])
+
+    // A schedule with no category takes the purchase left alone above.
+    const uncategorized = schedule({ categoryId: null, times: 1 })
+    postSchedules(db, '2026-01-31')
+    expect(handled(uncategorized)[0]!.transactionId).toBe(purchase)
+  })
+})
+
+describe('saving a schedule', () => {
+  it('handles the dates due at once, and lists the schedule with the last one', () => {
+    addTransaction('2026-01-30', -200_000)
+    const result = createSchedule(
+      db,
+      { ...RENT, accountId: account, categoryId: category },
+      '2026-03-01',
+    )
+    expect(result).toEqual({
+      ok: true,
+      id: expect.any(Number),
+      added: 1,
+      taken: 1,
+    })
+    expect(listSchedules(db)).toEqual([
+      {
+        ...RENT,
+        id: (result as { id: number }).id,
+        accountId: account,
+        categoryId: category,
+        currency: 'AUD',
+        archived: false,
+        lastDate: '2026-02-28',
+      },
+    ])
+  })
+
+  it('saves nothing when the account or category is gone', () => {
+    for (const fields of [{ accountId: 999 }, { categoryId: 999 }]) {
+      expect(
+        createSchedule(
+          db,
+          { ...RENT, accountId: account, ...fields },
+          '2026-03-01',
+        ),
+      ).toEqual({ ok: false, reason: 'not-found' })
+    }
+    expect(listSchedules(db)).toEqual([])
+    expect(ledger()).toEqual([])
+  })
+
+  it('changes only the dates after the last one handled', () => {
+    const id = schedule({}, '2026-02-28')
+    const result = updateSchedule(
+      db,
+      {
+        ...RENT,
+        id,
+        accountId: account,
+        amountCents: -210_000,
+        firstDate: '2025-12-31',
+      },
+      '2026-03-31',
+    )
+    expect(result).toEqual({ ok: true, added: 1, taken: 0 })
+    expect(ledger()).toEqual([
+      ...rent('2026-01-31', '2026-02-28'),
+      { date: '2026-03-31', amountCents: -210_000, description: 'Fake Rent' },
+    ])
+    expect(
+      updateSchedule(
+        db,
+        { ...RENT, id: 999, accountId: account },
+        '2026-03-31',
+      ),
+    ).toEqual({ ok: false, reason: 'not-found' })
+  })
+
+  it('can be deleted, leaving the transactions it added', () => {
+    const id = schedule({}, '2026-02-28')
+    expect(deleteSchedule(db, id)).toEqual({ ok: true })
+    expect(deleteSchedule(db, id)).toEqual({ ok: false, reason: 'not-found' })
+    expect(listSchedules(db)).toEqual([])
+    expect(ledger()).toEqual(rent('2026-01-31', '2026-02-28'))
   })
 })

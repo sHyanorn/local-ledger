@@ -13,6 +13,7 @@ import {
   SPLIT_LINES_MAX,
 } from './ledger'
 import { EXPORT_FORMATS } from './export'
+import { EVERY_MAX, SCHEDULE_UNITS, TIMES_MAX } from './schedules'
 import { IDLE_LOCK_CHOICES } from './settings'
 import { CURRENCIES, MAX_CENTS } from './money'
 
@@ -89,6 +90,30 @@ function splitsAmount({
 }
 
 export const transactionFields = transactionObject.refine(splitsAmount)
+
+const scheduleObject = z.strictObject({
+  accountId: id,
+  description: text(DESCRIPTION_MAX, 1),
+  amountCents: cents.refine((value) => value !== 0),
+  categoryId: id.nullable(),
+  notes: text(NOTES_MAX),
+  unit: z.enum(SCHEDULE_UNITS),
+  every: z.number().int().min(1).max(EVERY_MAX),
+  firstDate: date,
+  /** It ends on a date, after a number of times, or never: not both. */
+  endDate: date.nullable(),
+  times: z.number().int().min(1).max(TIMES_MAX).nullable(),
+})
+
+/** Whether it ends at most one way, and not before it starts. */
+const endsOnce = ({
+  firstDate,
+  endDate,
+  times,
+}: z.infer<typeof scheduleObject>): boolean =>
+  endDate === null || (times === null && endDate >= firstDate)
+
+export const scheduleFields = scheduleObject.refine(endsOnce)
 
 export const transactionFilter = z.strictObject({
   accountId: id.optional(),
@@ -214,6 +239,7 @@ export const schemas = {
 export type AccountFields = z.infer<typeof accountFields>
 export type CategoryFields = z.infer<typeof categoryFields>
 export type TransactionFields = z.infer<typeof transactionFields>
+export type ScheduleFields = z.infer<typeof scheduleFields>
 export type SplitLine = z.infer<typeof splitLine>
 export type TransactionFilter = z.infer<typeof transactionFilter>
 export type TransactionCursor = z.infer<typeof transactionCursor>
