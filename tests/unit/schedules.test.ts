@@ -544,6 +544,26 @@ describe('a transaction already in the ledger', () => {
     postSchedules(db, '2026-01-31')
     expect(handled(uncategorized)[0]!.transactionId).toBe(purchase)
   })
+
+  it('is taken in a subcategory of the schedule’s category, or its parent', () => {
+    const subcategory = (name: string) => {
+      const result = createCategory(db, { name, parentId: category })
+      if (!result.ok) throw new Error('no category')
+      return result.id
+    }
+    const rentals = subcategory('Fake Rentals')
+    const utilities = subcategory('Fake Utilities')
+    const sub = addTransaction('2026-01-31', -200_000, rentals)
+    const parent = addTransaction('2026-04-30', -200_000, category)
+    // A category beside the schedule's is another expense.
+    const beside = addTransaction('2026-07-31', -200_000, utilities)
+    const housing = schedule({ times: 1 })
+    const rented = schedule({ categoryId: rentals, firstDate: '2026-04-30' })
+    expect(postSchedules(db, '2026-07-31')).toEqual({ added: 3, taken: 2 })
+    expect(handled(housing)[0]!.transactionId).toBe(sub)
+    expect(handled(rented)[0]!.transactionId).toBe(parent)
+    expect(handled(rented).map((r) => r.transactionId)).not.toContain(beside)
+  })
 })
 
 describe('saving a schedule', () => {
