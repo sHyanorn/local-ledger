@@ -23,6 +23,7 @@ import {
   createTransaction,
   deleteTransaction,
 } from '../../src/main/ledger/transactions'
+import { linkTransfer, rejectTransfer } from '../../src/main/ledger/transfers'
 import type { SplitLine } from '../../src/shared/ledger'
 import type { ScheduleFields } from '../../src/shared/schedules'
 import type { Db } from '../../src/main/vault/database'
@@ -468,6 +469,53 @@ describe('a transaction already in the ledger', () => {
       expect.any(Number),
     ])
     expect(handled(second).map((r) => r.transactionId)).not.toContain(row)
+  })
+
+  it('is left alone when it is a side of a transfer, paired or possible', () => {
+    const savings = createAccount(db, {
+      name: 'Fake Savings',
+      type: 'savings',
+      currency: 'AUD',
+      openingBalanceCents: 0,
+    })
+    if (!savings.ok) throw new Error('no account')
+    const saved = (date: string) => {
+      const result = createTransaction(db, {
+        accountId: savings.id,
+        date,
+        amountCents: 200_000,
+        description: 'Fake Bank Row',
+        categoryId: null,
+        notes: '',
+        lines: [],
+      })
+      if (!result.ok) throw new Error('no transaction')
+      return result.id
+    }
+    // A transfer to savings of the rent's amount on each date: paired, then
+    // offered to pair, then turned down, which is no transfer.
+    const paired = linkTransfer(
+      db,
+      addTransaction('2026-01-31', -200_000),
+      saved('2026-01-31'),
+    )
+    expect(paired).toEqual({ ok: true })
+    addTransaction('2026-02-28', -200_000)
+    saved('2026-03-02')
+    const out = addTransaction('2026-03-31', -200_000)
+    const into = saved('2026-03-31')
+    expect(rejectTransfer(db, out, into)).toEqual({ ok: true })
+    // The rent, and a schedule of money into savings.
+    const rentId = schedule({ categoryId: null })
+    const saving = schedule({
+      accountId: savings.id,
+      amountCents: 200_000,
+      categoryId: null,
+    })
+    expect(postSchedules(db, '2026-02-28')).toEqual({ added: 4, taken: 0 })
+    expect(postSchedules(db, '2026-03-31')).toEqual({ added: 0, taken: 2 })
+    expect(handled(rentId)[2]!.transactionId).toBe(out)
+    expect(handled(saving)[2]!.transactionId).toBe(into)
   })
 
   it('is taken only in the schedule’s category, or where either has none', () => {

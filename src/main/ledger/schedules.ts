@@ -15,6 +15,7 @@ import {
 } from '../../shared/schedules'
 import type { Db } from '../vault/database'
 import { found, orNotFound } from './errors'
+import { IN_TRANSFER } from './transfers'
 
 /** How many days from a date a transaction may be and still be taken for it. */
 const TAKE_DAYS = 4
@@ -49,9 +50,10 @@ export function listSchedules(db: Db): Schedule[] {
  * all of them in date order, so an earlier date takes its transaction
  * before a later date of another schedule can. A transaction is taken when
  * it is in the account with the exact amount, within TAKE_DAYS of the date,
- * taken for no other date, and in the schedule's category or with no
- * category on either side; the nearest is taken, then the one entered
- * first. An archived account's dates are handled with nothing added.
+ * taken for no other date, no side of a transfer, and in the schedule's
+ * category or with no category on either side; the nearest is taken, then
+ * the one entered first. An archived account's dates are handled with
+ * nothing added.
  */
 function post(db: Db, today: string): Posted {
   const take = db.prepare<Record<string, unknown>, { id: number }>(
@@ -60,6 +62,7 @@ function post(db: Db, today: string): Posted {
        AND t.date BETWEEN @from AND @to
        AND NOT EXISTS (
          SELECT 1 FROM schedule_occurrences o WHERE o.transaction_id = t.id)
+       AND NOT ${IN_TRANSFER}
        -- A split transaction is in its lines' categories (D061).
        AND (@categoryId IS NULL OR EXISTS (
          SELECT 1 FROM category_amounts c

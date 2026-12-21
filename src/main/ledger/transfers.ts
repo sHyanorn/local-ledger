@@ -64,6 +64,26 @@ function candidates(db: Db): Candidate[] {
 }
 
 /**
+ * SQL that holds when transaction `t` is a side of a transfer: paired, or
+ * in a pair of the candidates above.
+ */
+export const IN_TRANSFER = `(t.id IN (SELECT id FROM transfer_members)
+  OR (t.id NOT IN (${SPLIT}) AND EXISTS (
+    SELECT 1 FROM transactions p
+    JOIN accounts ap ON ap.id = p.account_id
+    WHERE p.amount_cents = -t.amount_cents AND p.amount_cents <> 0
+      AND p.date BETWEEN date(t.date, '-${TRANSFER_DAYS} days')
+                     AND date(t.date, '+${TRANSFER_DAYS} days')
+      AND p.account_id <> t.account_id
+      AND ap.currency = (SELECT currency FROM accounts WHERE id = t.account_id)
+      AND p.id NOT IN (SELECT id FROM transfer_members)
+      AND p.id NOT IN (${SPLIT})
+      AND NOT EXISTS (
+        SELECT 1 FROM transfer_links l
+        WHERE l.status = 'rejected'
+          AND l.out_id IN (t.id, p.id) AND l.in_id IN (t.id, p.id)))))`
+
+/**
  * The pairs that are sure. Candidates that share a transaction form a group;
  * a group of one pair is sure. In a larger group, as when equal transfers
  * recur within days of each other, the same-day pairs are sure only if they
