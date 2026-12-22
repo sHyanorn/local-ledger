@@ -113,7 +113,7 @@
 - [x] Schedule a transaction that repeats every 1 to 99 days, weeks, months or years; each time the vault opens, the app adds what is due, or takes a transaction the account already has within 4 days, and says how many of each (D064)
 - [x] OFX and QFX investment statements open: their cash transactions are imported and matched by FITID, and the import page counts the investment transactions left out; a file with only investment transactions is refused with a reason that says so (D065)
 - [x] plist, which writes the macOS app's Info.plist at build time, held at 5.1.2 by an override for a published advisory (D011)
-- [x] A balance that matches the bank's is kept: the account's page says to which day it is checked, or how far its latest check is off, and an edit, a delete, an import or an undo that would move a checked balance asks first (D066)
+- [x] A balance that matches the bank's is kept: the account's page says to which day it is checked, or how far its latest check is off, and adding, editing or deleting a transaction asks first when it would move a checked balance; D066 says which other changes ask
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

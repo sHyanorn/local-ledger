@@ -49,7 +49,7 @@ const OWN_FILE = 'changes only the file waiting to be imported'
 /** Why each other channel does not ask. */
 const DOES_NOT_ASK: Record<Exclude<Channel, (typeof ASKS)[number]>, string> = {
   'schedules:post':
-    'adds transactions when the vault opens or the day turns, with nobody to ask; its notice gives the difference',
+    'adds transactions when the vault opens, with nobody to ask; its notice gives the difference',
   'accounts:create': 'a new account has no checks',
   'accounts:delete': 'refuses an account with transactions; its checks go too',
   'accounts:check': 'keeps a balance the ledger matches',
