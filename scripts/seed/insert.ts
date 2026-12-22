@@ -1,4 +1,4 @@
-// Writes a generated ledger into an open, empty database.
+// Writes a generated ledger into an open database, new or empty.
 import { createAccount } from '../../src/main/ledger/accounts'
 import { createCategory } from '../../src/main/ledger/categories'
 import { pairTransfers } from '../../src/main/ledger/transfers'
@@ -14,6 +14,8 @@ export function insertLedger(db: Db, ledger: SeedLedger): void {
         throw new Error(`account ${fields.name}: ${result.reason}`)
       accounts.set(fields.name, result.id)
     }
+    // A new vault's starter categories (D070) make way for the ledger's own.
+    db.prepare('DELETE FROM categories').run()
     const categories = new Map<string, number>()
     const category = (name: string, parentId: number | null, path: string) => {
       const result = createCategory(db, { name, parentId })

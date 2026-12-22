@@ -16,6 +16,7 @@ import {
 import { join } from 'node:path'
 import type { AutoBackupResult } from '../../shared/backup'
 import type { Outcome, VaultState } from '../../shared/ipc'
+import { addStarterCategories } from '../ledger/starter-categories'
 import { errorCode } from '../error-code'
 import {
   changeKey,
@@ -177,8 +178,9 @@ export class Vault {
 
   /**
    * Builds the vault in a staging directory and renames it into place, so a
-   * crash leaves either no vault or a whole one. With a recovery key, which
-   * the page has shown, the data key is sealed under it too.
+   * crash leaves either no vault or a whole one, its starter categories
+   * included (D070). With a recovery key, which the page has shown, the
+   * data key is sealed under it too.
    */
   create(
     password: string,
@@ -198,9 +200,14 @@ export class Vault {
         if (cancelled()) return { ok: false, reason: 'locked' }
         removeStaging(this.root)
         const staging = mkdtempSync(join(this.root, STAGING_PREFIX))
-        openDatabase(join(staging, databaseName(1)), dataKey, {
+        const db = openDatabase(join(staging, databaseName(1)), dataKey, {
           create: true,
-        }).close()
+        })
+        try {
+          addStarterCategories(db)
+        } finally {
+          db.close()
+        }
         if (
           !writeFileAtomic(join(staging, VAULT_FILE), serializeVaultFile(file))
         )

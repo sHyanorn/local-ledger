@@ -11,7 +11,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAccount } from '../../src/main/ledger/accounts'
-import { createCategory } from '../../src/main/ledger/categories'
+import {
+  createCategory,
+  listCategories,
+} from '../../src/main/ledger/categories'
 import { checkBalance } from '../../src/main/ledger/checks'
 import { createSchedule } from '../../src/main/ledger/schedules'
 import { createTransaction } from '../../src/main/ledger/transactions'
@@ -282,6 +285,20 @@ describe('restoring with the backup password', () => {
     expect(names(fresh)).toEqual(['Fake Backed Up'])
     fresh.lock()
     expect(await fresh.unlock(OLD)).toEqual({ ok: true })
+    fresh.lock()
+  })
+
+  it('adds no starter categories to a backup that has none', async () => {
+    vault.database().prepare('DELETE FROM categories').run()
+    const made = await vault.backup(NOW)
+    if (!made.ok) throw new Error(made.reason)
+    const fresh = open(newRoot())
+    const checked = await fresh.checkBackup(made.file, NOW)
+    if (!checked.ok) throw new Error(checked.reason)
+    expect(await fresh.restore(checked.staged, null, null)).toEqual({
+      ok: true,
+    })
+    expect(listCategories(fresh.database())).toEqual([])
     fresh.lock()
   })
 

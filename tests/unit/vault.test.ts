@@ -17,6 +17,11 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  deleteCategory,
+  listCategories,
+} from '../../src/main/ledger/categories'
+import { STARTER_CATEGORIES } from '../../src/main/ledger/starter-categories'
 import { openDatabase } from '../../src/main/vault/database'
 import { deriveHere } from '../../src/main/vault/kdf'
 import { openKey } from '../../src/main/vault/keys'
@@ -62,6 +67,17 @@ describe('create', () => {
     expect(vault.database().pragma('user_version', { simple: true })).toBe(
       migrations.length,
     )
+  })
+
+  it('starts with common categories, which stay deleted once the user deletes them', async () => {
+    await vault.create(PASSWORD, null)
+    const names = () => listCategories(vault.database()).map(({ name }) => name)
+    expect(names()).toEqual([...STARTER_CATEGORIES].sort())
+    for (const { id } of listCategories(vault.database()))
+      expect(deleteCategory(vault.database(), id)).toEqual({ ok: true })
+    vault.lock()
+    expect(await vault.unlock(PASSWORD)).toEqual({ ok: true })
+    expect(names()).toEqual([])
   })
 
   it.skipIf(process.platform === 'win32')(

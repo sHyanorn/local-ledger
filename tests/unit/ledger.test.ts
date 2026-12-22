@@ -15,6 +15,7 @@ import {
   listCategories,
   updateCategory,
 } from '../../src/main/ledger/categories'
+import { addStarterCategories } from '../../src/main/ledger/starter-categories'
 import { reportData } from '../../src/main/ledger/reports'
 import {
   createTransaction,
@@ -216,6 +217,12 @@ describe('accounts', () => {
 })
 
 describe('categories', () => {
+  it('of a new vault are added all or none', () => {
+    category('Travel')
+    expect(() => addStarterCategories(db)).toThrow(/UNIQUE/)
+    expect(listCategories(db).map(({ name }) => name)).toEqual(['Travel'])
+  })
+
   it('nest two levels at most', () => {
     const food = category('Fake Food')
     const groceries = category('Fake Groceries', food)
