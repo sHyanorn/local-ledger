@@ -8,7 +8,8 @@ import { balanceOn } from '../../src/main/ledger/checks'
 import { createTransaction } from '../../src/main/ledger/transactions'
 import type { Db } from '../../src/main/vault/database'
 import type { Mapping } from '../../src/shared/imports'
-import { centsToDecimal } from '../../src/shared/money'
+import { centsToDecimal, formatAmount } from '../../src/shared/money'
+import { changeText, openingText } from '../../src/renderer/src/ledger/format'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
 let temp: TempDatabase
@@ -408,7 +409,14 @@ describe('undoing an import whose opening balance goes while others stay', () =>
       ok: false,
       reason: 'checked',
       checks: [],
-      openings: [change(100000, 0)],
+      openings: [
+        {
+          ...change(100000, 0),
+          date: '2026-04-20',
+          balanceFromCents: 92000,
+          balanceToCents: -1000,
+        },
+      ],
     })
     expect(opening()).toBe(100000)
     expect(undoImport(db, march, true)).toEqual({ ok: true, count: 2, kept: 0 })
@@ -441,6 +449,109 @@ describe('undoing an import whose opening balance goes while others stay', () =>
       checks: [{ date: '2026-03-03', bankCents: 94500 }],
       openings: [change(100000, 0)],
     })
+  })
+
+  /** The question's text, and the amounts in it, in cents. */
+  const told = (id: number) => {
+    const answer = undoImport(db, id)
+    if (answer.ok || answer.reason !== 'checked') return null
+    const { checks, openings = [] } = answer
+    const text = [changeText(checks), openingText(openings, checks)]
+      .filter(Boolean)
+      .join(' ')
+    return { checks, openings, text }
+  }
+
+  it('names one change for an account, that of a balance that stays', () => {
+    const march = imported(
+      csv(100000, [
+        [2, -5000],
+        [30, 250000],
+      ]),
+    )
+    imported(csv(345000, [['2026-04-20', -1000]]))
+    expect(told(march)?.text).toBe(
+      'The balance of Fake Everyday on 20 Apr 2026 matches the bank’s: $3,440.00. This change makes it $3,450.00 less. The opening balance of Fake Everyday goes back from $1,000.00 to $0.00.',
+    )
+  })
+
+  it('says how the balance changes when no check does', () => {
+    expect(told(withGap())?.text).toBe(
+      'The opening balance of Fake Everyday goes back from $1,000.00 to $0.00. The balance of Fake Everyday on 20 Apr 2026 changes from $920.00 to -$10.00.',
+    )
+  })
+
+  it('does not say that an opening balance that stays the same goes back', () => {
+    // The account starts from zero, which an older file's import set again.
+    const newer = imported(csv(5000, [[10, -100]]))
+    const older = imported(csv(0, [[2, 5000]]))
+    undoImport(db, newer, true)
+    imported(csv(9000, [[20, -700]]))
+    const text = told(older)?.text ?? ''
+    expect(text).not.toContain('goes back')
+    expect(text).toBe(
+      'The balance of Fake Everyday on 20 Mar 2026 changes from $43.00 to -$7.00.',
+    )
+  })
+
+  it('tells the change the undo then makes, over random imports and undos', () => {
+    let seed = 7
+    const random = (below: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return Math.floor((seed / 2147483648) * below)
+    }
+    let asked = 0
+    for (let round = 0; round < 60; round++) {
+      everyday = account(`Fake Account ${round}`)
+      const rows = Array.from({ length: 30 }, (_, at): Row => [
+        at + 1,
+        (random(2) ? 1 : -1) * (1000 + at * 10 + random(9)),
+      ])
+      const upTo = (day: number) =>
+        rows.slice(0, day).reduce((sum, [, cents]) => sum + cents, 100000)
+      const imports: number[] = []
+      for (let step = 0; step < 6; step++) {
+        if (imports.length > 1 && random(2)) {
+          const [id] = imports.splice(random(imports.length), 1)
+          const question = told(id!)
+          const watched = [
+            ...(question?.checks ?? []).map(
+              ({ date, bankCents, ledgerCents }) => ({
+                date,
+                from: bankCents,
+                to: ledgerCents,
+              }),
+            ),
+            ...(question?.openings ?? []).map((change) => ({
+              date: change.date,
+              from: change.balanceFromCents,
+              to: change.balanceToCents,
+            })),
+          ]
+          const from = watched.map(({ date }) => balanceOn(db, everyday, date))
+          undoImport(db, id!, true)
+          const to = watched.map(({ date }) => balanceOn(db, everyday, date))
+          expect(watched.map((entry) => entry.from)).toEqual(from)
+          expect(watched.map((entry) => entry.to)).toEqual(to)
+          if (!question) continue
+          asked++
+          // One sentence on the balance, with that change and no other.
+          const [last] = watched
+          const change =
+            question.checks.length > 0
+              ? formatAmount(Math.abs(last!.to - last!.from), 'AUD')
+              : `changes from ${formatAmount(last!.from, 'AUD')} to ${formatAmount(last!.to, 'AUD')}`
+          expect(question.text).toContain(change)
+          expect(question.text.match(/makes it|changes from/g)).toHaveLength(1)
+        } else {
+          const start = 1 + random(26)
+          const file = rows.slice(start - 1, start + 1 + random(6))
+          const done = commit(csv(upTo(start - 1), file), true, true)
+          if (done.ok) imports.push(done.id)
+        }
+      }
+    }
+    expect(asked).toBeGreaterThan(20)
   })
 
   it('does not ask when no transaction stays, nor when those that stay keep their balances', () => {

@@ -90,13 +90,18 @@ export interface AccountCheck extends BalanceCheck {
   currency: Currency
 }
 
-/** An opening balance a change would replace, on which the balances of transactions that stay rest (D068). */
+/** An opening balance an undo would put back under transactions that stay (D068). */
 export interface OpeningChange {
   accountId: number
   account: string
   currency: Currency
+  /** The opening balance before and after; the same when only transactions go. */
   fromCents: number
   toCents: number
+  /** The last day with a transaction that stays whose balance changes, and the account's balance then, before and after. */
+  date: string
+  balanceFromCents: number
+  balanceToCents: number
 }
 
 /** The sum of matching transactions in one currency; currencies never mix. */

@@ -95,6 +95,15 @@ function putBackOpenings(
        WHERE import_batch_id = ? AND account_id = ? AND date <= ?`,
     )
     .pluck()
+  // Each day's transactions, and of those the ones that stay, null for none.
+  const days = db.prepare<
+    [number, number],
+    { date: string; cents: number; stays: number | null }
+  >(
+    `SELECT date, sum(amount_cents) AS cents,
+       sum(CASE WHEN import_batch_id IS NOT ? THEN amount_cents END) AS stays
+     FROM transactions WHERE account_id = ? GROUP BY date ORDER BY date`,
+  )
   const named = db.prepare<
     [number],
     Pick<OpeningChange, 'accountId' | 'account' | 'currency'>
@@ -141,10 +150,24 @@ function putBackOpenings(
         first &&
         cents !== own.cents + (going.get(id, accountId, first) ?? 0)
       ) {
+        // What the user is told is the change where it shows last, since
+        // transactions of later days can go too.
+        let before = own.cents
+        let after = cents
+        let last = { date: first, before, after }
+        for (const day of days.all(id, accountId)) {
+          before += day.cents
+          after += day.stays ?? 0
+          if (day.stays !== null && before !== after)
+            last = { date: day.date, before, after }
+        }
         moved.push({
           ...named.get(accountId)!,
           fromCents: own.cents,
           toCents: cents,
+          date: last.date,
+          balanceFromCents: last.before,
+          balanceToCents: last.after,
         })
       }
     }

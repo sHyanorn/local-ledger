@@ -161,7 +161,7 @@ ledgerTest(
       name: 'Change the Opening Balance?',
     })
     await expect(asked).toContainText(
-      'The opening balance of Fake Statement goes back from $1,000.00 to $0.00, which makes the balances of the transactions that stay $1,000.00 less.',
+      'The opening balance of Fake Statement goes back from $1,000.00 to $0.00. The balance of Fake Statement on 20 Apr 2026 changes from $940.00 to -$10.00.',
     )
     await asked.getByRole('button', { name: 'Cancel' }).click()
     await expect(home.getByText('march.csv')).toBeVisible()

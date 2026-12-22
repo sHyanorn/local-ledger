@@ -29,9 +29,11 @@ export function CheckedQuestion({
       title={
         checks.length > 0
           ? 'Change a Checked Balance?'
-          : 'Change the Opening Balance?'
+          : openings.some(({ fromCents, toCents }) => fromCents !== toCents)
+            ? 'Change the Opening Balance?'
+            : 'Change the Balance?'
       }
-      message={[changeText(checks), openingText(openings)]
+      message={[changeText(checks), openingText(openings, checks)]
         .filter(Boolean)
         .join(' ')}
       action={action}

@@ -122,14 +122,26 @@ export function checkedText({
   return parts.length > 0 ? parts.join(' ') : null
 }
 
-/** What putting an opening balance back does to the transactions that stay (D068). */
-export const openingText = (openings: OpeningChange[]): string =>
+/**
+ * What an undo does to the accounts whose opening balance it puts back
+ * (D068). An account named in `checks` has the change of its balance there.
+ */
+export const openingText = (
+  openings: OpeningChange[],
+  checks: AccountCheck[] = [],
+): string =>
   openings
-    .map(({ account, currency, fromCents, toCents }) => {
-      const difference = formatAmount(Math.abs(toCents - fromCents), currency)
-      const side = toCents > fromCents ? 'more' : 'less'
-      return `The opening balance of ${account} goes back from ${formatAmount(fromCents, currency)} to ${formatAmount(toCents, currency)}, which makes the balances of the transactions that stay ${difference} ${side}.`
+    .flatMap((opening) => {
+      const { accountId, account, date } = opening
+      const amount = (cents: number) => formatAmount(cents, opening.currency)
+      return [
+        opening.fromCents !== opening.toCents &&
+          `The opening balance of ${account} goes back from ${amount(opening.fromCents)} to ${amount(opening.toCents)}.`,
+        !checks.some((check) => check.accountId === accountId) &&
+          `The balance of ${account} on ${formatDate(date)} changes from ${amount(opening.balanceFromCents)} to ${amount(opening.balanceToCents)}.`,
+      ]
     })
+    .filter(Boolean)
     .join(' ')
 
 /** What a change would do to each balance that matches the bank's (D066). */
