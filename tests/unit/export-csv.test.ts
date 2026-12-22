@@ -1,7 +1,11 @@
 import { parse } from 'csv-parse/sync'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ledgerCsv } from '../../src/main/export/csv'
-import { createAccount, listAccounts } from '../../src/main/ledger/accounts'
+import {
+  archiveAccount,
+  createAccount,
+  listAccounts,
+} from '../../src/main/ledger/accounts'
 import { createCategory } from '../../src/main/ledger/categories'
 import { createTransaction } from '../../src/main/ledger/transactions'
 import { linkTransfer } from '../../src/main/ledger/transfers'
@@ -267,6 +271,34 @@ describe('ledger CSV', () => {
         'a,b\n"c"',
         '',
         '',
+      ],
+    ])
+  })
+
+  it('includes archived accounts, with their opening balance and transfers', () => {
+    account('Fake Everyday', 'AUD', 0)
+    account('Fake Closed', 'AUD', 5000)
+    const out = add('Fake Closed', '2026-11-03', -5000, 'Fake closing')
+    const into = add('Fake Everyday', '2026-11-03', 5000, 'Fake from closed')
+    expect(linkTransfer(db, out, into)).toEqual({ ok: true })
+    expect(archiveAccount(db, ids['Fake Closed']!, true)).toEqual({ ok: true })
+    expect(
+      read(ledgerCsv(db)).rows.map((row) => [
+        row[0],
+        row[1],
+        row[3],
+        row[4],
+        row[6],
+      ]),
+    ).toEqual([
+      ['', 'Fake Closed', 'Opening balance', '50.00', ''],
+      ['2026-11-03', 'Fake Closed', 'Fake closing', '-50.00', 'Fake Everyday'],
+      [
+        '2026-11-03',
+        'Fake Everyday',
+        'Fake from closed',
+        '50.00',
+        'Fake Closed',
       ],
     ])
   })

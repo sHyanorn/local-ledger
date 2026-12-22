@@ -11,7 +11,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAccount } from '../../src/main/ledger/accounts'
-import { openDatabase } from '../../src/main/vault/database'
+import { createCategory } from '../../src/main/ledger/categories'
+import { checkBalance } from '../../src/main/ledger/checks'
+import { createSchedule } from '../../src/main/ledger/schedules'
+import { createTransaction } from '../../src/main/ledger/transactions'
+import { openDatabase, type Db } from '../../src/main/vault/database'
 import { openBackupKey, readBackup } from '../../src/main/vault/backup'
 import { deriveHere, encodePassword } from '../../src/main/vault/kdf'
 import { openKey } from '../../src/main/vault/keys'
@@ -45,6 +49,22 @@ const account = (v: Vault, name: string) =>
   })
 const names = (v: Vault) =>
   v.database().prepare('SELECT name FROM accounts ORDER BY name').pluck().all()
+
+/** Every table's rows; settings aside, whose backup tag a restore renews. */
+const everyRow = (db: Db) =>
+  Object.fromEntries(
+    db
+      .prepare(
+        `SELECT name FROM sqlite_schema
+         WHERE type = 'table' AND name <> 'settings' AND name NOT LIKE 'sqlite_%'`,
+      )
+      .pluck()
+      .all()
+      .map((name) => [
+        name as string,
+        db.prepare(`SELECT * FROM "${name as string}"`).all(),
+      ]),
+  )
 
 /** A backup with one account, made under OLD; the vault then moves on under NOW. */
 let backup: Buffer
@@ -160,6 +180,76 @@ describe('restoring from Settings', () => {
       old.prepare('SELECT name FROM accounts ORDER BY name').pluck().all(),
     ).toEqual(['Fake Added Later', 'Fake Backed Up'])
     old.close()
+  })
+
+  it('brings back every row of the ledger: splits, schedules and checked balances too', async () => {
+    const db = vault.database()
+    const created = (result: { ok: boolean; id?: number }) => {
+      if (!result.ok || result.id === undefined) throw new Error('not created')
+      return result.id
+    }
+    const accountId = created(account(vault, 'Fake Everyday'))
+    const categoryId = created(
+      createCategory(db, { name: 'Fake Food', parentId: null }),
+    )
+    const line = (amountCents: number, note: string) => ({
+      amountCents,
+      categoryId,
+      note,
+    })
+    created(
+      createTransaction(db, {
+        accountId,
+        date: '2026-05-14',
+        amountCents: -6000,
+        description: 'Fake Market',
+        categoryId: null,
+        notes: 'Fake note',
+        lines: [line(-4000, 'Fake fruit'), line(-2000, 'Fake bread')],
+      }),
+    )
+    created(
+      createSchedule(
+        db,
+        {
+          accountId,
+          description: 'Fake Rent',
+          amountCents: -50000,
+          categoryId,
+          notes: '',
+          unit: 'month',
+          every: 1,
+          firstDate: '2026-05-20',
+          endDate: null,
+          times: 2,
+        },
+        '2026-07-01',
+      ),
+    )
+    expect(
+      checkBalance(
+        db,
+        { id: accountId, date: '2026-05-31', bankCents: -56000 },
+        '2026-07-01',
+      ),
+    ).toEqual({ ok: true, cents: -56000 })
+
+    const before = everyRow(vault.database())
+    for (const table of [
+      'split_lines',
+      'schedules',
+      'schedule_occurrences',
+      'balance_checks',
+    ])
+      expect(before[table], table).not.toEqual([])
+
+    const made = await vault.backup(NOW)
+    if (!made.ok) throw new Error(made.reason)
+    account(vault, 'Fake Added After')
+    const checked = await vault.checkBackup(made.file, NOW)
+    if (!checked.ok) throw new Error(checked.reason)
+    expect(await vault.restore(checked.staged, NOW, null)).toEqual({ ok: true })
+    expect(everyRow(vault.database())).toEqual(before)
   })
 
   it('needs the vault open', async () => {
