@@ -405,7 +405,7 @@
 - Date: 2026-12-22
 - Decision: the bar offers a rule for the payee, the description without its numbers (D026), but a rule was compared only with the whole description. A payee with a number in the middle, such as "WOOLWORTHS NEWTOWN" from "WOOLWORTHS 1111 NEWTOWN", matched none of its own transactions, so no rule was offered and the user categorized each by hand. A rule now matches when its text contains, starts or is either the description or its payee, wherever rules are compared: in the import preview, when applied, when offered, and in the count its dialog gives. The order of rules and "the first that matches decides" stay, and so does every category already set
 - An existing vault: a rule may match descriptions it did not match before, such as an "is" rule for a payee whose descriptions carry a card number, and may take one from a rule later in the list. That changes the category an import proposes, the rules offered and the counts from then on, never the category of a transaction already in the ledger; nothing is applied until the user creates a rule and leaves its box ticked
-- Limits: for 50,000 rows and 40 rules, finding each row's rule takes about as long as before; counting what one rule matches takes about 0.15 s where it took 0.08 s
+- Limits: for 50,000 rows and 40 rules, finding each row's rule takes about 0.9 s where it took 0.7 s, and counting what one rule matches about 0.2 s where it took 0.1 s
 
 ## D068 The opening balance of an older file
 - Date: 2026-12-22
