@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import { listAccounts } from '../../src/main/ledger/accounts'
+import { balanceOn, checkBalance } from '../../src/main/ledger/checks'
 import { createSchedule } from '../../src/main/ledger/schedules'
 import { deriveHere } from '../../src/main/vault/kdf'
 import { Vault } from '../../src/main/vault/vault'
@@ -55,7 +56,10 @@ async function findGym(page: Page) {
   await page.getByRole('searchbox', { name: 'Search' }).fill('Fake Gym')
 }
 
-/** The seeded vault with a weekly schedule from 21 days ago that has added nothing yet. */
+/**
+ * The seeded vault with a weekly schedule from 21 days ago that has added
+ * nothing yet, and its account checked to yesterday.
+ */
 const scheduledTest = ledgerTest.extend({
   ledger: async ({ ledger, userData }, provide) => {
     const vault = new Vault(userData, { derive: deriveHere, kdf: FAST })
@@ -65,6 +69,12 @@ const scheduledTest = ledgerTest.extend({
     const everyday = listAccounts(db).find((a) => a.name === 'Everyday')!
     // Saved as on a day before its first, so the app adds the dates due.
     createSchedule(db, { ...GYM, accountId: everyday.id }, '2000-01-01')
+    const yesterday = {
+      id: everyday.id,
+      date: daysAgo(1),
+      bankCents: balanceOn(db, everyday.id, daysAgo(1))!,
+    }
+    checkBalance(db, yesterday, daysAgo(0))
     vault.lock()
     await provide(ledger)
   },
@@ -74,6 +84,12 @@ scheduledTest(
   'adds the transactions due when the vault opens, and none again on the next',
   async ({ app, home }) => {
     await expect(notice(home)).toContainText('Added 4 scheduled transactions.')
+    // Three of them fall by yesterday, which was checked (D066).
+    await expect(notice(home)).toContainText(
+      new RegExp(
+        `The balance of Everyday on ${formatDate(daysAgo(1))} is .+, \\$141\\.39 less than the bank’s\\.`,
+      ),
+    )
     await findGym(home)
     await expect(gymRows(home)).toHaveCount(4)
 
@@ -86,6 +102,7 @@ scheduledTest(
     expect(await again.evaluate(() => window.ledger.schedules.post())).toEqual({
       added: 0,
       taken: 0,
+      checks: [],
     })
     await expect(notice(again)).toHaveCount(0)
     await findGym(again)
