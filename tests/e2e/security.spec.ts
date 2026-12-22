@@ -214,11 +214,13 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
     ],
     categories: ['create', 'delete', 'list', 'update'],
     transactions: [
+      'categorize',
       'create',
       'delete',
       'page',
       'setCategory',
       'totals',
+      'undoCategorize',
       'update',
     ],
     imports: [
