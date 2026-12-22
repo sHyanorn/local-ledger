@@ -268,6 +268,21 @@ export const migrations: readonly Migration[] = [
         PRIMARY KEY (schedule_id, date)
       ) STRICT;
     `),
+
+  // 14: the bank's balance of an account at the end of a day, kept when the
+  // ledger's matched it, so a later change to that balance shows. The check
+  // an import made goes when the import is undone.
+  (db) =>
+    db.exec(`
+      CREATE TABLE balance_checks (
+        account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+        date TEXT NOT NULL CHECK (date ${ISO_DATE}),
+        bank_cents INTEGER NOT NULL,
+        import_batch_id INTEGER REFERENCES import_batches (id) ON DELETE CASCADE,
+        PRIMARY KEY (account_id, date)
+      ) STRICT;
+      CREATE INDEX balance_checks_import ON balance_checks (import_batch_id);
+    `),
 ]
 
 export class NewerSchemaError extends Error {
