@@ -116,6 +116,20 @@ const importAsProposed = (text: string, accountId: number) => {
   return statuses
 }
 
+it('takes a transfer reworded with another number for a likely duplicate, though rules tell them apart', () => {
+  const everyday = account()
+  importAsProposed(
+    '01/05/2026,-20.00,Transfer to xx1234 CommBank app',
+    everyday,
+  )
+  expect(
+    importAsProposed(
+      '02/05/2026,-20.00,Transfer to 99001 CommBank app\n03/05/2026,-1.00,Fake',
+      everyday,
+    ),
+  ).toEqual(['possible', 'new'])
+})
+
 describe('fingerprints', () => {
   const row = {
     index: 0,

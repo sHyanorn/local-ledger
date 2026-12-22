@@ -5,6 +5,7 @@ import { undoBatch } from '../../src/main/import/batches'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
 import { askFirst, balanceOn } from '../../src/main/ledger/checks'
+import { createTransaction } from '../../src/main/ledger/transactions'
 import type { Db } from '../../src/main/vault/database'
 import type { Mapping } from '../../src/shared/imports'
 import { centsToDecimal } from '../../src/shared/money'
@@ -13,17 +14,20 @@ import { tempDatabase, type TempDatabase } from '../support/temp-database'
 let temp: TempDatabase
 let db: Db
 let everyday: number
-beforeEach(() => {
-  temp = tempDatabase('ledger-openings-')
-  db = temp.db
+const account = (name: string) => {
   const created = createAccount(db, {
-    name: 'Fake Everyday',
+    name,
     type: 'bank',
     currency: 'AUD',
     openingBalanceCents: 0,
   })
   if (!created.ok) throw new Error('no account')
-  everyday = created.id
+  return created.id
+}
+beforeEach(() => {
+  temp = tempDatabase('ledger-openings-')
+  db = temp.db
+  everyday = account('Fake Everyday')
 })
 afterEach(() => temp.dispose())
 
@@ -44,21 +48,29 @@ function csv(opening: number, rows: Row[]): string {
     .join('\n')
 }
 
-/** An OFX statement with a FITID for each row, and the bank's balance on a day. */
-const ofx = (rows: Row[], balance: number, asOf: number | string) =>
+/** One account's rows, and the bank's balance of it on a day. */
+type Statement = [rows: Row[], balance: number, asOf: number | string]
+
+/** An OFX file of these statements, a FITID for each row. */
+const statements = (...list: Statement[]) =>
   [
     'OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nENCODING:USASCII\nCHARSET:1252\n',
-    '<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>AUD',
-    '<BANKACCTFROM><BANKID>000000<ACCTID>0000<ACCTTYPE>CHECKING</BANKACCTFROM>',
-    '<BANKTRANLIST>',
-    ...rows.map(
-      ([day, cents]) =>
-        `<STMTTRN><TRNTYPE>OTHER<DTPOSTED>${dateOf(day).replaceAll('-', '')}<TRNAMT>${centsToDecimal(cents)}<FITID>${day}<NAME>Fake Shop ${day}</STMTTRN>`,
-    ),
-    '</BANKTRANLIST>',
-    `<LEDGERBAL><BALAMT>${centsToDecimal(balance)}<DTASOF>${dateOf(asOf).replaceAll('-', '')}</LEDGERBAL>`,
-    '</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>',
+    '<OFX><BANKMSGSRSV1>',
+    ...list.flatMap(([rows, balance, asOf], at) => [
+      '<STMTTRNRS><STMTRS><CURDEF>AUD',
+      `<BANKACCTFROM><BANKID>000000<ACCTID>000${at}<ACCTTYPE>CHECKING</BANKACCTFROM>`,
+      '<BANKTRANLIST>',
+      ...rows.map(
+        ([day, cents]) =>
+          `<STMTTRN><TRNTYPE>OTHER<DTPOSTED>${dateOf(day).replaceAll('-', '')}<TRNAMT>${centsToDecimal(cents)}<FITID>${day}<NAME>Fake Shop ${day}</STMTTRN>`,
+      ),
+      '</BANKTRANLIST>',
+      `<LEDGERBAL><BALAMT>${centsToDecimal(balance)}<DTASOF>${dateOf(asOf).replaceAll('-', '')}</LEDGERBAL>`,
+      '</STMTRS></STMTTRNRS>',
+    ]),
+    '</BANKMSGSRSV1></OFX>',
   ].join('\n')
+const ofx = (...statement: Statement) => statements(statement)
 
 const NO_COLUMNS: Mapping = {
   header: false,
@@ -68,7 +80,8 @@ const NO_COLUMNS: Mapping = {
   amount: { kind: 'signed', column: 0, negate: false },
 }
 
-function preview(text: string) {
+/** Opens a file for these accounts, in the order it names its own; null skips one. */
+function preview(text: string, into: (number | null)[] = [everyday]) {
   const session = new ImportSession()
   const opened = session.open(db, 'file', new TextEncoder().encode(text))
   if (!opened.ok) throw new Error(opened.reason)
@@ -76,7 +89,10 @@ function preview(text: string) {
     id: opened.file.id,
     encoding: opened.file.encoding,
     mapping: opened.file.mapping ?? NO_COLUMNS,
-    targets: [{ key: '', accountId: everyday }],
+    targets: (opened.file.groups ?? [{ key: '' }]).map(({ key }, at) => ({
+      key,
+      accountId: into[at] ?? null,
+    })),
   }
   const shown = session.preview(db, request)
   if (!shown.ok) throw new Error(shown.reason)
@@ -84,29 +100,34 @@ function preview(text: string) {
 }
 
 /** Imports as the page does: the new rows, and the opening balance if offered and wanted. */
-function commit(text: string, takeOpening = true, confirmed = false) {
-  const { session, request, preview: shown } = preview(text)
+function commit(
+  text: string,
+  takeOpening = true,
+  confirmed = false,
+  into: (number | null)[] = [everyday],
+) {
+  const { session, request, preview: shown } = preview(text, into)
   return session.commit(db, {
     ...request,
     selected: shown.rows
       .filter((row) => row.status === 'new')
       .map((row) => row.index),
-    openings: takeOpening ? [everyday] : [],
+    openings: takeOpening ? into.filter((id) => id !== null) : [],
     confirmed,
   })
 }
-const imported = (text: string, takeOpening = true) => {
-  const done = commit(text, takeOpening)
+const imported = (text: string, into?: (number | null)[]) => {
+  const done = commit(text, true, false, into)
   if (!done.ok) throw new Error(done.reason)
   return done.id
 }
 const offer = (text: string) =>
   preview(text).preview.balances[0]?.openingCents ?? null
-const opening = () =>
+const opening = (id = everyday) =>
   db
     .prepare('SELECT opening_balance_cents FROM accounts WHERE id = ?')
     .pluck()
-    .get(everyday)
+    .get(id)
 
 describe('an import that replaces the opening balance', () => {
   it('asks when a checked balance no longer matches, though a later day does', () => {
@@ -269,5 +290,121 @@ describe('undoing an import whose transactions a later one also held', () => {
     ).run(everyday)
     undoBatch(db, first)
     expect(opening()).toBe(5)
+  })
+
+  it('hands on what the first of three replaced to the second, not the last', () => {
+    const newest = imported(file(20, 25))
+    const older = imported(file(10, 19))
+    const oldest = imported(file(5, 9))
+    expect(undo(newest)).toBe(true)
+    expect(opening()).toBe(after(4))
+    expect(undo(oldest)).toBe(true)
+    expect(opening()).toBe(after(9))
+    expect(undo(older)).toBe(true)
+    expect(opening()).toBe(0)
+  })
+
+  it('takes the last opening balance for the account’s also after one was handed on', () => {
+    const newer = imported(file(10, 20))
+    imported(file(5, 9))
+    imported(file(15, 31))
+    undoBatch(db, newer)
+    expect(offer(file(1, 4))).toBe(100000)
+  })
+
+  it('keeps apart the accounts of one file, and of files in between', () => {
+    const savings = account('Fake Savings')
+    // The later file sets the savings' opening balance and holds the other's rows.
+    const first = imported(ofx([[8, -5000]], 95000, 8))
+    const both = imported(
+      statements([[[8, -5000]], 95000, 8], [[[9, 700]], 2700, 9]),
+      [everyday, savings],
+    )
+    expect(undo(first)).toBe(true)
+    expect([opening(), opening(savings)]).toEqual([100000, 2000])
+    expect(undo(both)).toBe(true)
+    expect([opening(), opening(savings)]).toEqual([0, 0])
+
+    const newer = imported(file(10, 20))
+    imported(file(1, 3), [savings])
+    const older = imported(file(1, 9))
+    expect(undo(newer)).toBe(true)
+    expect(undo(older)).toBe(true)
+    expect([opening(), opening(savings)]).toEqual([0, 100000])
+  })
+})
+
+describe('the transactions no row of the file matches', () => {
+  const add = (accountId: number, day: number, amountCents: number) => {
+    const done = createTransaction(db, {
+      accountId,
+      date: dateOf(day),
+      amountCents,
+      description: `Fake Extra ${day}`,
+      categoryId: null,
+      notes: '',
+      lines: [],
+    })
+    if (!done.ok) throw new Error(done.reason)
+    return done.id
+  }
+
+  it('leave out one that a row already imported by its FITID is', () => {
+    const march = ofx(
+      [
+        [8, -5000],
+        [9, -100],
+      ],
+      94900,
+      9,
+    )
+    imported(march)
+    const extra = add(everyday, 9, -777)
+    expect(preview(march).preview.unmatched).toMatchObject([
+      { id: extra, row: null },
+    ])
+  })
+
+  it('are looked for from the first day of each account’s own rows', () => {
+    const savings = account('Fake Savings')
+    add(savings, 5, -100)
+    const extra = add(savings, 9, -200)
+    const { unmatched } = preview(
+      statements(
+        [
+          [
+            [3, -5000],
+            [9, -100],
+          ],
+          94900,
+          9,
+        ],
+        [
+          [
+            [8, 700],
+            [9, 900],
+          ],
+          3600,
+          9,
+        ],
+      ),
+      [everyday, savings],
+    ).preview
+    expect(unmatched.map(({ id }) => id)).toEqual([extra])
+  })
+
+  it('name the likely duplicate they depend on by its row in the file, not among the accounts taken', () => {
+    const savings = account('Fake Savings')
+    const typed = add(savings, 9, -700)
+    const { rows, unmatched } = preview(
+      [
+        'Bank Account,Date,Narrative,Debit Amount,Credit Amount,Balance,Categories,Serial',
+        '0001,08/03/2026,Fake Shop,50.00,,950.00,,',
+        '0002,09/03/2026,Fake Shop,7.00,,20.00,,',
+      ].join('\n'),
+      [null, savings],
+    ).preview
+    expect(rows).toMatchObject([{ index: 1, status: 'possible' }])
+    expect(unmatched).toMatchObject([{ id: typed, row: 1 }])
   })
 })

@@ -283,6 +283,17 @@ describe('applying', () => {
     })
   })
 
+  it('counts as taken what an earlier rule matches by the payee alone', () => {
+    const groceries = category('Fake Groceries')
+    transaction('WOOLWORTHS 1111 NEWTOWN')
+    rule('WOOLWORTHS NEWTOWN', 'contains', groceries)
+    expect(ruleReach(db, { pattern: 'newtown', match: 'contains' })).toEqual({
+      matches: 1,
+      taken: 1,
+      uncategorized: 0,
+    })
+  })
+
   it('gives imported rows the category of their first matching rule', () => {
     const coffee = category('Fake Coffee')
     rule('fake cafe', 'contains', coffee)
