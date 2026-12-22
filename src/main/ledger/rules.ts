@@ -1,5 +1,5 @@
-// Rules give a transaction a category from its description. They run in
-// order and the first that matches decides. A new rule goes in before the
+// Rules give a transaction a category from its description, compared whole
+// and as its payee part. They run in order and the first that matches decides. A new rule goes in before the
 // first less specific one: "is" before "starts with" before "contains", a
 // longer pattern before a shorter one. The user can move rules after that.
 import type { Outcome } from '../../shared/ipc'
@@ -22,19 +22,30 @@ const specificity = (a: Pick<Rule, 'pattern' | 'match'>, b: typeof a) =>
   RANK[a.match] - RANK[b.match] ||
   matchKey(b.pattern).length - matchKey(a.pattern).length
 
+/** Whether the rule matches any of the keys of one description. */
 export function matches(
   rule: Pick<Rule, 'pattern' | 'match'>,
-  key: string,
+  ...keys: string[]
 ): boolean {
   const pattern = matchKey(rule.pattern)
   switch (rule.match) {
     case 'is':
-      return key === pattern
+      return keys.includes(pattern)
     case 'starts-with':
-      return key.startsWith(pattern)
+      return keys.some((key) => key.startsWith(pattern))
     case 'contains':
-      return key.includes(pattern)
+      return keys.some((key) => key.includes(pattern))
   }
+}
+
+/**
+ * What rules compare a description by: all of it, and its payee part when
+ * that differs, so a number in the middle does not keep a payee's rule off.
+ */
+function keysOf(description: string): string[] {
+  const whole = matchKey(description)
+  const payee = matchKey(payeePart(description))
+  return payee === whole ? [whole] : [whole, payee]
 }
 
 /** The first rule that matches the description, if any. */
@@ -42,8 +53,8 @@ export function firstRule(
   rules: readonly Rule[],
   description: string,
 ): Rule | null {
-  const key = matchKey(description)
-  return rules.find((rule) => matches(rule, key)) ?? null
+  const keys = keysOf(description)
+  return rules.find((rule) => matches(rule, ...keys)) ?? null
 }
 
 export function listRules(db: Db): Rule[] {
@@ -179,10 +190,10 @@ export function ruleReach(
     .all() as { description: string; open: number }[]
   const reach: RuleReach = { matches: 0, taken: 0, uncategorized: 0 }
   for (const row of rows) {
-    const key = matchKey(row.description)
-    if (!matches(rule, key)) continue
+    const keys = keysOf(row.description)
+    if (!matches(rule, ...keys)) continue
     reach.matches++
-    if (earlier.some((other) => matches(other, key))) reach.taken++
+    if (earlier.some((other) => matches(other, ...keys))) reach.taken++
     // A transfer needs no category and a split one has its lines' (D061),
     // so applying a rule leaves them alone.
     else if (row.open) reach.uncategorized++
@@ -195,14 +206,19 @@ export function ruleReach(
  * the bank's value date, or reference numbers, which vary between
  * purchases at the same place.
  */
-export function payeeOf(description: string): string {
+function payeePart(description: string): string {
   const payee = description
     .replace(/\bvalue date:?\s*\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/gi, ' ')
     .replace(/\bcard\s+x+\d+/gi, ' ')
     .replace(/\S*\d{3,}\S*/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  const chosen = payee.length >= 3 ? payee : description.trim()
+  return payee.length >= 3 ? payee : description.trim()
+}
+
+/** The payee part within the length of a rule's text. */
+export function payeeOf(description: string): string {
+  const chosen = payeePart(description)
   if (chosen.length <= PATTERN_MAX) return chosen
   // A rule's text has a limit; the start of a payee names it.
   const cut = chosen.slice(0, PATTERN_MAX + 1)
@@ -236,7 +252,7 @@ export function suggestRule(db: Db, id: number): RuleSuggestion | null {
     db.prepare('SELECT description FROM transactions').all() as {
       description: string
     }[]
-  ).filter((row) => matches(proposed, matchKey(row.description))).length
+  ).filter((row) => matches(proposed, ...keysOf(row.description))).length
   if (matching < 2) return null
   return {
     ...proposed,

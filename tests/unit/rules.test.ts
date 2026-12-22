@@ -104,6 +104,34 @@ describe('matching', () => {
     expect(firstRule(listRules(db), 'Other Cafe')?.categoryId).toBe(dining)
     expect(firstRule(listRules(db), 'Fake Bakery')).toBeNull()
   })
+
+  it.each([
+    ['contains', 'MARKET NEWTOWN', 'FAKE MARKET 1111 NEWTOWN', true],
+    ['starts-with', 'fake market newtown', 'FAKE MARKET 1111 NEWTOWN', true],
+    ['is', 'fake cafe', 'FAKE CAFE Card xx0000 Value Date: 02/05/2026', true],
+    ['contains', '1111', 'FAKE MARKET 1111 NEWTOWN', true],
+    ['contains', 'market 1111', 'FAKE MARKET 1111 NEWTOWN', true],
+    ['contains', 'market 1555', 'FAKE MARKET 1111 NEWTOWN', false],
+    ['is', 'fake market', 'FAKE MARKET 1111 NEWTOWN', false],
+    // A payee is compared whole, though a suggestion cuts it at 100 characters.
+    ['is', 'x'.repeat(100), 'x'.repeat(150), false],
+  ] as const)(
+    'compares %s %j with the description and its payee, %j: %s',
+    (match, pattern, description, expected) => {
+      rule(pattern, match, category('Fake Food'))
+      expect(firstRule(listRules(db), description) !== null).toBe(expected)
+    },
+  )
+
+  it('keeps the order of rules when a later one matches the whole description', () => {
+    const food = category('Fake Food')
+    const bills = category('Fake Bills')
+    rule('market newtown', 'contains', food)
+    rule('1111', 'contains', bills)
+    expect(
+      firstRule(listRules(db), 'FAKE MARKET 1111 NEWTOWN')?.categoryId,
+    ).toBe(food)
+  })
 })
 
 describe('order', () => {
@@ -308,6 +336,27 @@ describe('suggestions', () => {
       matches: 2,
       rule: null,
     })
+  })
+
+  it('offers a rule for a payee with a number in the middle, which then categorizes the others', () => {
+    const groceries = category('Fake Groceries')
+    const other = transaction('WOOLWORTHS 1555 NEWTOWN')
+    const changed = transaction('WOOLWORTHS 1111 NEWTOWN', groceries)
+    expect(suggestRule(db, changed)).toEqual({
+      pattern: 'WOOLWORTHS NEWTOWN',
+      match: 'contains',
+      categoryId: groceries,
+      matches: 2,
+      rule: null,
+    })
+    expect(
+      ruleReach(db, { pattern: 'WOOLWORTHS NEWTOWN', match: 'contains' }),
+    ).toEqual({ matches: 2, taken: 0, uncategorized: 1 })
+    const { applied } = rule('WOOLWORTHS NEWTOWN', 'contains', groceries, true)
+    expect(applied).toBe(1)
+    expect(categoryOf(other)).toEqual({ c: groceries, edited: 1 })
+    // The rule now gives that category, so nothing is left to offer.
+    expect(suggestRule(db, changed)).toBeNull()
   })
 
   it('stays quiet for a single transaction, no category, a rule that agrees, or a declined payee', () => {
