@@ -286,7 +286,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
       )
       // Under a category filter the row may no longer belong in the list.
       if (result.ok && filter.category === undefined) {
-        list.replace({ ...row, categoryId })
+        list.setCategory(row.id, categoryId)
       } else {
         clearSelection()
         void list.refresh()

@@ -466,6 +466,50 @@ test('a change answered after another account was opened leaves that account as 
   )
 })
 
+for (const answered of ['before', 'after'] as const)
+  test(`a category changed while another account loads is shown, answered just ${answered} the load ends`, async ({
+    home,
+  }) => {
+    // The newest row of Everyday that has a category; the edit below finds
+    // the same one.
+    await rows(home)
+      .filter({ hasText: 'Everyday' })
+      .getByRole('button', { name: /^Category of / })
+      .first()
+      .click()
+    await expect(rows(home).getByRole('combobox')).toBeVisible()
+    await home.evaluate(async (answered) => {
+      const { accounts, transactions } = window.ledger
+      const everyday = (await accounts.list()).find(
+        ({ name }) => name === 'Everyday',
+      )!
+      const page = await transactions.page({ accountId: everyday.id }, 200)
+      const { id, date, amountCents, categoryId, notes, lines } =
+        page.rows.find((found) => found.categoryId !== null)!
+      const fields = { date, amountCents, categoryId, notes, lines }
+      // The list does not show this edit until it loads.
+      await transactions.update(
+        { id, accountId: everyday.id, ...fields, description: 'Fake Kiosk' },
+        false,
+      )
+      const select = document.querySelector<HTMLSelectElement>('.rows select')!
+      ;[...document.querySelectorAll('button')]
+        .find((node) => node.textContent?.startsWith('Everyday'))!
+        .click()
+      // The host answers calls in the order they are made. A load asks for
+      // the rows, then for the totals: by now for the rows, and for the
+      // totals once a call made after that is answered.
+      await Promise.resolve()
+      if (answered === 'after') await transactions.page({}, 1)
+      select.value = ''
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    }, answered)
+    await expect(home.getByRole('heading', { name: 'Everyday' })).toBeVisible()
+    await expect(rows(home).filter({ hasText: 'Fake Kiosk' })).toContainText(
+      'Uncategorized',
+    )
+  })
+
 for (const [width, height, columns] of [
   [900, 720, ['Date', 'Description', 'Category', 'Amount']],
   [640, 480, ['Date', 'Description', 'Amount']],

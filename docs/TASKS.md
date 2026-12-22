@@ -104,6 +104,7 @@ Changes since 0.4.1. D numbers name entries of [DECISIONS.md](https://github.com
 
 ### Changed and fixed
 - [x] In a narrow window the transaction list drops the account and then the category, where the description had no width and the amount lay outside the window (D018)
+- [x] A category set in the transaction list while a search or another account is still loading stays in the row, where the row went back to the category before until the list loaded again, though the new one was saved
 - [x] A CSV file of 50,000 rows and a header opens; the header no longer counts against the limit (D023)
 - [x] A CSV row that a line break in quotes spans is reported at its first line, and a CRLF in quotes counts as one line
 - [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)

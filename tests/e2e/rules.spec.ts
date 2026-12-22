@@ -22,9 +22,13 @@ async function showCoffee(page: Page) {
   await page
     .getByRole('searchbox', { name: 'Search' })
     .fill('Paper Plane Coffee')
-  await expect(
-    list(page).getByRole('row').filter({ hasText: 'Paper Plane Coffee' }),
-  ).not.toHaveCount(0)
+  const rows = list(page).getByRole('row')
+  await expect(rows.filter({ hasText: 'Paper Plane Coffee' })).not.toHaveCount(
+    0,
+  )
+  // The rows before the search stay until it is answered; then only the
+  // header is without the text.
+  await expect(rows.filter({ hasNotText: 'Paper Plane Coffee' })).toHaveCount(1)
 }
 
 ledgerTest(

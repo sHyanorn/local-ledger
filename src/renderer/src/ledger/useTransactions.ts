@@ -31,6 +31,8 @@ export function useTransactions(filter: TransactionFilter) {
   // Loading again after a change: the totals may be of before it.
   const [stale, setStale] = useState(false)
   const generation = useRef(0)
+  /** The last generation shown; while it is not the newest, one is loading. */
+  const arrived = useRef(0)
   /** The filter shown now, for a refresh asked for before it changed. */
   const wanted = useRef(key)
 
@@ -39,6 +41,7 @@ export function useTransactions(filter: TransactionFilter) {
     const id = ++generation.current
     void fetchRows(key, PAGE).then((result) => {
       if (id !== generation.current) return
+      arrived.current = id
       setLoaded(result)
       setPageFailed(false)
       setStale(false)
@@ -59,6 +62,7 @@ export function useTransactions(filter: TransactionFilter) {
     setStale(true)
     const result = await fetchRows(key, Math.max(shown, PAGE))
     if (id !== generation.current) return
+    arrived.current = id
     setLoaded(result)
     setPageFailed(false)
     setStale(false)
@@ -88,18 +92,25 @@ export function useTransactions(filter: TransactionFilter) {
     }
   }, [current, key, paging, pageFailed])
 
-  /** Shows a saved change in place, without loading anything. */
-  const replace = useCallback((row: Transaction) => {
-    setLoaded(
-      (before) =>
-        before && {
-          ...before,
-          rows: before.rows.map((candidate) =>
-            candidate.id === row.id ? row : candidate,
-          ),
-        },
-    )
-  }, [])
+  /**
+   * Shows a saved category in place, without loading anything, unless rows
+   * are loading: they may have been read before the change.
+   */
+  const setCategory = useCallback(
+    (id: number, categoryId: number | null) => {
+      setLoaded(
+        (before) =>
+          before && {
+            ...before,
+            rows: before.rows.map((row) =>
+              row.id === id ? { ...row, categoryId } : row,
+            ),
+          },
+      )
+      if (arrived.current !== generation.current) void refresh()
+    },
+    [refresh],
+  )
 
   return {
     rows: loaded?.rows ?? [],
@@ -115,7 +126,7 @@ export function useTransactions(filter: TransactionFilter) {
     refresh,
     loadMore,
     retry: () => setPageFailed(false),
-    replace,
+    setCategory,
   }
 }
 
