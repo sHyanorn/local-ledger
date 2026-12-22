@@ -555,10 +555,9 @@ button.icon:hover {
 
 .tr {
   display: grid;
-  grid-template-columns: 16px 104px minmax(160px, 1fr) minmax(
-      100px,
-      210px
-    ) 120px;
+  grid-template-columns:
+    16px 104px minmax(160px, 1fr) minmax(100px, 210px)
+    120px;
   align-items: center;
   gap: 12px;
   /* A fixed height, so the estimate below is exact on every platform and
@@ -622,10 +621,9 @@ button.icon:hover {
   }
 
   .transactions .tr.with-account {
-    grid-template-columns: 16px 104px minmax(160px, 1fr) minmax(
-        100px,
-        210px
-      ) 120px;
+    grid-template-columns:
+      16px 104px minmax(160px, 1fr) minmax(100px, 210px)
+      120px;
   }
 }
 
