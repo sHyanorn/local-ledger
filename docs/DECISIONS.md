@@ -62,6 +62,7 @@
 - Decision: as vault-share D011. npm dependencies at exact versions, GitHub Actions at commit SHAs of their latest major, runner images by name (ubuntu-24.04, windows-2025, macos-15), Dependabot weekly for npm and Actions, and `npm audit --audit-level=high` in CI
 - Known: `npm audit` reports a moderate ReDoS advisory for minimatch, which electron-builder uses at build time only
 - Update 2026-12-16: `overrides` in package.json holds tar at 8.1.9, since electron-builder 26 asks for tar 7, whose high advisories are fixed only in tar 8; the override goes once electron-builder accepts tar 8
+- Update 2026-12-22: `overrides` also holds plist at 5.1.2. electron-builder 26 pins 3.1.0, which is in the range of a high advisory about reading binary plists, though 3.1.0 only reads XML. The advisory names 5.0.1 as fixed, and plist 5.1.2 completes that fix. It is an ES module, which electron-builder loads with `require` on Node 24, and the Info.plist files of the macOS build keep their content. The override goes once electron-builder takes a fixed plist
 
 ## D012 Self-test switch
 - Date: 2026-11-08
