@@ -334,6 +334,7 @@
 ## D054 The ledger's balance against the bank's
 - Date: 2026-12-18
 - Decision: a transaction missed, deleted or imported twice changed every balance and report, and nothing showed it. CommBank, NAB and Westpac files state the balance after each row. After an import, the balance a file states for each account at the end of its last day (the last one given, plus any rows after it) is compared with the ledger's at the end of that day (the opening balance plus every transaction to then), and the notice after the import says that they match, or gives the ledger's balance and how much more or less it is than the bank's. A file listed newest first is read from its end, the running balance tells the order within a single day, and an account given the rows of two bank accounts is not checked. For files without a balance column, Check Balance… on an account's page takes a balance and a date the user types and shows the same comparison; nothing is stored
+- Limits: a CSV file listed newest first whose only day holds one payment and an equal refund is read in the wrong order, since the running balance fits both, so its balance check and the opening balance it offers are off by that amount
 - Update 2026-12-22: a balance that matches is kept with its day (D066)
 
 ## D055 The balance check before an import, and an opening balance from the file
