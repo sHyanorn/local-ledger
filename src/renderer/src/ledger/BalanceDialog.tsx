@@ -61,6 +61,7 @@ export function BalanceDialog({
 
   const last = account.latestCheck
   const remove = async (day: string) => {
+    setProblem(null)
     setBusy(true)
     try {
       await window.ledger.accounts.removeCheck(account.id, day)

@@ -3,7 +3,7 @@
 // would end the match asks first.
 import { writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { chooseFile, expect, ledgerTest, sidebar } from './fixtures'
+import { chooseFile, expect, failNext, ledgerTest, sidebar } from './fixtures'
 
 /** Adds the account Fake Statement, which held $100.00, and shows it. */
 async function addAccount(home: Page) {
@@ -89,7 +89,7 @@ ledgerTest(
 
 ledgerTest(
   'a balance from a paper statement is kept, and can be removed',
-  async ({ home }) => {
+  async ({ app, home }) => {
     await addAccount(home)
     await checkBalance(home, '2026-05-31', '100')
     await expect(
@@ -101,10 +101,17 @@ ledgerTest(
     const check = home.getByRole('dialog', { name: 'Check Balance' })
     const last = check.getByText('Last check: 31 May 2026, $100.00.')
     await expect(last).toBeVisible()
-    await check
-      .getByRole('button', { name: 'Remove check of 31 May 2026' })
-      .click()
+    const remove = check.getByRole('button', {
+      name: 'Remove check of 31 May 2026',
+    })
+    await failNext(app, 'accounts:remove-check')
+    await remove.click()
+    await expect(check.getByRole('alert')).toHaveText(
+      'The check could not be removed.',
+    )
+    await remove.click()
     await expect(last).toHaveCount(0)
+    await expect(check.getByRole('alert')).toHaveCount(0)
     await expect(check.getByLabel('Bank balance')).toBeFocused()
     await check.getByRole('button', { name: 'Cancel' }).click()
     await expect(line(home)).toHaveCount(0)
