@@ -69,7 +69,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 
 ## Limits
 
-- If you forget the master password, the recovery key lets you set a new one. Without the key there is no recovery.
+- If you forget the master password, the recovery key lets you set a new one. Without the key there is no recovery. The key opens the vault or a copy of its folder; a backup opens only with the password it was made under.
 - Earlier versions of the app report a vault that has a recovery key as damaged.
 - A vault made by version 0.3.0 or earlier has no recovery key until you create one in Settings.
 - **Exported files are not encrypted.** They, and the bank files you import, stay unencrypted wherever you keep them.

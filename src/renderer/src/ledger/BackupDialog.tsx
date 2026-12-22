@@ -51,7 +51,9 @@ export function BackupDialog({ onDone }: { onDone: (saved: boolean) => void }) {
       <form className="form" onSubmit={(event) => void save(event)}>
         <p className="muted">
           The backup is encrypted with your current master password. Keep it
-          somewhere other than this computer.
+          somewhere other than this computer. It opens only with this password,
+          even after you change it; the recovery key opens only the vault on
+          this computer or a copy of its folder.
         </p>
         <label>
           Master password

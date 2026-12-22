@@ -118,6 +118,7 @@
 - [x] An older file imported after a newer one offers its opening balance in place of the one the newer import set, so both orders end at the same balance; one the user typed is never replaced (D068)
 - [x] While the balance differs from the bank's, the import page lists the account's transactions within the file's days that no row of the file matches, such as a purchase in the ledger twice (D069)
 - [x] The transaction search also finds amounts: 75.85 finds both signs and -75.85 money out (D018)
+- [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

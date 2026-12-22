@@ -48,12 +48,12 @@ test.describe('setup', () => {
     expect(existsSync(vaultDir(userData))).toBe(false)
   })
 
-  test('says a forgotten password and a lost key cannot be recovered', async ({
+  test('says a forgotten password and a lost key cannot be recovered, and what opens a backup', async ({
     page,
   }) => {
     await expect(
       page.getByText(
-        'If you forget this password and lose your recovery key, your data cannot be recovered.',
+        'If you forget this password and lose your recovery key, your data cannot be recovered. A backup opens only with the password it was made under; the recovery key opens the vault on this computer or a copy of its folder.',
       ),
     ).toBeVisible()
     await expect(page.getByLabel('Master password')).toHaveAttribute(

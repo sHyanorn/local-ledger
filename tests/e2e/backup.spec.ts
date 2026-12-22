@@ -38,6 +38,11 @@ ledgerTest(
     const path = testInfo.outputPath('vault.llbackup')
     await saveTo(app, path)
     const dialog = await openBackup(home)
+    await expect(
+      dialog.getByText(
+        'It opens only with this password, even after you change it; the recovery key opens only the vault on this computer or a copy of its folder.',
+      ),
+    ).toBeVisible()
     await dialog.getByLabel('Master password').fill('not the fake passphrase')
     await dialog.getByRole('button', { name: 'Back Up…' }).click()
     await expect(dialog.getByRole('alert')).toHaveText('Wrong password.')

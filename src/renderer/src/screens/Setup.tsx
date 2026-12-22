@@ -92,7 +92,9 @@ export function Setup() {
         />
         <p className="consequence">
           If you forget this password and lose your recovery key, your data
-          cannot be recovered.
+          cannot be recovered. A backup opens only with the password it was made
+          under; the recovery key opens the vault on this computer or a copy of
+          its folder.
         </p>
         <button type="submit" disabled={busy || !recoveryKey || !saved}>
           {busy ? 'Creating…' : 'Create Vault'}
