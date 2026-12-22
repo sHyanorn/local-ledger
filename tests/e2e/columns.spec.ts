@@ -112,20 +112,47 @@ ledgerTest(
     await expect(
       home.getByRole('button', { name: 'Import 40 Transactions' }),
     ).toBeInViewport({ ratio: 1 })
-    // A longer description takes two lines in the smallest window.
-    const cut = await home
-      .getByRole('table', { name: 'Rows to import' })
+    // A longer description takes two lines in the smallest window, whole: no
+    // third line, and neither wider than the cell nor reaching past the row.
+    // A font's glyph box can be higher than its line, so what is measured is
+    // the baseline and the depth below it that letters reach.
+    const descriptions = await table
       .locator('.rows .description')
       .evaluateAll((cells) =>
-        cells
-          .filter(
-            (cell) =>
-              cell.scrollHeight > cell.clientHeight ||
-              cell.scrollWidth > cell.clientWidth,
-          )
-          .map((cell) => cell.textContent),
+        cells.map((cell) => {
+          const range = document.createRange()
+          range.selectNodeContents(cell)
+          const lines = [...range.getClientRects()]
+          const box = cell.getBoundingClientRect()
+          const style = getComputedStyle(cell)
+          const context = document.createElement('canvas').getContext('2d')!
+          context.font = `${style.fontSize} ${style.fontFamily}`
+          const {
+            fontBoundingBoxDescent: deep,
+            actualBoundingBoxDescent: ink,
+          } = context.measureText('gjpqy')
+          return {
+            text: cell.textContent,
+            lines: new Set(lines.map(({ top }) => Math.round(top))).size,
+            // From the lowest ink of the last line to the end of the cell.
+            below:
+              box.bottom -
+              (Math.max(...lines.map(({ bottom }) => bottom)) - deep + ink),
+            beside: box.right - Math.max(...lines.map(({ right }) => right)),
+            scrollHeight: cell.scrollHeight,
+            clientHeight: cell.clientHeight,
+            font: context.font,
+          }
+        }),
       )
-    expect(cut).toEqual([])
+    expect(descriptions.length).toBeGreaterThan(0)
+    expect(descriptions.some(({ lines }) => lines === 2)).toBe(true)
+    // The numbers show in a failure, which so far only one system had.
+    expect(
+      descriptions.filter(
+        ({ lines, below, beside }) => lines > 2 || below < 0 || beside < -1,
+      ),
+    ).toEqual([])
     await home.setViewportSize({ width: 1100, height: 720 })
     await home.getByRole('button', { name: 'Cancel' }).click()
 
