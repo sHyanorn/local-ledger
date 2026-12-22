@@ -124,6 +124,16 @@ describe('matching', () => {
       ).toBe(expected)
   })
 
+  it('offers a rule for transfers to one name whose references differ', () => {
+    const rent = category('Fake Rent')
+    transaction('Transfer To Fake Landlord NetBank 654321')
+    const paid = transaction('Transfer To Fake Landlord NetBank 123456', rent)
+    expect(suggestRule(db, paid)).toMatchObject({
+      pattern: 'Transfer To Fake Landlord NetBank',
+      matches: 2,
+    })
+  })
+
   it('tells a transfer from another by its number', () => {
     const rent = category('Fake Rent')
     const first = transaction('Transfer to xx1234 CommBank app', rent)
@@ -343,6 +353,11 @@ describe('suggestions', () => {
     ['Transfer to xx1234 CommBank app', 'Transfer to xx1234 CommBank app'],
     ['TRANSFER FROM  123456 Fake', 'TRANSFER FROM 123456 Fake'],
     ['Fake transfer to 123456', 'Fake transfer to'],
+    // A reference after the payee's name varies, as elsewhere.
+    [
+      'Transfer To Fake Landlord NetBank 123456',
+      'Transfer To Fake Landlord NetBank',
+    ],
   ])('takes the payee of %j', (description, payee) => {
     expect(payeeOf(description)).toBe(payee)
   })

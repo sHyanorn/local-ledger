@@ -202,9 +202,9 @@ export function ruleReach(
   return reach
 }
 
-/** One transfer is told from another by the number it names. */
+/** A transfer to or from a number, which is what tells it from another. */
 const isTransfer = (description: string) =>
-  /^\s*transfer\s+(?:to|from)\b/i.test(description)
+  /^\s*transfer\s+(?:to|from)\s+\S*\d{3,}/i.test(description)
 
 /**
  * The part of a description that names the payee, without the card number,
