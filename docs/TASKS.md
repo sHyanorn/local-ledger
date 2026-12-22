@@ -78,51 +78,37 @@
 - [x] Reports count uncategorized money in as income and money out as spending (D052)
 - [x] cross-spawn, vite and tar updated for published advisories, with an override that holds tar at 8.1.9 (D011)
 
-## 0.5.0
-- [x] A vault opened by 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 11. Make a backup with 0.4.1 before upgrading
-- [x] OFX and QFX statements open in the import page with no column wizard, and a row is a duplicate when the account holds its FITID, date and amount (D058)
-- [x] A CSV row is a likely duplicate of a transaction imported with a FITID by amount and date alone (D058)
-- [x] A row whose FITID the account holds under another date or amount is a likely duplicate of that transaction and starts unselected (D058)
-- [x] The column wizard reads amounts with a decimal comma, such as 12,50 or 1.250,00 €, when asked (D060)
-- [x] After an import, the ledger's balance is compared with the closing balance a CommBank, NAB, Westpac, OFX or QFX file states (D054, D059)
-- [x] The import page shows the balance check for the selected rows before Import (D055)
-- [x] A first import into an empty account can set its opening balance from the file, and undoing the import puts back the one it replaced unless the user has changed it since (D055)
-- [x] No opening balance is offered for an account the file gives a row that cannot be read, since it would take in that row (D055)
-- [x] Check Balance… compares an account's balance with one the user types for a date (D054)
-- [x] Export every transaction of every account to one CSV file (D056)
-- [x] Automatic backups to a chosen folder at each lock that follows a change, keeping the newest 20 (D057)
-- [x] A failed automatic backup deletes no earlier file, and the next unlock tries again and says if that fails (D057)
-- [x] While automatic backups are off, Settings says that changes since the last backup are only on this computer (D057)
-- [x] While automatic backups are off, the overview says so (D057)
-- [x] A release page lists what its version changed (D038)
-- [x] The test that keeps likely duplicates from comparing every pair of rows counts the candidates read, not the time taken, so a busy machine does not fail it
-- [x] Tests of backups after a password change, a recovery or a restore allow 30 s on a busy machine, and the test of the notice after a failed backup leaves no directory behind; a test checks that each sealing of a key draws a new nonce
-- [x] A CSV file of 50,000 rows and a header opens; the header no longer counts against the limit (D023)
-- [x] Electron 45.3.1, which no longer trusts certificates from eMudhra's revoked RSA intermediates
-- [x] An OFX or QFX file with text in CDATA sections, or a closing balance without an amount, opens; such a balance is not checked (D059)
-- [x] Tests check that an account given the rows of two statements gets no balance check or opening balance, and that the release workflow stops a tag while Unreleased lists a change
-- [x] An OFX row whose amount's sign contradicts its DEBIT or CREDIT type is listed as unreadable, and its account is offered no opening balance (D058)
-- [x] A CSV row that a line break in quotes spans is reported at its first line, and a CRLF in quotes counts as one line
+## 0.5.0 - 2026-12-23
+Changes since 0.4.1. D numbers name entries of [DECISIONS.md](https://github.com/sHyanorn/local-ledger/blob/main/docs/DECISIONS.md).
 
-## Unreleased
-- [x] A vault opened by 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.5.0 before upgrading
-- [x] Split a transaction into 2 to 20 lines in their own categories that add up to its amount; reports, budgets, the category filter, search and exports count each line in its category (D061)
-- [x] A Linux x64 AppImage on the Releases page, listed in `SHA256SUMS`; CI builds it and runs the packaged app's checks against it (D062)
-- [x] A Linux x64 deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces; CI installs it on Ubuntu 24.04 and runs its self-test there (D063)
-- [x] Started with a switch it refuses, the app shows an error box before it closes, where it only printed a line (D010)
-- [x] Schedule a transaction that repeats every 1 to 99 days, weeks, months or years; each time the vault opens, the app adds what is due, or takes a transaction the account already has within 4 days, and says how many of each (D064)
-- [x] OFX and QFX investment statements open: their cash transactions are imported and matched by FITID, and the import page counts the investment transactions left out; a file with only investment transactions is refused with a reason that says so (D065)
-- [x] plist, which writes the macOS app's Info.plist at build time, held at 5.1.2 by an override for a published advisory (D011)
+### Before you upgrade from 0.4.1 or earlier
+- [x] A vault opened by 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with the version you have before upgrading. To go back to 0.4.1, install it again and restore that backup from the locked page; it lacks what you changed in 0.5.0. Vaults and backups of every earlier version open in 0.5.0
+- [x] A rule also matches the payee without its numbers, so a rule for WOOLWORTHS NEWTOWN matches WOOLWORTHS 1111 NEWTOWN and one is offered for such a payee; existing rules may match more rows of the next import, and no category already set changes (D067)
+- [x] In a comma-separated file, an amount with an unquoted decimal comma, such as -12,50, is listed as unreadable, where 0.4.1 imported -12.00. The column wizard reads amounts with a decimal comma, such as 12,50 or 1.250,00 €, when asked (D060)
+
+### Added
+- [x] OFX and QFX statements open in the import page with no column wizard. A row is a duplicate when the account holds its transaction ID (FITID), date and amount, and a likely duplicate, left unselected, when the account holds the ID under another date or amount; between such a file and a CSV file, amount and date alone make a likely duplicate (D058)
+- [x] OFX and QFX investment statements open too: their cash transactions are imported, and the import page counts the investment transactions left out (D065)
+- [x] The ledger's balance is compared with the balance a CommBank, NAB, Westpac, OFX or QFX file states, on the import page for the selected rows and again after Import; Check Balance… on an account's page compares it with a balance you type (D054, D055, D059)
+- [x] While the balance differs from the bank's, the import page lists the account's transactions that no row of the file matches, such as a purchase in the ledger twice (D069)
 - [x] A balance that matches the bank's is kept: the account's page says to which day it is checked, or how far its latest check is off, and adding, editing or deleting a transaction asks first when it would move a checked balance; D066 says which other changes ask
-- [x] A rule also matches the payee without its numbers, so one is offered for a payee such as WOOLWORTHS 1111 NEWTOWN and matches its other stores; existing rules may match more rows of the next import, and no category already set changes (D067)
-- [x] An older file imported after a newer one offers its opening balance in place of the one the newer import set, so both orders end at the same balance; one the user typed is never replaced (D068)
-- [x] While the balance differs from the bank's, the import page lists the account's transactions from the file's first day to that of the bank's balance that no row of the file matches, such as a purchase in the ledger twice (D069)
-- [x] The transaction search also finds amounts: 75.85 finds both signs and -75.85 money out (D018)
-- [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)
-- [x] A new vault starts with 16 common categories (D070)
-- [x] In a narrow window the transaction list drops the account and then the category, where the description had no width and the amount lay outside the window (D018)
+- [x] A first import into an empty account can set its opening balance from the file, and an older file imported later can move it back; an opening balance you typed is never replaced, and undoing the import puts back the one before unless you changed it since (D055, D068)
+- [x] Split a transaction into 2 to 20 lines in their own categories that add up to its amount; reports, budgets, the category filter, search and exports count each line in its category (D061)
+- [x] Schedule a transaction that repeats every 1 to 99 days, weeks, months or years; each time the vault opens, the app adds what is due, or takes a transaction the account already has within 4 days, and says how many of each (D064)
+- [x] Automatic backups to a folder you choose at each lock that follows a change, keeping the newest 20; they are off until you turn them on in Settings, and while they are off the overview says so (D057)
+- [x] Export every transaction of every account to one CSV file (D056)
 - [x] Select many transactions in the list, or all that match the filter, and set their category at once, with Undo; split transactions and transfers keep theirs (D071)
-- [x] A release also starts by hand on GitHub's Actions page: on main the run makes the version's tag and drafts its release, on another branch it publishes nothing (D038)
+- [x] The transaction search also finds amounts: 75.85 finds both signs and -75.85 money out (D018)
+- [x] A new vault starts with 16 common categories; an existing vault gets none (D070)
+- [x] Linux x64 packages: a deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces, and an AppImage for other distributions (D062, D063)
+
+### Changed and fixed
+- [x] In a narrow window the transaction list drops the account and then the category, where the description had no width and the amount lay outside the window (D018)
+- [x] A CSV file of 50,000 rows and a header opens; the header no longer counts against the limit (D023)
+- [x] A CSV row that a line break in quotes spans is reported at its first line, and a CRLF in quotes counts as one line
+- [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)
+- [x] Started with a switch it refuses, the app shows an error box before it closes, where it only printed a line (D010)
+- [x] Electron 45.3.1
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

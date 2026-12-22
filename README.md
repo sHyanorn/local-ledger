@@ -29,7 +29,7 @@ The [specification](docs/SPEC.md) and the [security design](docs/SECURITY_DESIGN
 
 ## Install
 
-Download the installer for your system from [Releases](https://github.com/shyanorn/local-ledger/releases): `mac-arm64.dmg` for Macs with an M-series chip, `mac-x64.dmg` for Intel Macs, `windows-x64-setup.exe` for Windows, `linux-x64.deb` for Ubuntu and Debian, `linux-x64.AppImage` for other Linux distributions. The builds are not signed with a paid developer certificate ([D006](docs/DECISIONS.md#d006-unsigned-releases-without-auto-update)), so macOS and Windows warn the first time you open the app.
+Download the installer for your system from [Releases](https://github.com/shyanorn/local-ledger/releases): `mac-arm64.dmg` for Macs with an M-series chip, `mac-x64.dmg` for Intel Macs, `windows-x64-setup.exe` for Windows. Linux packages start with version 0.5.0, and earlier releases have none: `linux-x64.deb` for Ubuntu and Debian, `linux-x64.AppImage` for other distributions. This page describes version 0.5.0; [what it changed](docs/TASKS.md#050---2026-12-23), such as OFX and QFX import, balance checks, split and scheduled transactions, automatic backups and the CSV export, is not in 0.4.1 or earlier. The builds are not signed with a paid developer certificate ([D006](docs/DECISIONS.md#d006-unsigned-releases-without-auto-update)), so macOS and Windows warn the first time you open the app.
 
 **macOS.** Opening the app the first time shows "Local Ledger" cannot be opened, or that it could not be verified, with no option to open it. Close the message, then go to System Settings → Privacy & Security, scroll to Security, and click **Open Anyway** next to the message about Local Ledger. Confirm with your login password. After that, the app opens normally.
 
@@ -70,7 +70,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 ## Limits
 
 - If you forget the master password, the recovery key lets you set a new one. Without the key there is no recovery. The key opens the vault or a copy of its folder; a backup opens only with the password it was made under.
-- Earlier versions of the app report a vault that has a recovery key as damaged.
+- Version 0.3.0 and earlier report a vault that has a recovery key as damaged.
 - A vault made by version 0.3.0 or earlier has no recovery key until you create one in Settings.
 - **Exported files are not encrypted.** They, and the bank files you import, stay unencrypted wherever you keep them.
 - The CommBank, NAB, ANZ and Westpac layouts come from open-source parsers and their published sample files, since the banks do not document them. They have not been checked against real exports; a file the app does not recognize opens in the column wizard.
@@ -82,8 +82,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 - Excel and Numbers have not been tried with exported workbooks; LibreOffice opens them correctly.
 - The macOS translucent sidebar has not been seen on a real Mac.
 - A vault opened by version 0.2.0 no longer opens in 0.1.0: its database moves to schema version 8 and `vault.json` gains a checksum the older version refuses. Make a backup with 0.1.0 before upgrading.
-- A vault opened by version 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 11. Make a backup with 0.4.1 before upgrading.
-- A vault opened by version 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.5.0 before upgrading.
+- A vault opened by version 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with the version you have before upgrading (Settings → Back Up…). To go back to 0.4.1, install it again and restore that backup from the locked page: the newer vault is moved to a folder beside it, and the backup lacks what you changed in 0.5.0.
 
 ## Docs and licence
 
