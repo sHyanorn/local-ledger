@@ -420,6 +420,38 @@ test('rows are selected by keyboard, a range with Shift, and another filter star
   await expect(done).toHaveCount(0)
 })
 
+for (const [width, height, columns] of [
+  [900, 720, ['Date', 'Description', 'Category', 'Amount']],
+  [640, 480, ['Date', 'Description', 'Amount']],
+] as const)
+  test(`at ${width} wide the list shows date, description and amount whole`, async ({
+    home,
+  }) => {
+    await home.setViewportSize({ width, height })
+    await expect(rows(home).first()).toBeVisible()
+    await expect(
+      table(home).getByRole('columnheader').filter({ hasText: /./ }),
+    ).toHaveText([...columns])
+    const misplaced = await table(home).evaluate((node) =>
+      [...node.querySelectorAll('.rows .tr')].slice(0, 30).flatMap((row) => {
+        const [description, amount, date] = [
+          '.description',
+          '.amount',
+          '.date',
+        ].map((name) => row.querySelector<HTMLElement>(name)!)
+        const right = row.getBoundingClientRect().right
+        return description!.clientWidth < 100 ||
+          amount!.getBoundingClientRect().right > right ||
+          right > innerWidth ||
+          amount!.scrollWidth > amount!.clientWidth ||
+          date!.scrollWidth > date!.clientWidth
+          ? [row.textContent]
+          : []
+      }),
+    )
+    expect(misplaced).toEqual([])
+  })
+
 test('the split dialog fits the smallest window without scrolling sideways', async ({
   app,
   home,

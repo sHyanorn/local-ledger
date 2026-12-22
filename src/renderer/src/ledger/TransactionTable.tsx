@@ -95,7 +95,7 @@ export function TransactionTable({
 
   return (
     <div
-      className="table"
+      className="table transactions"
       role="table"
       aria-label="Transactions"
       onKeyDown={onKeyDown}
@@ -116,8 +116,14 @@ export function TransactionTable({
         </span>
         <span role="columnheader">Date</span>
         <span role="columnheader">Description</span>
-        <span role="columnheader">Category</span>
-        {showAccount && <span role="columnheader">Account</span>}
+        <span role="columnheader" className="category">
+          Category
+        </span>
+        {showAccount && (
+          <span role="columnheader" className="account">
+            Account
+          </span>
+        )}
         <span role="columnheader" className="amount">
           Amount
         </span>
@@ -206,11 +212,11 @@ const TransactionRow = memo(function TransactionRow({
           {row.description}
         </button>
       </span>
-      <span role="cell">
+      <span role="cell" className="category">
         <CategoryCell row={row} onChange={onCategory} onOpen={onEdit} />
       </span>
       {showAccount && (
-        <span role="cell" className="muted">
+        <span role="cell" className="account muted">
           {account}
         </span>
       )}

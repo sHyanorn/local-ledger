@@ -120,6 +120,7 @@
 - [x] The transaction search also finds amounts: 75.85 finds both signs and -75.85 money out (D018)
 - [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)
 - [x] A new vault starts with 16 common categories (D070)
+- [x] In a narrow window the transaction list drops the account and then the category, where the description had no width and the amount lay outside the window (D018)
 - [x] Select many transactions in the list, or all that match the filter, and set their category at once, with Undo; split transactions and transfers keep theirs (D071)
 
 ## Nice to have

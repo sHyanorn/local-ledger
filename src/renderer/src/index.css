@@ -555,7 +555,10 @@ button.icon:hover {
 
 .tr {
   display: grid;
-  grid-template-columns: 16px 104px minmax(0, 1fr) 210px 120px;
+  grid-template-columns: 16px 104px minmax(160px, 1fr) minmax(
+      100px,
+      210px
+    ) 120px;
   align-items: center;
   gap: 12px;
   /* A fixed height, so the estimate below is exact on every platform and
@@ -570,7 +573,9 @@ button.icon:hover {
 }
 
 .tr.with-account {
-  grid-template-columns: 16px 104px minmax(0, 1fr) 210px 120px 120px;
+  grid-template-columns:
+    16px 104px minmax(160px, 1fr) minmax(100px, 210px)
+    120px 120px;
 }
 
 .tr.head {
@@ -602,6 +607,41 @@ button.icon:hover {
 
 .tr .amount {
   text-align: right;
+}
+
+/* As the list narrows, the account goes first and then the category, so
+   the date, the description and the amount stay in view. The widths are
+   what the columns need with a scroll bar. */
+.transactions {
+  container-type: inline-size;
+}
+
+@container (max-width: 730px) {
+  .transactions .account {
+    display: none;
+  }
+
+  .transactions .tr.with-account {
+    grid-template-columns: 16px 104px minmax(160px, 1fr) minmax(
+        100px,
+        210px
+      ) 120px;
+  }
+}
+
+@container (max-width: 600px) {
+  .transactions .category {
+    display: none;
+  }
+
+  .transactions .tr,
+  .transactions .tr.with-account {
+    grid-template-columns: 16px 88px minmax(100px, 1fr) minmax(
+        90px,
+        max-content
+      );
+    gap: 8px;
+  }
 }
 
 .amount.positive {
