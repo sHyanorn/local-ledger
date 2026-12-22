@@ -120,16 +120,22 @@ export function Transactions({ accountId }: { accountId: number | null }) {
   if (picked.key !== filterKey)
     setPicked({ key: filterKey, selection: NONE, last: null })
   const { selection } = picked
+  // What a change of many did, in the account it was made in: leaving that
+  // account ends it, and one answered after that waits there.
   const [change, setChange] = useState<{
+    accountId: number | null
     message: string
     undo: number | null
   } | null>(null)
-  // Undo is offered in the view the change was made in.
-  const [changedIn, setChangedIn] = useState(accountId)
-  if (changedIn !== accountId) {
-    setChangedIn(accountId)
-    setChange(null)
+  const [shownIn, setShownIn] = useState(accountId)
+  if (shownIn !== accountId) {
+    setShownIn(accountId)
+    if (change?.accountId === shownIn) setChange(null)
   }
+  const accountShown = useRef(accountId)
+  useEffect(() => {
+    accountShown.current = accountId
+  }, [accountId])
   const [changeProblem, setChangeProblem] = useState('')
   const [changing, setChanging] = useState(false)
   const selectAll = useRef<HTMLInputElement>(null)
@@ -143,7 +149,12 @@ export function Transactions({ accountId }: { accountId: number | null }) {
   const setSelection = (next: Selection, last: number | null = null) => {
     // All but every one is none, also once more transactions match.
     const none = selectedCount(next, matching) === 0
-    setPicked({ key: filterKey, selection: none ? NONE : next, last })
+    setPicked((before) =>
+      // A change answered late leaves the selection of another filter.
+      before.key === filterKey
+        ? { key: filterKey, selection: none ? NONE : next, last }
+        : before,
+    )
     setChangeProblem('')
   }
   const clearSelection = () => setSelection(NONE)
@@ -192,19 +203,30 @@ export function Transactions({ accountId }: { accountId: number | null }) {
     window.ledger.rules.suggest(id).then(answer, () => answer(null))
   }
 
+  /** Focuses the header's box, unless another account is shown by now. */
+  const focusSelectAll = () => {
+    if (accountShown.current === accountId) selectAll.current?.focus()
+  }
+
   const setSelected = async (categoryId: number | null) => {
     if (changing) return
     setChanging(true)
+    // Beside the selection, or where it was once another account is shown.
+    const setProblem = (message: string) =>
+      accountShown.current === accountId
+        ? setChangeProblem(message)
+        : setChange({ accountId, message, undo: null })
     try {
       const result = await window.ledger.transactions.categorize(
         toRequest(selection, filter),
         categoryId,
       )
       if (!result.ok) {
-        setChangeProblem('The category no longer exists.')
+        setProblem('The category no longer exists.')
         return
       }
       setChange({
+        accountId,
         message: changedText(
           result,
           categoryName(categories, categoryId) ?? 'Uncategorized',
@@ -215,9 +237,9 @@ export function Transactions({ accountId }: { accountId: number | null }) {
       suggestion$.current++
       setSuggestion(null)
       saved()
-      if (result.change === null) selectAll.current?.focus()
+      if (result.change === null) focusSelectAll()
     } catch {
-      setChangeProblem('The categories could not be changed.')
+      setProblem('The categories could not be changed.')
     } finally {
       setChanging(false)
     }
@@ -227,15 +249,20 @@ export function Transactions({ accountId }: { accountId: number | null }) {
     try {
       const result = await window.ledger.transactions.undoCategorize(undo)
       setChange({
+        accountId,
         message: result.ok
           ? undoneText(result)
           : 'The change can no longer be undone.',
         undo: null,
       })
       saved()
-      selectAll.current?.focus()
+      focusSelectAll()
     } catch {
-      setChange({ message: 'The categories could not be changed.', undo })
+      setChange({
+        accountId,
+        message: 'The categories could not be changed.',
+        undo,
+      })
     }
   }
 
@@ -426,7 +453,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
         />
       )}
       <div aria-live="polite">
-        {change && (
+        {change && change.accountId === accountId && (
           <ChangeBar
             key={change.undo}
             message={change.message}

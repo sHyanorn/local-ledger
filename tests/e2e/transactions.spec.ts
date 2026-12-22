@@ -420,6 +420,52 @@ test('rows are selected by keyboard, a range with Shift, and another filter star
   await expect(done).toHaveCount(0)
 })
 
+test('a change answered after another account was opened leaves that account as it is', async ({
+  home,
+  ledger,
+}) => {
+  const open = (name: string) =>
+    sidebar(home)
+      .getByRole('button', { name: new RegExp(`^${name}`) })
+      .click()
+  const count = (name: string) =>
+    ledger.transactions.filter((row) => row.account === name).length
+  const done = home.getByRole('region', { name: 'Category change' })
+  await open('Everyday')
+  await expect(totals(home)).toContainText(
+    `${n(count('Everyday'))} transactions`,
+  )
+  await home
+    .getByRole('checkbox', { name: 'Select all matching transactions' })
+    .check()
+  await home
+    .getByLabel('Category for the selection')
+    .selectOption({ label: 'Travel' })
+  // Both clicks in one task, so the answer always comes after the second.
+  await home.evaluate(() => {
+    const button = (text: string) =>
+      [...document.querySelectorAll('button')].find((node) =>
+        node.textContent?.startsWith(text),
+      )!
+    button('Set Category').click()
+    button('Savings').click()
+  })
+  await expect(home.getByRole('heading', { name: 'Savings' })).toBeVisible()
+  // The sidebar's figures load again once the change was answered.
+  await home.waitForTimeout(1_000)
+  await expect(totals(home)).toContainText(
+    `${n(count('Savings'))} transactions`,
+  )
+  await expect(done).toHaveCount(0)
+
+  // Its Undo waits in the account it was made in.
+  await open('Everyday')
+  await expect(done).toContainText('set to Travel.')
+  await expect(totals(home)).toContainText(
+    `${n(count('Everyday'))} transactions`,
+  )
+})
+
 for (const [width, height, columns] of [
   [900, 720, ['Date', 'Description', 'Category', 'Amount']],
   [640, 480, ['Date', 'Description', 'Amount']],

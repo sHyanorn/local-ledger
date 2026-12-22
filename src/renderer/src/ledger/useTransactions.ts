@@ -31,8 +31,11 @@ export function useTransactions(filter: TransactionFilter) {
   // Loading again after a change: the totals may be of before it.
   const [stale, setStale] = useState(false)
   const generation = useRef(0)
+  /** The filter shown now, for a refresh asked for before it changed. */
+  const wanted = useRef(key)
 
   useEffect(() => {
+    wanted.current = key
     const id = ++generation.current
     void fetchRows(key, PAGE).then((result) => {
       if (id !== generation.current) return
@@ -47,9 +50,11 @@ export function useTransactions(filter: TransactionFilter) {
 
   /**
    * Loads again every row shown so far, with the totals, so a change shows
-   * where it belongs and the reader keeps their place.
+   * where it belongs and the reader keeps their place. A change can be
+   * answered once another filter is shown, whose own load then stands.
    */
   const refresh = useCallback(async () => {
+    if (wanted.current !== key) return
     const id = ++generation.current
     setStale(true)
     const result = await fetchRows(key, Math.max(shown, PAGE))
