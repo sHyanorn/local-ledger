@@ -13,7 +13,7 @@ import { Confirm } from '../components/Dialog'
 import { AccountDialog } from './AccountDialog'
 import { BalanceDialog } from './BalanceDialog'
 import { CategoryOptions } from './CategoryOptions'
-import { count, periodRange, PERIODS } from './format'
+import { checkedText, count, periodRange, PERIODS } from './format'
 import { chooseImportFile } from './importing'
 import type { Period } from './format'
 import { RuleSuggestionBar } from './RuleSuggestionBar'
@@ -91,6 +91,8 @@ export function Transactions({ accountId }: { accountId: number | null }) {
       ...(text.trim() ? { text: text.trim() } : {}),
     }
   }, [accountId, category, period, custom, text])
+
+  const checked = account ? checkedText(account) : null
 
   const list = useTransactions(filter)
   const narrowed = Object.keys(filter).some((key) => key !== 'accountId')
@@ -246,6 +248,11 @@ export function Transactions({ accountId }: { accountId: number | null }) {
           {totalsText(list.totals)}
         </p>
       </div>
+      {account && (
+        <div aria-live="polite">
+          {checked && <p className="checked">{checked}</p>}
+        </div>
+      )}
 
       <TransactionTable
         rows={list.rows}

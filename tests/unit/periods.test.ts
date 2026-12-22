@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { balanceText, periodRange } from '../../src/renderer/src/ledger/format'
+import {
+  balanceText,
+  checkedText,
+  periodRange,
+} from '../../src/renderer/src/ledger/format'
 
 describe('periodRange', () => {
   it.each([
@@ -58,6 +62,29 @@ describe('balanceText', () => {
       balanceText({ ...check, ledgerCents: -1544 }, 'AUD', 'Fake Everyday'),
     ).toBe(
       'The balance of Fake Everyday on 29 May 2026 is -$15.44, $1,250.00 less than the bank’s.',
+    )
+  })
+})
+
+describe('checkedText', () => {
+  const check = {
+    accountId: 1,
+    date: '2026-05-31',
+    bankCents: 100000,
+    ledgerCents: 100000,
+  }
+  const off = { ...check, ledgerCents: 99000 }
+
+  it('names the latest day checked, and how far the latest check is off', () => {
+    const text = (checkedTo: string | null, latestCheck: typeof check | null) =>
+      checkedText({ checkedTo, latestCheck, currency: 'AUD' })
+    expect(text(null, null)).toBeNull()
+    expect(text('2026-05-31', check)).toBe('Checked to 31 May 2026.')
+    expect(text('2026-04-30', off)).toBe(
+      'Checked to 30 Apr 2026. The balance on 31 May 2026 is $990.00, $10.00 less than the bank’s.',
+    )
+    expect(text(null, off)).toBe(
+      'The balance on 31 May 2026 is $990.00, $10.00 less than the bank’s.',
     )
   })
 })

@@ -1,6 +1,6 @@
 import type { AutoBackupState } from '../../../shared/backup'
 import { isoDate } from '../../../shared/dates'
-import type { BalanceCheck } from '../../../shared/ledger'
+import type { Account, BalanceCheck } from '../../../shared/ledger'
 import { formatAmount, type Currency } from '../../../shared/money'
 
 const DATE = new Intl.DateTimeFormat('en-AU', {
@@ -100,4 +100,19 @@ export function balanceText(
   const difference = formatAmount(Math.abs(ledgerCents - bankCents), currency)
   const side = ledgerCents > bankCents ? 'more' : 'less'
   return `${subject} is ${formatAmount(ledgerCents, currency)}, ${difference} ${side} than the bank’s.`
+}
+
+/** To which day the account is checked, and how far its latest check is off; null when neither says anything (D066). */
+export function checkedText({
+  checkedTo,
+  latestCheck,
+  currency,
+}: Pick<Account, 'checkedTo' | 'latestCheck' | 'currency'>): string | null {
+  const parts = [
+    checkedTo !== null && `Checked to ${formatDate(checkedTo)}.`,
+    latestCheck &&
+      latestCheck.ledgerCents !== latestCheck.bankCents &&
+      balanceText(latestCheck, currency),
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(' ') : null
 }
