@@ -1,23 +1,27 @@
 name: release
+run-name: ${{ github.event_name == 'push' && github.ref_name || github.ref == 'refs/heads/main' && 'release from main' || format('rehearsal on {0}', github.ref_name) }}
 on:
   # A version tag builds a draft release; publishing it is done by hand.
   push:
     tags: ['v*']
-  # A dry run: the same builds and checksums, kept as workflow artifacts.
+  # On main, the same for the newest version in docs/TASKS.md: the run makes its
+  # tag just before the draft, on the commit it started from. On another branch,
+  # a rehearsal: the same builds and checksums, kept as workflow artifacts.
   workflow_dispatch:
 permissions:
   contents: read
+# A second tap waits for the first run and then finds its tag.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   # A change still under Unreleased in docs/TASKS.md would ship without a
-  # line in the release notes, so such a tag stops before anything runs.
-  # The job runs on a dry run too, so that the jobs that need it are not
-  # skipped; only its step is for a tag.
-  unreleased:
+  # line in the release notes, so such a release stops before anything runs.
+  version:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,16 +30,42 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Nothing waits under Unreleased
-        if: github.event_name == 'push'
         run: |
           if node scripts/release-notes.mjs Unreleased 2> /dev/null; then
             echo "::error::docs/TASKS.md lists changes under Unreleased; move them into the version's section"
             exit 1
           fi
+      - name: The pushed tag, or the tag that a run by hand makes
+        id: tag
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          [ "$GITHUB_REF_TYPE" = branch ] || stop "Started on the tag $GITHUB_REF_NAME. Start a release on the branch main."
+          # docs/TASKS.md runs from old to new, so the newest version's section is the last.
+          heading=$(grep -E '^## [0-9]+\.[0-9]+\.[0-9]+( |$)' docs/TASKS.md | tail -1)
+          version=$(sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+)( .+)? - [0-9]{4}-[0-9]{2}-[0-9]{2}$/\1/p' <<< "$heading")
+          [ -n "$version" ] || stop "docs/TASKS.md's newest version section is \"$heading\". A release needs \"## X.Y.Z - YYYY-MM-DD\"."
+          tag=v$version
+          echo "### $tag from $GITHUB_REF_NAME at ${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/release-notes.mjs "$version" > /dev/null || stop "docs/TASKS.md lists no changes for $version."
+          package=$(node -p "require('./package.json').version")
+          [ "$package" = "$version" ] || stop "docs/TASKS.md's newest version is $version, and package.json has $package."
+          tagged=$(git ls-remote origin "refs/tags/$tag")
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[].tag_name | select(. == \"$tag\")")
+          [ -z "$tagged$released" ] || stop "$tag exists already. The next release needs a new version in docs/TASKS.md."
+          ci=$(gh run list --workflow ci.yml --branch "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --limit 1 \
+            --json status,conclusion --jq '.[] | if .status == "completed" then .conclusion else .status end')
+          [ "$ci" = success ] || stop "CI on ${GITHUB_SHA::7}: ${ci:-no run}. Start the release of $tag again when CI is green."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # The same checks as CI, so a tag on a commit that fails them builds nothing.
   checks:
-    needs: unreleased
+    needs: version
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -98,19 +128,22 @@ jobs:
           retention-days: 7
 
   release:
-    needs: build
+    name: release ${{ needs.version.outputs.tag }}
+    needs: [version, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
       id-token: write
       attestations: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The version's section of docs/TASKS.md, so a version without one
-      # fails here, before anything is published. A dry run prints them.
+      # fails here, before anything is published. A rehearsal prints them.
       - name: Release notes
         run: |
           version=$(node -p "require('./package.json').version")
@@ -130,21 +163,43 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
       # Attestations go to a public log, so only a real release makes one.
-      - if: github.event_name == 'push'
+      - if: github.event_name == 'push' || github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
-      - if: github.event_name == 'push'
+      # Publishing a draft that has no tag would make the tag and start this
+      # workflow again; a tag made with the workflow's token starts no run. When
+      # the job runs again after a failed draft, its tag is there.
+      - if: github.event_name != 'push' && github.ref == 'refs/heads/main'
+        name: Make the tag of a run by hand
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          at=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          [ "$at" = "$GITHUB_SHA" ] || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"
+      - if: github.event_name == 'push' || github.ref == 'refs/heads/main'
         name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          url=$(gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --draft \
-            --title "$GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md"
-      - if: github.event_name == 'workflow_dispatch'
+            --verify-tag \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md")
+          echo "Draft to publish: $url" >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name != 'push' && github.ref != 'refs/heads/main'
+        name: List what a run on main would publish
+        run: |
+          {
+            echo "Rehearsal: nothing is published. A run on main attests these files, makes the tag $TAG and drafts its release with them and these notes:"
+            echo
+            printf -- '- %s\n' dist/*
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name != 'push' && github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dry-run

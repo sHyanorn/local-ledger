@@ -122,6 +122,7 @@
 - [x] A new vault starts with 16 common categories (D070)
 - [x] In a narrow window the transaction list drops the account and then the category, where the description had no width and the amount lay outside the window (D018)
 - [x] Select many transactions in the list, or all that match the filter, and set their category at once, with Undo; split transactions and transfers keep theirs (D071)
+- [x] A release also starts by hand on GitHub's Actions page: on main the run makes the version's tag and drafts its release, on another branch it publishes nothing (D038)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
