@@ -116,7 +116,7 @@
 - [x] A balance that matches the bank's is kept: the account's page says to which day it is checked, or how far its latest check is off, and adding, editing or deleting a transaction asks first when it would move a checked balance; D066 says which other changes ask
 - [x] A rule also matches the payee without its numbers, so one is offered for a payee such as WOOLWORTHS 1111 NEWTOWN and matches its other stores; existing rules may match more rows of the next import, and no category already set changes (D067)
 - [x] An older file imported after a newer one offers its opening balance in place of the one the newer import set, so both orders end at the same balance; one the user typed is never replaced (D068)
-- [x] While the balance differs from the bank's, the import page lists the account's transactions within the file's days that no row of the file matches, such as a purchase in the ledger twice (D069)
+- [x] While the balance differs from the bank's, the import page lists the account's transactions from the file's first day to that of the bank's balance that no row of the file matches, such as a purchase in the ledger twice (D069)
 - [x] The transaction search also finds amounts: 75.85 finds both signs and -75.85 money out (D018)
 - [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)
 - [x] A new vault starts with 16 common categories (D070)

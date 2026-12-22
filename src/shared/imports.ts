@@ -137,7 +137,7 @@ export interface ImportPreview {
   rows: PreviewRow[]
   errors: RowError[]
   balances: PreviewBalance[]
-  /** For the accounts the file states a balance for, in date order. */
+  /** For the accounts the file states a balance for and whose rows all read, in date order. */
   unmatched: Unmatched[]
 }
 

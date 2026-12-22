@@ -1327,6 +1327,24 @@ describe('the balance check', () => {
       })
     })
 
+    it('lists none for an account the file gives a row that does not read', () => {
+      const everyday = opening(20000)
+      imported(file(), everyday)
+      // The fuel's own row does not read, so nothing matches it.
+      const damaged = bytes(
+        [
+          '14/05/2026,-75.85,Fake Grocer,124.15',
+          '15/05/2026,-12.00,Fake Bakery,112.15',
+          '17/05/2026,x25.00,Fake Fuel,87.15',
+          '18/05/2026,-1.00,Fake Kiosk,86.15',
+        ].join('\n'),
+      )
+      const { preview } = previewed(new ImportSession(), damaged, everyday)
+      expect(preview.errors).toHaveLength(1)
+      expect(preview.balances).toHaveLength(1)
+      expect(preview.unmatched).toEqual([])
+    })
+
     it('lists none for a file that states no balance', () => {
       const everyday = opening(0)
       manual(everyday, '2026-05-14', -100, 'Fake Extra')

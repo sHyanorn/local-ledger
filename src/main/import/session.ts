@@ -443,14 +443,18 @@ export class ImportSession {
        WHERE account_id = ? AND date BETWEEN ? AND ?
        ORDER BY date, id`,
     )
-    const unmatched = balances.flatMap(({ accountId, date }): Unmatched[] =>
-      between
-        .all(accountId, days.get(accountId)?.first ?? date, date)
-        .flatMap((found) => {
-          const row = matched.get(found.id)
-          return row === null ? [] : [{ ...found, row: row ?? null }]
-        }),
-    )
+    // The transaction of a row that does not read would be listed too, and
+    // the page names that row itself.
+    const unmatched = balances
+      .filter(({ accountId }) => !unreadable.has(accountId))
+      .flatMap(({ accountId, date }): Unmatched[] =>
+        between
+          .all(accountId, days.get(accountId)?.first ?? date, date)
+          .flatMap((found) => {
+            const row = matched.get(found.id)
+            return row === null ? [] : [{ ...found, row: row ?? null }]
+          }),
+      )
     return {
       ok: true,
       pending,

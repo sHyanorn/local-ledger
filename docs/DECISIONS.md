@@ -416,7 +416,7 @@
 ## D069 Transactions no row of the file matches
 - Date: 2026-12-22
 - Decision: the check before an import (D055) gave the difference from the bank's balance and not its cause; with one purchase in the ledger twice, nothing pointed at it, although the matching of D025 knew that no row had taken the second. While an account's balance differs from the bank's with the rows selected, the import page now lists, under that sentence, the account's transactions dated from the file's first row for it to the day of the bank's balance that no row of the file matches. A transaction whose amount differs from the row it matches is listed too, since it moves the balance the same way. The match of a likely duplicate is listed once that row is selected, as the user then says it is another transaction. When the balance agrees, nothing is listed. The page shows the first 100 and counts the rest
-- Limits: a file that states no balance lists nothing. A transaction whose date the user moved past the day of the bank's balance is not listed, and one of two alike transactions stands for both: the user decides which is the double
+- Limits: a file that states no balance lists nothing, nor does an account with a row that does not read, since the transaction of that row would be listed. A transaction whose date the user moved past the day of the bank's balance is not listed, and one of two alike transactions stands for both: the user decides which is the double
 
 ## D070 Categories a new vault starts with
 - Date: 2026-12-22
