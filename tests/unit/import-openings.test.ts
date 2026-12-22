@@ -345,6 +345,29 @@ describe('undoing an import whose transactions a later one also held', () => {
     expect(undo(both)).toBe(true)
     expect([opening(), opening(savings)]).toEqual([0, 0])
 
+    // Only the savings' row stays for the third, so only they keep theirs.
+    const two = imported(
+      statements([[[8, -5000]], 95000, 8], [[[9, 700]], 2700, 9]),
+      [everyday, savings],
+    )
+    const third = imported(
+      ofx(
+        [
+          [9, 700],
+          [12, 100],
+        ],
+        2800,
+        12,
+      ),
+      [savings],
+    )
+    imported(ofx([[25, -900]], 1, 25))
+    undoBatch(db, two)
+    expect([opening(), opening(savings)]).toEqual([0, 2000])
+    undoBatch(db, third)
+    db.exec('DELETE FROM import_batches; DELETE FROM transactions')
+    expect([opening(), opening(savings)]).toEqual([0, 0])
+
     const newer = imported(file(10, 20))
     imported(file(1, 3), [savings])
     const older = imported(file(1, 9))
