@@ -542,15 +542,27 @@ button.icon:hover {
 }
 
 .table {
+  container-type: inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
+/* The header keeps the room the scroll bar of the rows takes, so it stands
+   over their columns. */
+.rows,
+.table > .tr.head {
+  scrollbar-gutter: stable;
+}
+
 .rows {
   flex: 1;
   overflow-y: auto;
+}
+
+.table > .tr.head {
+  overflow: hidden;
 }
 
 .tr {
@@ -608,38 +620,10 @@ button.icon:hover {
   text-align: right;
 }
 
-/* As the list narrows, the account goes first and then the category, so
-   the date, the description and the amount stay in view. The widths are
-   what the columns need with a scroll bar. */
-.transactions {
-  container-type: inline-size;
-}
-
-@container (max-width: 730px) {
-  .transactions .account {
-    display: none;
-  }
-
-  .transactions .tr.with-account {
-    grid-template-columns:
-      16px 104px minmax(160px, 1fr) minmax(100px, 210px)
-      120px;
-  }
-}
-
-@container (max-width: 600px) {
-  .transactions .category {
-    display: none;
-  }
-
-  .transactions .tr,
-  .transactions .tr.with-account {
-    grid-template-columns: 16px 88px minmax(100px, 1fr) minmax(
-        90px,
-        max-content
-      );
-    gap: 8px;
-  }
+/* The picker's border and padding hang to the left, so its text stands
+   under the header. */
+.transactions .rows .category {
+  margin-left: -7px;
 }
 
 .amount.positive {
@@ -854,14 +838,15 @@ select.inline:focus {
 }
 
 .tr.preview {
-  grid-template-columns: 20px 104px minmax(0, 1fr) 160px 120px minmax(0, 0.7fr);
+  grid-template-columns:
+    20px 104px minmax(160px, 1fr) minmax(100px, 160px)
+    120px minmax(110px, 0.7fr);
 }
 
 .tr.preview.with-account {
-  grid-template-columns: 20px 104px minmax(0, 1fr) 160px 120px 120px minmax(
-      0,
-      0.7fr
-    );
+  grid-template-columns:
+    20px 104px minmax(160px, 1fr) minmax(100px, 160px)
+    120px 120px minmax(110px, 0.7fr);
 }
 
 .table[aria-busy='true'] .rows {
@@ -1013,7 +998,86 @@ select.inline:focus {
 /* Schedules (D064) */
 
 .tr.schedule {
-  grid-template-columns: minmax(0, 1fr) 140px 130px 110px 120px;
+  grid-template-columns: minmax(160px, 1fr) 140px 130px 110px 120px;
+}
+
+/* As a table narrows, the account goes first, then the category or how
+   often a schedule repeats, then what a row to import matches, so that the
+   date, the description and the amount stay in view. The widths are what
+   the columns need with a scroll bar. */
+@container (max-width: 860px) {
+  .preview .account {
+    display: none;
+  }
+
+  .tr.preview.with-account {
+    grid-template-columns:
+      20px 104px minmax(160px, 1fr) minmax(100px, 160px)
+      120px minmax(110px, 0.7fr);
+  }
+}
+
+@container (max-width: 755px) {
+  .schedule .account {
+    display: none;
+  }
+
+  .tr.schedule {
+    grid-template-columns: minmax(160px, 1fr) 130px 110px 120px;
+  }
+}
+
+@container (max-width: 730px) {
+  .transactions .account,
+  .preview .category {
+    display: none;
+  }
+
+  .transactions .tr.with-account {
+    grid-template-columns:
+      16px 104px minmax(160px, 1fr) minmax(100px, 210px)
+      120px;
+  }
+
+  .tr.preview,
+  .tr.preview.with-account {
+    grid-template-columns: 20px 104px minmax(160px, 1fr) 120px minmax(
+        110px,
+        0.7fr
+      );
+  }
+}
+
+@container (max-width: 610px) {
+  /* A row to import is read before it is in the ledger: two lines fit. */
+  .preview > .description {
+    display: -webkit-box;
+    line-height: 1.2;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .transactions .category,
+  .preview .matches,
+  .schedule .repeats {
+    display: none;
+  }
+
+  .transactions .tr,
+  .transactions .tr.with-account,
+  .tr.preview,
+  .tr.preview.with-account {
+    grid-template-columns: 20px 88px minmax(100px, 1fr) minmax(
+        90px,
+        max-content
+      );
+    gap: 8px;
+  }
+
+  .tr.schedule {
+    grid-template-columns: minmax(100px, 1fr) 90px minmax(90px, max-content);
+  }
 }
 
 .schedule-fields {

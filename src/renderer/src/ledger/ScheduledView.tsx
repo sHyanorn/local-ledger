@@ -41,8 +41,12 @@ export function ScheduledView() {
         <div className="table" role="table" aria-label="Schedules">
           <div className="tr head schedule" role="row">
             <span role="columnheader">Description</span>
-            <span role="columnheader">Account</span>
-            <span role="columnheader">Repeats</span>
+            <span role="columnheader" className="account">
+              Account
+            </span>
+            <span role="columnheader" className="repeats">
+              Repeats
+            </span>
             <span role="columnheader">Next</span>
             <span role="columnheader" className="amount">
               Amount
@@ -66,10 +70,12 @@ export function ScheduledView() {
                     {schedule.description}
                   </button>
                 </span>
-                <span role="cell" className="muted">
+                <span role="cell" className="account muted">
                   {names.get(schedule.accountId)}
                 </span>
-                <span role="cell">{repeatsText(schedule)}</span>
+                <span role="cell" className="repeats">
+                  {repeatsText(schedule)}
+                </span>
                 <span role="cell" className="date">
                   {nextText(schedule)}
                 </span>

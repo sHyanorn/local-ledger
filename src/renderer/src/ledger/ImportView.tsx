@@ -451,12 +451,20 @@ export function ImportView({
             </span>
             <span role="columnheader">Date</span>
             <span role="columnheader">Description</span>
-            <span role="columnheader">Category</span>
-            {file.groups && <span role="columnheader">Account</span>}
+            <span role="columnheader" className="category">
+              Category
+            </span>
+            {file.groups && (
+              <span role="columnheader" className="account">
+                Account
+              </span>
+            )}
             <span role="columnheader" className="amount">
               Amount
             </span>
-            <span role="columnheader">Matches</span>
+            <span role="columnheader" className="matches">
+              Matches
+            </span>
           </div>
           <PreviewRows
             rows={shown}

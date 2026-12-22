@@ -123,17 +123,22 @@ const PreviewRowView = memo(function PreviewRowView({
       <span role="cell" className="date">
         {formatDate(row.date)}
       </span>
-      <span role="cell" title={row.description}>
+      <span
+        role="cell"
+        className="description"
+        // In a narrow window the column of matches is not shown.
+        title={match ? `${row.description}\nMatches ${match}` : row.description}
+      >
         {row.description}
       </span>
       <span
         role="cell"
-        className={row.categoryId === null ? 'muted' : undefined}
+        className={`category${row.categoryId === null ? ' muted' : ''}`}
       >
         {categoryName(categories, row.categoryId) ?? 'Uncategorized'}
       </span>
       {groups && (
-        <span role="cell" className="muted">
+        <span role="cell" className="account muted">
           {account}
         </span>
       )}
@@ -143,7 +148,7 @@ const PreviewRowView = memo(function PreviewRowView({
       >
         {formatAmount(row.amountCents, currency)}
       </span>
-      <span role="cell" className="muted" title={match ?? undefined}>
+      <span role="cell" className="matches muted" title={match ?? undefined}>
         {match}
       </span>
     </div>
