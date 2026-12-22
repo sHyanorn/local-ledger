@@ -18,7 +18,7 @@ The screenshots show made-up data from `npm run seed`.
 
 - **Encrypted vault.** One master password derives a key with Argon2id that unlocks the data key; the database is encrypted with SQLCipher. The vault locks after a set idle time (1 to 30 minutes), when the screen locks, and when the computer sleeps.
 - **Import.** CommBank, NAB, ANZ and Westpac CSV files are recognized; files in other layouts go through a column wizard. OFX and QFX statements need no wizard, and their rows are matched to earlier imports by the bank's transaction ID. Of a brokerage or cash management account's investment statement, the cash transactions are imported, and the import page counts the trades and other investment transactions it leaves out. Choose a file or drop it on the window. Duplicates are skipped, likely duplicates are left unselected, and an import can be undone.
-- **Balance check.** On the import page, following the rows you select, and after the import, the ledger's balance is compared with the one a CommBank, NAB or Westpac file states for its last day, or an OFX or QFX statement states as its closing balance. A first import into a new account can set its opening balance from the file. On an account's page, the check takes a balance you type.
+- **Balance check.** On the import page, following the rows you select, and after the import, the ledger's balance is compared with the one a CommBank, NAB or Westpac file states for its last day, or an OFX or QFX statement states as its closing balance. A first import into a new account can set its opening balance from the file. On an account's page, the check takes a balance you type. A balance that matches is kept: the page says to which day the account is checked, and a change that would move a checked balance asks first.
 - **Categories and rules.** Rules categorize imported rows by their description. A transaction can be split into lines in several categories, each counted in its own. Transfers between your own accounts are paired and left out of income and spending.
 - **Scheduled transactions.** Rent, subscriptions and pay that repeat every so many days, weeks, months or years are added when due, each time the vault opens. A matching transaction the account already has within 4 days is taken in place of a new one, and on import the bank's row of an added one starts unselected as a likely duplicate.
 - **Budgets and reports.** A monthly budget per category in your home currency, twelve months of income and spending, spending by category, and a category's trend.
@@ -83,7 +83,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 - The macOS translucent sidebar has not been seen on a real Mac.
 - A vault opened by version 0.2.0 no longer opens in 0.1.0: its database moves to schema version 8 and `vault.json` gains a checksum the older version refuses. Make a backup with 0.1.0 before upgrading.
 - A vault opened by version 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 11. Make a backup with 0.4.1 before upgrading.
-- A vault opened by version 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 13. Make a backup with 0.5.0 before upgrading.
+- A vault opened by version 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.5.0 before upgrading.
 
 ## Docs and licence
 
