@@ -396,10 +396,28 @@ test('rows are selected by keyboard, a range with Shift, and another filter star
   await box(0).check()
   await period.selectOption('this-year')
   await expect(bar).toHaveCount(0)
-  // Nor does the first filter bring its selection back.
+  // Nor does the first filter bring its selection back, or the row that a
+  // range would start from.
   await period.selectOption('all')
   await expect(box(0)).toBeEnabled()
   await expect(bar).toHaveCount(0)
+  await box(5).click({ modifiers: ['Shift'] })
+  await expect(bar).toContainText('1 selected')
+
+  // Undo goes with the account it was offered in.
+  await bar
+    .getByLabel('Category for the selection')
+    .selectOption({ label: 'Travel' })
+  await bar.getByRole('button', { name: 'Set Category' }).click()
+  const done = home.getByRole('region', { name: 'Category change' })
+  await expect(done).toBeVisible()
+  await period.selectOption('this-year')
+  await expect(done).toBeVisible()
+  await sidebar(home)
+    .getByRole('button', { name: /^Everyday/ })
+    .click()
+  await expect(home.getByRole('heading', { name: 'Everyday' })).toBeVisible()
+  await expect(done).toHaveCount(0)
 })
 
 test('the split dialog fits the smallest window without scrolling sideways', async ({

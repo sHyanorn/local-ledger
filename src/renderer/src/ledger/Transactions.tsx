@@ -111,16 +111,27 @@ export function Transactions({ accountId }: { accountId: number | null }) {
   const list = useTransactions(filter)
   // A selection is of one filter: another starts with none.
   const filterKey = JSON.stringify(filter)
-  const [picked, setPicked] = useState({ key: filterKey, selection: NONE })
-  if (picked.key !== filterKey) setPicked({ key: filterKey, selection: NONE })
+  const [picked, setPicked] = useState<{
+    key: string
+    selection: Selection
+    /** The row a range with Shift starts from. */
+    last: number | null
+  }>({ key: filterKey, selection: NONE, last: null })
+  if (picked.key !== filterKey)
+    setPicked({ key: filterKey, selection: NONE, last: null })
   const { selection } = picked
   const [change, setChange] = useState<{
     message: string
     undo: number | null
   } | null>(null)
+  // Undo is offered in the view the change was made in.
+  const [changedIn, setChangedIn] = useState(accountId)
+  if (changedIn !== accountId) {
+    setChangedIn(accountId)
+    setChange(null)
+  }
   const [changeProblem, setChangeProblem] = useState('')
   const [changing, setChanging] = useState(false)
-  const lastPicked = useRef<number | null>(null)
   const selectAll = useRef<HTMLInputElement>(null)
   const matching = matchingCount(list.totals)
   const selected = selectedCount(selection, matching)
@@ -129,16 +140,13 @@ export function Transactions({ accountId }: { accountId: number | null }) {
   useEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = some
   }, [some])
-  const setSelection = (next: Selection) => {
+  const setSelection = (next: Selection, last: number | null = null) => {
     // All but every one is none, also once more transactions match.
     const none = selectedCount(next, matching) === 0
-    setPicked({ key: filterKey, selection: none ? NONE : next })
+    setPicked({ key: filterKey, selection: none ? NONE : next, last })
     setChangeProblem('')
   }
-  const clearSelection = () => {
-    setSelection(NONE)
-    lastPicked.current = null
-  }
+  const clearSelection = () => setSelection(NONE)
   const leaveSelection = () => {
     clearSelection()
     selectAll.current?.focus()
@@ -147,12 +155,11 @@ export function Transactions({ accountId }: { accountId: number | null }) {
     const ids = range
       ? between(
           list.rows.map((row) => row.id),
-          lastPicked.current,
+          picked.last,
           id,
         )
       : [id]
-    setSelection(select(selection, ids, on))
-    lastPicked.current = id
+    setSelection(select(selection, ids, on), id)
   }
   const escapeSelection = (event: KeyboardEvent) => {
     // A picker open in a row closes on Escape by itself.
