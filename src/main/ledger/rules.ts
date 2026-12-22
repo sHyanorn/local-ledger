@@ -1,7 +1,8 @@
 // Rules give a transaction a category from its description, compared whole
-// and as its payee part. They run in order and the first that matches decides. A new rule goes in before the
-// first less specific one: "is" before "starts with" before "contains", a
-// longer pattern before a shorter one. The user can move rules after that.
+// and as its payee part. They run in order and the first that matches
+// decides. A new rule goes in before the first less specific one: "is"
+// before "starts with" before "contains", a longer pattern before a shorter
+// one. The user can move rules after that.
 import type { Outcome } from '../../shared/ipc'
 import { PATTERN_MAX } from '../../shared/rules'
 import type {

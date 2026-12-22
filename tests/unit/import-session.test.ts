@@ -1289,6 +1289,14 @@ describe('the balance check', () => {
       expect(listed(everyday)).toEqual({ off: -100, rows: [] })
     })
 
+    it('lists nothing while the balance agrees, though two transactions match no row', () => {
+      const everyday = opening(20000)
+      manual(everyday, '2026-05-15', -100, 'Fake Extra')
+      manual(everyday, '2026-05-15', 100, 'Fake Extra back')
+      expect(listed(everyday)).toEqual({ off: 0, rows: [] })
+      expect(listed(everyday, [0, 1]).rows).toHaveLength(2)
+    })
+
     it('lists the match of a likely duplicate only while that row is selected', () => {
       const everyday = opening(20000)
       const typed = manual(everyday, '2026-05-14', -7585, 'Fake typed')
