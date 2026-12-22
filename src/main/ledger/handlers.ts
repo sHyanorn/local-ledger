@@ -12,7 +12,13 @@ import {
   updateAccount,
 } from './accounts'
 import { monthBudgets, setBudget } from './budgets'
-import { checkBalance, removeCheck } from './checks'
+import {
+  askFirst,
+  checkBalance,
+  latestOfEach,
+  removeCheck,
+  withBroken,
+} from './checks'
 import { categoryTrend, reportData } from './reports'
 import { getSettings, updateSettings } from './settings'
 import {
@@ -66,7 +72,9 @@ export function handleLedger(
   const today = () => isoDate(new Date())
   handle('accounts:list', () => listAccounts(db()))
   handle('accounts:create', (fields) => createAccount(db(), fields))
-  handle('accounts:update', (fields) => updateAccount(db(), fields))
+  handle('accounts:update', ({ confirmed, ...fields }) =>
+    askFirst(db(), confirmed, () => updateAccount(db(), fields)),
+  )
   handle('accounts:archive', ({ id, archived }) =>
     archiveAccount(db(), id, archived),
   )
@@ -79,12 +87,18 @@ export function handleLedger(
   handle('categories:delete', ({ id }) => deleteCategory(db(), id))
   handle('transactions:page', (page) => pageTransactions(db(), page))
   handle('transactions:totals', (filter) => totalTransactions(db(), filter))
-  handle('transactions:create', (fields) => createTransaction(db(), fields))
-  handle('transactions:update', (fields) => updateTransaction(db(), fields))
+  handle('transactions:create', ({ confirmed, ...fields }) =>
+    askFirst(db(), confirmed, () => createTransaction(db(), fields)),
+  )
+  handle('transactions:update', ({ confirmed, ...fields }) =>
+    askFirst(db(), confirmed, () => updateTransaction(db(), fields)),
+  )
   handle('transactions:set-category', ({ id, categoryId }) =>
     setTransactionCategory(db(), id, categoryId),
   )
-  handle('transactions:delete', ({ id }) => deleteTransaction(db(), id))
+  handle('transactions:delete', ({ id, confirmed }) =>
+    askFirst(db(), confirmed, () => deleteTransaction(db(), id)),
+  )
   handle('rules:list', () => listRules(db()))
   handle('rules:create', (fields) => createRule(db(), fields))
   handle('rules:update', (fields) => updateRule(db(), fields))
@@ -116,8 +130,18 @@ export function handleLedger(
   )
   handle('rules:decline', ({ pattern }) => declineSuggestion(db(), pattern))
   handle('schedules:list', () => listSchedules(db()))
-  handle('schedules:create', (fields) => createSchedule(db(), fields, today()))
-  handle('schedules:update', (fields) => updateSchedule(db(), fields, today()))
+  handle('schedules:create', ({ confirmed, ...fields }) =>
+    askFirst(db(), confirmed, () => createSchedule(db(), fields, today())),
+  )
+  handle('schedules:update', ({ confirmed, ...fields }) =>
+    askFirst(db(), confirmed, () => updateSchedule(db(), fields, today())),
+  )
   handle('schedules:delete', ({ id }) => deleteSchedule(db(), id))
-  handle('schedules:post', () => postSchedules(db(), today()))
+  // Runs with nobody to ask, so it says what it changed.
+  handle('schedules:post', () => {
+    const { result, broken } = withBroken(db(), () =>
+      postSchedules(db(), today()),
+    )
+    return { ...result, checks: latestOfEach(broken) }
+  })
 }

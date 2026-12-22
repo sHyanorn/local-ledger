@@ -5,9 +5,7 @@ import { z } from 'zod'
 import {
   accountFields,
   categoryFields,
-  scheduleFields,
   schemas,
-  transactionFields,
   transactionFilter,
 } from './schemas'
 import {
@@ -26,6 +24,7 @@ import type { AutoBackupState, BackupSummary } from './backup'
 import type { Settings } from './settings'
 import type {
   Account,
+  AccountCheck,
   BalanceCheck,
   Category,
   CurrencyTotal,
@@ -98,10 +97,10 @@ export const channels = {
   'categories:delete': schemas.id,
   'transactions:page': schemas.transactionPage,
   'transactions:totals': transactionFilter,
-  'transactions:create': transactionFields,
+  'transactions:create': schemas.transactionCreate,
   'transactions:update': schemas.transactionUpdate,
   'transactions:set-category': schemas.transactionCategory,
-  'transactions:delete': schemas.id,
+  'transactions:delete': schemas.confirmedId,
   'import:open': z.undefined(),
   'import:drop': z.strictObject({
     name: z.string().max(1024),
@@ -113,7 +112,7 @@ export const channels = {
   'import:commit': schemas.importCommit,
   'import:discard': schemas.importDiscard,
   'import:batches': z.undefined(),
-  'import:undo': schemas.id,
+  'import:undo': schemas.confirmedId,
   'rules:list': z.undefined(),
   'rules:create': schemas.ruleCreate,
   'rules:update': schemas.ruleUpdate,
@@ -129,7 +128,7 @@ export const channels = {
   'transfers:unlink': schemas.id,
   'transfers:reject': schemas.transferReject,
   'schedules:list': z.undefined(),
-  'schedules:create': scheduleFields,
+  'schedules:create': schemas.scheduleCreate,
   'schedules:update': schemas.scheduleUpdate,
   'schedules:delete': schemas.id,
   'schedules:post': z.undefined(),
@@ -192,6 +191,16 @@ export type Outcome<Reason extends string> =
 export type Created<Reason extends string> =
   { ok: true; id: number } | { ok: false; reason: Reason }
 
+/**
+ * A change not made: the ledger would no longer match these balances of the
+ * bank, one an account. The same call with `confirmed` makes it (D066).
+ */
+export interface Checked {
+  ok: false
+  reason: 'checked'
+  checks: AccountCheck[]
+}
+
 export interface Results {
   'vault:status': VaultState
   'vault:create': Outcome<'exists' | 'locked'>
@@ -213,7 +222,8 @@ export interface Results {
   'vault:set-recovery-key': Outcome<'wrong-password' | 'locked' | 'damaged'>
   'accounts:list': Account[]
   'accounts:create': Created<'duplicate'>
-  'accounts:update': Outcome<'duplicate' | 'not-found' | 'currency-in-use'>
+  'accounts:update':
+    Outcome<'duplicate' | 'not-found' | 'currency-in-use'> | Checked
   'accounts:archive': Outcome<'not-found'>
   'accounts:delete': Outcome<'in-use' | 'not-found'>
   'accounts:check':
@@ -225,10 +235,10 @@ export interface Results {
   'categories:delete': Outcome<'not-found'>
   'transactions:page': TransactionPage
   'transactions:totals': CurrencyTotal[]
-  'transactions:create': Created<'not-found'>
-  'transactions:update': Outcome<'not-found'>
+  'transactions:create': Created<'not-found'> | Checked
+  'transactions:update': Outcome<'not-found'> | Checked
   'transactions:set-category': Outcome<'not-found'>
-  'transactions:delete': Outcome<'not-found'>
+  'transactions:delete': Outcome<'not-found'> | Checked
   'import:open':
     | { ok: true; file: ImportFile }
     | { ok: false; reason: FileProblem | 'cancelled' }
@@ -246,11 +256,13 @@ export interface Results {
         balances: BalanceCheck[]
       }
     | { ok: false; reason: FileProblem | 'not-found' | 'nothing' | 'changed' }
+    | Checked
   'import:discard': void
   'import:batches': ImportBatch[]
   'import:undo':
     | { ok: true; count: number; kept: number }
     | { ok: false; reason: 'not-found' }
+    | Checked
   'rules:list': Rule[]
   'rules:create':
     | { ok: true; id: number; applied: number }
@@ -269,11 +281,14 @@ export interface Results {
   'transfers:reject': Outcome<'not-found'>
   'schedules:list': Schedule[]
   'schedules:create':
-    ({ ok: true; id: number } & Posted) | { ok: false; reason: 'not-found' }
+    | ({ ok: true; id: number } & Posted)
+    | { ok: false; reason: 'not-found' }
+    | Checked
   'schedules:update':
-    ({ ok: true } & Posted) | { ok: false; reason: 'not-found' }
+    ({ ok: true } & Posted) | { ok: false; reason: 'not-found' } | Checked
   'schedules:delete': Outcome<'not-found'>
-  'schedules:post': Posted
+  /** With the bank's balances the transactions added end the match of. */
+  'schedules:post': Posted & { checks: AccountCheck[] }
   'budgets:month': MonthBudgets
   'budgets:set': Outcome<'not-found'>
   'reports:month': ReportData

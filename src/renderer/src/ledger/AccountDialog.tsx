@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { Confirm, Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { ACCOUNT_TYPES, NAME_MAX } from '../../../shared/ledger'
 import type { Account, AccountType } from '../../../shared/ledger'
 import { centsToDecimal, CURRENCIES, parseAmount } from '../../../shared/money'
 import type { Currency } from '../../../shared/money'
+import { CheckedQuestion, type Question } from './CheckedQuestion'
 import { useLedger } from './store'
 import { count } from './format'
 
@@ -44,9 +44,9 @@ export function AccountDialog({
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [question, setQuestion] = useState<Question | null>(null)
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault()
+  const save = async (confirmed = false) => {
     const openingBalanceCents = opening.trim() === '' ? 0 : parseAmount(opening)
     if (!name.trim()) return setProblem('Enter a name.')
     if (openingBalanceCents === null) {
@@ -58,11 +58,20 @@ export function AccountDialog({
     try {
       const fields = { name, type, currency, openingBalanceCents }
       if (account) {
-        const result = await window.ledger.accounts.update({
-          id: account.id,
-          ...fields,
-        })
-        if (!result.ok) return setProblem(PROBLEMS[result.reason])
+        const result = await window.ledger.accounts.update(
+          { id: account.id, ...fields },
+          confirmed,
+        )
+        if (!result.ok) {
+          if (result.reason === 'checked') {
+            return setQuestion({
+              checks: result.checks,
+              action: 'Save',
+              confirm: () => void save(true),
+            })
+          }
+          return setProblem(PROBLEMS[result.reason])
+        }
         await refresh()
       } else {
         const result = await window.ledger.accounts.create(fields)
@@ -129,9 +138,20 @@ export function AccountDialog({
     )
   }
 
+  if (question) {
+    return <CheckedQuestion {...question} onClose={() => setQuestion(null)} />
+  }
+
   return (
     <Dialog title={account ? 'Edit Account' : 'New Account'} onClose={onClose}>
-      <form className="form" onSubmit={save} noValidate>
+      <form
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+        noValidate
+      >
         <label>
           Name
           <input

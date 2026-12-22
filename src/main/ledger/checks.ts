@@ -2,7 +2,7 @@
 // of a day is the bank's, the bank's balance is kept with its day. Whether
 // the ledger still matches it is worked out from the ledger at every read,
 // so no way of writing to the ledger can hide a change to a checked balance.
-import type { Outcome, Results } from '../../shared/ipc'
+import type { Checked, Outcome, Results } from '../../shared/ipc'
 import type { AccountCheck, BalanceCheck } from '../../shared/ledger'
 import { shiftDays } from '../../shared/schedules'
 import type { Db } from '../vault/database'
@@ -92,6 +92,60 @@ export function checkBalance(
     keepCheck(db, { accountId: id, date, bankCents, ledgerCents }, today, null)
     return { ok: true, cents: ledgerCents }
   })()
+}
+
+/** What a change to the ledger gives, with the balances that matched the bank's before it and no longer do. */
+export function withBroken<R>(
+  db: Db,
+  change: () => R,
+): { result: R; broken: AccountCheck[] } {
+  const key = ({ accountId, date }: BalanceCheck) => `${accountId} ${date}`
+  const matched = new Set(listChecks(db).filter(matches).map(key))
+  const result = change()
+  const broken = listChecks(db).filter(
+    (check) => matched.has(key(check)) && !matches(check),
+  )
+  return { result, broken }
+}
+
+/** The latest of each account's checks, which come in date order. */
+export const latestOfEach = (checks: AccountCheck[]): AccountCheck[] => [
+  ...new Map(checks.map((check) => [check.accountId, check])).values(),
+]
+
+/** Thrown to take a change back; it never leaves `askFirst`. */
+class NotConfirmed extends Error {
+  readonly checks: AccountCheck[]
+  constructor(checks: AccountCheck[]) {
+    super('not confirmed')
+    this.checks = checks
+  }
+}
+
+/**
+ * Makes a change in one SQLite transaction, unless a balance that matched
+ * the bank's would no longer: then, until the user confirms it, nothing is
+ * changed and the answer names those balances. `excused` lets a balance go
+ * without asking.
+ */
+export function askFirst<R>(
+  db: Db,
+  confirmed: boolean | undefined,
+  change: () => R,
+  excused: (check: AccountCheck, result: R) => boolean = () => false,
+): R | Checked {
+  if (confirmed) return db.transaction(change)()
+  try {
+    return db.transaction(() => {
+      const { result, broken } = withBroken(db, change)
+      const checks = broken.filter((check) => !excused(check, result))
+      if (checks.length > 0) throw new NotConfirmed(latestOfEach(checks))
+      return result
+    })()
+  } catch (error) {
+    if (!(error instanceof NotConfirmed)) throw error
+    return { ok: false, reason: 'checked', checks: error.checks }
+  }
 }
 
 export function removeCheck(

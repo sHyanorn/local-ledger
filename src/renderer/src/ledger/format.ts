@@ -1,6 +1,10 @@
 import type { AutoBackupState } from '../../../shared/backup'
 import { isoDate } from '../../../shared/dates'
-import type { Account, BalanceCheck } from '../../../shared/ledger'
+import type {
+  Account,
+  AccountCheck,
+  BalanceCheck,
+} from '../../../shared/ledger'
 import { formatAmount, type Currency } from '../../../shared/money'
 
 const DATE = new Intl.DateTimeFormat('en-AU', {
@@ -116,3 +120,22 @@ export function checkedText({
   ].filter(Boolean)
   return parts.length > 0 ? parts.join(' ') : null
 }
+
+/** What a change would do to each balance that matches the bank's (D066). */
+export const changeText = (checks: AccountCheck[]): string =>
+  checks
+    .map((check) => {
+      const { bankCents, ledgerCents, currency, account } = check
+      const matching = balanceText(
+        { ...check, ledgerCents: bankCents },
+        currency,
+        account,
+      )
+      const difference = formatAmount(
+        Math.abs(ledgerCents - bankCents),
+        currency,
+      )
+      const side = ledgerCents > bankCents ? 'more' : 'less'
+      return `${matching} This change makes it ${difference} ${side}.`
+    })
+    .join(' ')

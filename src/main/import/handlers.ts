@@ -2,6 +2,7 @@
 // file comes from the system's open dialog, which the main process shows.
 import { fileLabel } from '../clean-text'
 import type { Handle } from '../dispatch'
+import { askFirst } from '../ledger/checks'
 import { readChosen } from '../read-file'
 import type { MainServices } from '../services'
 import type { Vault } from '../vault/vault'
@@ -56,5 +57,7 @@ export function handleImport(
     session.discard(id)
   })
   handle('import:batches', () => listBatches(db()))
-  handle('import:undo', ({ id }) => undoBatch(db(), id))
+  handle('import:undo', ({ id, confirmed }) =>
+    askFirst(db(), confirmed, () => undoBatch(db(), id)),
+  )
 }

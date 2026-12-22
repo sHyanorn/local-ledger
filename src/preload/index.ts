@@ -93,7 +93,8 @@ const api: LedgerApi = {
   accounts: {
     list: () => invoke('accounts:list', undefined),
     create: (fields) => invoke('accounts:create', fields),
-    update: (fields) => invoke('accounts:update', fields),
+    update: (fields, confirmed) =>
+      invoke('accounts:update', { ...fields, confirmed }),
     archive: (id, archived) => invoke('accounts:archive', { id, archived }),
     delete: (id) => invoke('accounts:delete', { id }),
     check: (id, date, bankCents) =>
@@ -114,21 +115,24 @@ const api: LedgerApi = {
         ...(after ? { after } : {}),
       }),
     totals: (filter) => invoke('transactions:totals', filter),
-    create: (fields) => invoke('transactions:create', fields),
-    update: (fields) => invoke('transactions:update', fields),
+    create: (fields, confirmed) =>
+      invoke('transactions:create', { ...fields, confirmed }),
+    update: (fields, confirmed) =>
+      invoke('transactions:update', { ...fields, confirmed }),
     setCategory: (id, categoryId) =>
       invoke('transactions:set-category', { id, categoryId }),
-    delete: (id) => invoke('transactions:delete', { id }),
+    delete: (id, confirmed) => invoke('transactions:delete', { id, confirmed }),
   },
   imports: {
     open: () => invoke('import:open', undefined),
     drop: (name, bytes) => invoke('import:drop', { name, bytes }),
     preview: (request) => invoke('import:preview', request),
-    commit: (request, selected, openings) =>
-      invoke('import:commit', { ...request, selected, openings }),
+    commit: (request, selected, openings, confirmed) =>
+      invoke('import:commit', { ...request, selected, openings, confirmed }),
     discard: (id) => invoke('import:discard', { id }),
     batches: () => invoke('import:batches', undefined),
-    undo: (batchId) => invoke('import:undo', { id: batchId }),
+    undo: (batchId, confirmed) =>
+      invoke('import:undo', { id: batchId, confirmed }),
   },
   rules: {
     list: () => invoke('rules:list', undefined),
@@ -185,8 +189,10 @@ const api: LedgerApi = {
   },
   schedules: {
     list: () => invoke('schedules:list', undefined),
-    create: (fields) => invoke('schedules:create', fields),
-    update: (fields) => invoke('schedules:update', fields),
+    create: (fields, confirmed) =>
+      invoke('schedules:create', { ...fields, confirmed }),
+    update: (fields, confirmed) =>
+      invoke('schedules:update', { ...fields, confirmed }),
     delete: (id) => invoke('schedules:delete', { id }),
     post: () => invoke('schedules:post', undefined),
   },

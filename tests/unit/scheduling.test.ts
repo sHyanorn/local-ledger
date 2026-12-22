@@ -38,6 +38,27 @@ describe('the notice after posting', () => {
   ])('for %i added and %i taken is %j', (added, taken, text) => {
     expect(postedText({ added, taken })).toBe(text)
   })
+
+  it('gives the difference of a balance checked before', () => {
+    expect(
+      postedText({
+        added: 1,
+        taken: 0,
+        checks: [
+          {
+            accountId: 1,
+            account: 'Fake Everyday',
+            currency: 'AUD',
+            date: '2026-07-22',
+            bankCents: 0,
+            ledgerCents: -5000,
+          },
+        ],
+      }),
+    ).toBe(
+      'Added 1 scheduled transaction. The balance of Fake Everyday on 22 July 2026 is -$50.00, $50.00 less than the bank’s.',
+    )
+  })
 })
 
 describe('the schedule list', () => {

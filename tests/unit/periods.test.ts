@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   balanceText,
+  changeText,
   checkedText,
   periodRange,
 } from '../../src/renderer/src/ledger/format'
@@ -85,6 +86,36 @@ describe('checkedText', () => {
     )
     expect(text(null, off)).toBe(
       'The balance on 31 May 2026 is $990.00, $10.00 less than the bank’s.',
+    )
+  })
+})
+
+describe('changeText', () => {
+  it('says what the change does to each account’s balance', () => {
+    const check = {
+      accountId: 1,
+      account: 'Fake Everyday',
+      currency: 'AUD',
+      date: '2026-05-31',
+      bankCents: 100000,
+      ledgerCents: 99000,
+    } as const
+    expect(changeText([check])).toBe(
+      'The balance of Fake Everyday on 31 May 2026 matches the bank’s: $1,000.00. This change makes it $10.00 less.',
+    )
+    expect(
+      changeText([
+        check,
+        {
+          ...check,
+          accountId: 2,
+          account: 'Fake Yuan',
+          currency: 'CNY',
+          ledgerCents: 100050,
+        },
+      ]),
+    ).toBe(
+      'The balance of Fake Everyday on 31 May 2026 matches the bank’s: $1,000.00. This change makes it $10.00 less. The balance of Fake Yuan on 31 May 2026 matches the bank’s: CNY\u00a01,000.00. This change makes it CNY\u00a00.50 more.',
     )
   })
 })

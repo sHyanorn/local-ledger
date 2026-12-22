@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { isoDate } from '../../../shared/dates'
 import type { ImportBatch } from '../../../shared/imports'
 import { Confirm } from '../components/Dialog'
+import { CheckedQuestion, type Question } from './CheckedQuestion'
 import { count, formatDate } from './format'
 import { useLedger } from './store'
 import { useLoaded } from './useLoaded'
@@ -14,11 +15,19 @@ export function ImportHistory() {
     [],
   )
   const [undoing, setUndoing] = useState<ImportBatch | null>(null)
+  const [question, setQuestion] = useState<Question | null>(null)
 
-  const undo = async (batch: ImportBatch) => {
+  const undo = async (batch: ImportBatch, confirmed = false) => {
     setUndoing(null)
     try {
-      await window.ledger.imports.undo(batch.id)
+      const result = await window.ledger.imports.undo(batch.id, confirmed)
+      if (!result.ok && result.reason === 'checked') {
+        setQuestion({
+          checks: result.checks,
+          action: 'Undo Import',
+          confirm: () => void undo(batch, true),
+        })
+      }
     } finally {
       // Reloading the ledger loads the list again.
       void refreshLedger()
@@ -58,6 +67,9 @@ export function ImportHistory() {
           onConfirm={() => void undo(undoing)}
           onCancel={() => setUndoing(null)}
         />
+      )}
+      {question && (
+        <CheckedQuestion {...question} onClose={() => setQuestion(null)} />
       )}
     </section>
   )

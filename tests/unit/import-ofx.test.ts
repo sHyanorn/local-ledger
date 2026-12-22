@@ -108,6 +108,7 @@ function importAsProposed(
   accounts: Record<string, number>,
   openings: number[] = [],
   statuses: readonly RowStatus[] = ['new'],
+  confirmed = false,
 ) {
   const { session, file, preview: shown, rows } = preview(data, accounts)
   const done = session.commit(db, {
@@ -116,13 +117,17 @@ function importAsProposed(
       .filter((row) => statuses.includes(row.status))
       .map((row) => row.index),
     openings,
+    confirmed,
   })
   return { rows, done }
 }
 
 /** Imports a file with its likely duplicates ticked, as for a second instalment. */
-const importTicked = (data: Uint8Array, accounts: Record<string, number>) =>
-  importAsProposed(data, accounts, [], ['new', 'possible'])
+const importTicked = (
+  data: Uint8Array,
+  accounts: Record<string, number>,
+  confirmed = false,
+) => importAsProposed(data, accounts, [], ['new', 'possible'], confirmed)
 
 const statement = (rows: string[]) =>
   [
@@ -686,7 +691,13 @@ describe('the balance check', () => {
       const text = sample(name)
         .toString('latin1')
         .replace(/<FITID>(2026053[01])/g, '<FITID>NEW$1')
-      const { rows, done } = importTicked(latin1(text), { '': everyday })
+      const accounts = { '': everyday }
+      // May was checked by its first import, so bringing the two in asks.
+      expect(importTicked(latin1(text), accounts).done).toMatchObject({
+        reason: 'checked',
+        checks: [check(everyday, '2026-05-31', 226875, 226875 - 640)],
+      })
+      const { rows, done } = importTicked(latin1(text), accounts, true)
       const again = rows
         .filter(([day, , , status]) => `${day}` < '2026-06' && status === 'new')
         .map(([day, cents]) => [day, cents])
