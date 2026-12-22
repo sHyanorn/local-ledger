@@ -208,6 +208,13 @@ for (const scheme of ['light', 'dark'] as const) {
         .nth(1)
         .hover()
       await scan(home, 'account, pointer on a transaction')
+      const selectAll = home.getByRole('checkbox', {
+        name: 'Select all matching transactions',
+      })
+      await selectAll.check()
+      await scan(home, 'account, all selected')
+      await home.getByRole('button', { name: 'Clear Selection' }).click()
+      await expect(selectAll).toBeFocused()
       await home.getByRole('button', { name: 'Add Transaction' }).click()
       const adding = home.getByRole('dialog', { name: 'New Transaction' })
       await adding.getByLabel('Amount').fill('100')

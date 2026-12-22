@@ -120,6 +120,7 @@
 - [x] The transaction search also finds amounts: 75.85 finds both signs and -75.85 money out (D018)
 - [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)
 - [x] A new vault starts with 16 common categories (D070)
+- [x] Select many transactions in the list, or all that match the filter, and set their category at once, with Undo; split transactions and transfers keep theirs (D071)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

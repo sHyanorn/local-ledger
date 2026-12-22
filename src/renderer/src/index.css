@@ -555,7 +555,7 @@ button.icon:hover {
 
 .tr {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr) 210px 120px;
+  grid-template-columns: 16px 104px minmax(0, 1fr) 210px 120px;
   align-items: center;
   gap: 12px;
   /* A fixed height, so the estimate below is exact on every platform and
@@ -570,7 +570,7 @@ button.icon:hover {
 }
 
 .tr.with-account {
-  grid-template-columns: 104px minmax(0, 1fr) 210px 120px 120px;
+  grid-template-columns: 16px 104px minmax(0, 1fr) 210px 120px 120px;
 }
 
 .tr.head {
@@ -583,6 +583,10 @@ button.icon:hover {
 
 .rows .tr:hover {
   background: var(--hover);
+}
+
+.rows .tr.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .tr .date {
@@ -826,8 +830,14 @@ select.inline:focus {
   opacity: 0.5;
 }
 
-.tr.preview input[type='checkbox'] {
+.tr input[type='checkbox'] {
+  display: block;
   margin: 0;
+}
+
+/* Room for the focus ring. */
+.tr > span:has(> input[type='checkbox']) {
+  overflow: visible;
 }
 
 .import-errors {
@@ -888,6 +898,19 @@ select.inline:focus {
 .suggestion p {
   flex: 1;
   min-width: 0;
+}
+
+/* In a narrow window the count keeps a line of its own. */
+.suggestion.selection {
+  flex-wrap: wrap;
+}
+
+.suggestion.selection p {
+  flex-basis: 110px;
+}
+
+.suggestion.selection button {
+  white-space: nowrap;
 }
 
 /* Transfers */

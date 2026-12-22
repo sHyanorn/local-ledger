@@ -103,6 +103,8 @@ const payloads: { [C in Refusing]: Payload<C> } = {
   'transactions:create': transaction,
   'transactions:update': { ...transaction, id: 1 },
   'transactions:set-category': { id: 1, categoryId: null },
+  'transactions:categorize': { selection: { ids: [1] }, categoryId: null },
+  'transactions:undo-categorize': { change: 1 },
   'transactions:delete': { id: 1 },
   'import:open': undefined,
   'import:drop': { name: 'fake.csv', bytes: new Uint8Array(3) },

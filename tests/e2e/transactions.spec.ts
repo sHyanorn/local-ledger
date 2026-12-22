@@ -318,6 +318,90 @@ test('a transaction is split by keyboard, listed by each line, and made whole ag
   await expect(added.locator('.amount')).toHaveText('-$100.00')
 })
 
+test('many transactions are given a category at once, those not loaded too, and put back', async ({
+  home,
+  ledger,
+}) => {
+  const all = ledger.transactions
+  const header = home.getByRole('checkbox', {
+    name: 'Select all matching transactions',
+  })
+  const bar = home.getByRole('region', { name: 'Selection' })
+  const done = home.getByRole('region', { name: 'Category change' })
+  const uncategorized = `${n(all.filter(needsCategory).length)} transactions`
+  const filter = home.getByLabel('Category', { exact: true })
+  await expect(bar).toHaveCount(0)
+
+  // All that match, of which the list has loaded only the first 200.
+  await expect(totals(home)).toContainText(`${n(all.length)} transactions`)
+  await header.click()
+  await expect(bar).toContainText(`${n(all.length)} selected`)
+  await rows(home).nth(3).getByRole('checkbox').click()
+  await expect(bar).toContainText(`${n(all.length - 1)} selected`)
+  await expect(header).toBeChecked({ indeterminate: true })
+  await rows(home).nth(3).getByRole('checkbox').click()
+  await expect(header).toBeChecked()
+  const set = bar.getByRole('button', { name: 'Set Category' })
+  await expect(set).toBeDisabled()
+  await bar
+    .getByLabel('Category for the selection')
+    .selectOption({ label: 'Travel' })
+  await set.click()
+  await expect(done).toContainText(/^[\d,]+ transactions set to Travel\./)
+  await expect(bar).toHaveCount(0)
+  await filter.selectOption({ label: 'Travel' })
+  await expect(totals(home)).not.toContainText(uncategorized)
+  await filter.selectOption('none')
+  await expect(home.getByText('No matching transactions')).toBeVisible()
+
+  await done.getByRole('button', { name: 'Undo' }).click()
+  await expect(done).toContainText(/^[\d,]+ transactions put back\.×?$/)
+  await expect(totals(home)).toContainText(uncategorized)
+  await expect(header).toBeFocused()
+})
+
+test('rows are selected by keyboard, a range with Shift, and another filter starts with none', async ({
+  home,
+}) => {
+  const box = (at: number) => rows(home).nth(at).getByRole('checkbox')
+  const header = home.getByRole('checkbox', {
+    name: 'Select all matching transactions',
+  })
+  const bar = home.getByRole('region', { name: 'Selection' })
+  await expect(box(0)).toHaveAccessibleName(/^Select .+, \d+ \w+ \d{4}, .+\d$/)
+  await box(1).focus()
+  await home.keyboard.press('Space')
+  await expect(bar).toContainText('1 selected')
+  await box(4).focus()
+  await home.keyboard.press('Shift+Space')
+  await expect(bar).toContainText('4 selected')
+  await box(0).click({ modifiers: ['Shift'] })
+  await expect(bar).toContainText('5 selected')
+  // The bar keeps its count and buttons in view in the smallest window.
+  await home.setViewportSize({ width: 640, height: 480 })
+  expect(
+    await bar.evaluate((node) => node.scrollWidth - node.clientWidth),
+  ).toBeLessThanOrEqual(0)
+  await home.setViewportSize({ width: 1100, height: 720 })
+  // Two quick clicks on a box do not open the transaction.
+  await box(6).dblclick()
+  await expect(home.getByRole('dialog')).toHaveCount(0)
+  await expect(bar).toContainText('5 selected')
+
+  await home.keyboard.press('Escape')
+  await expect(bar).toHaveCount(0)
+  await expect(header).toBeFocused()
+
+  const period = home.getByLabel('Period')
+  await box(0).check()
+  await period.selectOption('this-year')
+  await expect(bar).toHaveCount(0)
+  // Nor does the first filter bring its selection back.
+  await period.selectOption('all')
+  await expect(box(0)).toBeEnabled()
+  await expect(bar).toHaveCount(0)
+})
+
 test('the split dialog fits the smallest window without scrolling sideways', async ({
   app,
   home,

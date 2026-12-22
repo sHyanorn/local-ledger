@@ -60,6 +60,8 @@ const DOES_NOT_ASK: Record<Exclude<Channel, (typeof ASKS)[number]>, string> = {
   'categories:update': NO_AMOUNTS,
   'categories:delete': NO_AMOUNTS,
   'transactions:set-category': NO_AMOUNTS,
+  'transactions:categorize': NO_AMOUNTS,
+  'transactions:undo-categorize': NO_AMOUNTS,
   'rules:create': NO_AMOUNTS,
   'rules:update': NO_AMOUNTS,
   'rules:delete': NO_AMOUNTS,

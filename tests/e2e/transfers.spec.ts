@@ -29,7 +29,7 @@ ledgerTest(
     )
 
     // Split pairs are not offered again; pairing by hand still works.
-    await row.getByRole('cell').nth(1).getByRole('button').click()
+    await row.getByRole('cell').nth(2).getByRole('button').click()
     await dialog.getByRole('button', { name: 'Pair as Transfer…' }).click()
     await dialog.getByRole('button', { name: 'Pair', exact: true }).click()
     await expect(

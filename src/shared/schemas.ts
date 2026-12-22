@@ -123,6 +123,19 @@ export const transactionFilter = z.strictObject({
   text: text(SEARCH_MAX).optional(),
 })
 
+const manyIds = z.array(id).max(1_000_000)
+
+/** Transactions picked one by one, or all that match a filter but some. */
+export const transactionSelection = z.union([
+  z.strictObject({ ids: manyIds.min(1) }),
+  z.strictObject({ filter: transactionFilter, except: manyIds }),
+])
+
+export const categoryChange = z.strictObject({
+  selection: transactionSelection,
+  categoryId: id.nullable(),
+})
+
 const transactionCursor = z.strictObject({ date, id })
 
 const column = z
@@ -186,6 +199,7 @@ export const schemas = {
     .extend({ id, confirmed })
     .refine(splitsAmount),
   transactionCategory: z.strictObject({ id, categoryId: id.nullable() }),
+  transactionUndoCategorize: z.strictObject({ change: id }),
   importPreview: importRequest,
   importCommit: importRequest.extend({
     /** The indexes of the preview rows to import. */
@@ -250,6 +264,8 @@ export type TransactionFields = z.infer<typeof transactionObject>
 export type ScheduleFields = z.infer<typeof scheduleObject>
 export type SplitLine = z.infer<typeof splitLine>
 export type TransactionFilter = z.infer<typeof transactionFilter>
+export type TransactionSelection = z.infer<typeof transactionSelection>
+export type CategoryChange = z.infer<typeof categoryChange>
 export type TransactionCursor = z.infer<typeof transactionCursor>
 export type AmountColumns = z.infer<typeof amountColumns>
 export type Mapping = z.infer<typeof mapping>

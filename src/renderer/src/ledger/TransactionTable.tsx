@@ -1,8 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react'
 import type { Transaction } from '../../../shared/ledger'
 import { formatAmount } from '../../../shared/money'
 import { CategoryOptions } from './CategoryOptions'
 import { formatDate } from './format'
+import { isSelected, type Selection } from './selecting'
 import { categoryName, useLedger } from './store'
 
 export function TransactionTable({
@@ -15,6 +24,13 @@ export function TransactionTable({
   onRetry,
   onEdit,
   onCategory,
+  selection,
+  whole,
+  selectable,
+  selectAll,
+  onSelect,
+  onSelectAll,
+  onKeyDown,
 }: {
   rows: Transaction[]
   showAccount: boolean
@@ -26,6 +42,16 @@ export function TransactionTable({
   onRetry: () => void
   onEdit: (row: Transaction) => void
   onCategory: (row: Transaction, value: string) => void
+  selection: Selection
+  /** Whether all that match are selected. */
+  whole: boolean
+  /** False while the rows are not yet those of the filter. */
+  selectable: boolean
+  selectAll: RefObject<HTMLInputElement | null>
+  /** With `range`, also the rows from the last one selected to this. */
+  onSelect: (id: number, on: boolean, range: boolean) => void
+  onSelectAll: () => void
+  onKeyDown: (event: KeyboardEvent) => void
 }) {
   const list = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
@@ -33,6 +59,23 @@ export function TransactionTable({
   useEffect(() => {
     more$.current = onMore
   })
+
+  // The same functions at every render, so that selecting a row draws only
+  // that row again, however many are loaded.
+  const latest = useRef({ onEdit, onCategory, onSelect })
+  useEffect(() => {
+    latest.current = { onEdit, onCategory, onSelect }
+  })
+  const edit = useCallback((row: Transaction) => latest.current.onEdit(row), [])
+  const setCategory = useCallback(
+    (row: Transaction, value: string) => latest.current.onCategory(row, value),
+    [],
+  )
+  const select = useCallback(
+    (id: number, on: boolean, range: boolean) =>
+      latest.current.onSelect(id, on, range),
+    [],
+  )
 
   // The next page loads as the end of the list comes within 400 pixels of
   // view. The list scrolls, so it is the root that margin applies to. The
@@ -51,11 +94,26 @@ export function TransactionTable({
   }, [more, failed, rows.length])
 
   return (
-    <div className="table" role="table" aria-label="Transactions">
+    <div
+      className="table"
+      role="table"
+      aria-label="Transactions"
+      onKeyDown={onKeyDown}
+    >
       <div
         className={`tr head${showAccount ? ' with-account' : ''}`}
         role="row"
       >
+        <span role="columnheader">
+          <input
+            ref={selectAll}
+            type="checkbox"
+            aria-label="Select all matching transactions"
+            checked={whole}
+            disabled={!selectable}
+            onChange={onSelectAll}
+          />
+        </span>
         <span role="columnheader">Date</span>
         <span role="columnheader">Description</span>
         <span role="columnheader">Category</span>
@@ -66,41 +124,17 @@ export function TransactionTable({
       </div>
       <div ref={list} role="rowgroup" className="rows">
         {rows.map((row) => (
-          <div
+          <TransactionRow
             key={row.id}
-            role="row"
-            className={`tr${showAccount ? ' with-account' : ''}`}
-            onDoubleClick={() => onEdit(row)}
-          >
-            <span role="cell" className="date">
-              {formatDate(row.date)}
-            </span>
-            <span role="cell" className="description">
-              <button
-                type="button"
-                className="link"
-                title={row.notes || undefined}
-                onClick={() => onEdit(row)}
-              >
-                {row.description}
-              </button>
-            </span>
-            <span role="cell">
-              <CategoryCell row={row} onChange={onCategory} onOpen={onEdit} />
-            </span>
-            {showAccount && (
-              <span role="cell" className="muted">
-                {names.get(row.accountId)}
-              </span>
-            )}
-            {/* With a category filter, a split row shows its part there. */}
-            <span
-              role="cell"
-              className={`amount${(row.categoryCents ?? row.amountCents) > 0 ? ' positive' : ''}`}
-            >
-              {formatAmount(row.categoryCents ?? row.amountCents, row.currency)}
-            </span>
-          </div>
+            row={row}
+            account={showAccount ? names.get(row.accountId) : undefined}
+            showAccount={showAccount}
+            selected={isSelected(selection, row.id)}
+            selectable={selectable}
+            onSelect={select}
+            onEdit={edit}
+            onCategory={setCategory}
+          />
         ))}
         {failed && rows.length > 0 && (
           <p className="load-failed" role="alert">
@@ -115,6 +149,77 @@ export function TransactionTable({
     </div>
   )
 }
+
+const TransactionRow = memo(function TransactionRow({
+  row,
+  account,
+  showAccount,
+  selected,
+  selectable,
+  onSelect,
+  onEdit,
+  onCategory,
+}: {
+  row: Transaction
+  account: string | undefined
+  showAccount: boolean
+  selected: boolean
+  selectable: boolean
+  onSelect: (id: number, on: boolean, range: boolean) => void
+  onEdit: (row: Transaction) => void
+  onCategory: (row: Transaction, value: string) => void
+}) {
+  // With a category filter, a split row shows its part there.
+  const cents = row.categoryCents ?? row.amountCents
+  const amount = formatAmount(cents, row.currency)
+  return (
+    <div
+      role="row"
+      className={`tr${showAccount ? ' with-account' : ''}${selected ? ' selected' : ''}`}
+      onDoubleClick={() => onEdit(row)}
+    >
+      <span role="cell" onDoubleClick={(event) => event.stopPropagation()}>
+        <input
+          type="checkbox"
+          aria-label={`Select ${row.description}, ${formatDate(row.date)}, ${amount}`}
+          checked={selected}
+          disabled={!selectable}
+          onChange={(event) =>
+            onSelect(
+              row.id,
+              event.target.checked,
+              (event.nativeEvent as MouseEvent).shiftKey,
+            )
+          }
+        />
+      </span>
+      <span role="cell" className="date">
+        {formatDate(row.date)}
+      </span>
+      <span role="cell" className="description">
+        <button
+          type="button"
+          className="link"
+          title={row.notes || undefined}
+          onClick={() => onEdit(row)}
+        >
+          {row.description}
+        </button>
+      </span>
+      <span role="cell">
+        <CategoryCell row={row} onChange={onCategory} onOpen={onEdit} />
+      </span>
+      {showAccount && (
+        <span role="cell" className="muted">
+          {account}
+        </span>
+      )}
+      <span role="cell" className={`amount${cents > 0 ? ' positive' : ''}`}>
+        {amount}
+      </span>
+    </div>
+  )
+})
 
 /**
  * The row's category as text; a click turns it into a picker. A select in

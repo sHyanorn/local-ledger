@@ -6,6 +6,7 @@ import {
   accountFields,
   categoryFields,
   schemas,
+  categoryChange,
   transactionFilter,
 } from './schemas'
 import {
@@ -100,6 +101,8 @@ export const channels = {
   'transactions:create': schemas.transactionCreate,
   'transactions:update': schemas.transactionUpdate,
   'transactions:set-category': schemas.transactionCategory,
+  'transactions:categorize': categoryChange,
+  'transactions:undo-categorize': schemas.transactionUndoCategorize,
   'transactions:delete': schemas.confirmedId,
   'import:open': z.undefined(),
   'import:drop': z.strictObject({
@@ -238,6 +241,13 @@ export interface Results {
   'transactions:create': Created<'not-found'> | Checked
   'transactions:update': Outcome<'not-found'> | Checked
   'transactions:set-category': Outcome<'not-found'>
+  /** With the number that undoes it, or null when nothing changed. */
+  'transactions:categorize':
+    | { ok: true; change: number | null; changed: number; left: number }
+    | { ok: false; reason: 'not-found' }
+  'transactions:undo-categorize':
+    | { ok: true; restored: number; kept: number }
+    | { ok: false; reason: 'not-found' }
   'transactions:delete': Outcome<'not-found'> | Checked
   'import:open':
     | { ok: true; file: ImportFile }

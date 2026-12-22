@@ -13,6 +13,7 @@ import type {
   TransactionCursor,
   TransactionFields,
   TransactionFilter,
+  TransactionSelection,
 } from './ledger'
 
 type Updated<T> = T & { id: number }
@@ -127,6 +128,18 @@ export interface LedgerApi {
       id: number,
       categoryId: number | null,
     ): Promise<Results['transactions:set-category']>
+    /**
+     * Gives many transactions a category, or none, but for split ones and
+     * transfers, which `left` counts.
+     */
+    categorize(
+      selection: TransactionSelection,
+      categoryId: number | null,
+    ): Promise<Results['transactions:categorize']>
+    /** Puts back what the last `categorize` replaced, but for later changes, which `kept` counts. */
+    undoCategorize(
+      change: number,
+    ): Promise<Results['transactions:undo-categorize']>
     delete(
       id: number,
       confirmed?: boolean,

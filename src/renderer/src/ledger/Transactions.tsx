@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { NoticeBar } from '../components/NoticeBar'
 import { isIsoDate } from '../../../shared/dates'
 import { SEARCH_MAX } from '../../../shared/ledger'
@@ -17,7 +17,20 @@ import { checkedText, count, periodRange, PERIODS } from './format'
 import { chooseImportFile } from './importing'
 import type { Period } from './format'
 import { RuleSuggestionBar } from './RuleSuggestionBar'
-import { useLedger } from './store'
+import {
+  ALL,
+  between,
+  changedText,
+  matchingCount,
+  NONE,
+  select,
+  selectedCount,
+  toRequest,
+  undoneText,
+  type Selection,
+} from './selecting'
+import { ChangeBar, SelectionBar } from './SelectionBar'
+import { categoryName, useLedger } from './store'
 import { TransactionDialog } from './TransactionDialog'
 import { useTransactions } from './useTransactions'
 import { TransactionTable } from './TransactionTable'
@@ -29,6 +42,7 @@ const DATE_MAX = '2999-12-31'
 
 export function Transactions({ accountId }: { accountId: number | null }) {
   const accounts = useLedger((store) => store.accounts)
+  const categories = useLedger((store) => store.categories)
   const refreshLedger = useLedger((store) => store.refresh)
   const show = useLedger((store) => store.show)
   const [importProblem, setImportProblem] = useState('')
@@ -95,6 +109,58 @@ export function Transactions({ accountId }: { accountId: number | null }) {
   const checked = account ? checkedText(account) : null
 
   const list = useTransactions(filter)
+  // A selection is of one filter: another starts with none.
+  const filterKey = JSON.stringify(filter)
+  const [picked, setPicked] = useState({ key: filterKey, selection: NONE })
+  if (picked.key !== filterKey) setPicked({ key: filterKey, selection: NONE })
+  const { selection } = picked
+  const [change, setChange] = useState<{
+    message: string
+    undo: number | null
+  } | null>(null)
+  const [changeProblem, setChangeProblem] = useState('')
+  const [changing, setChanging] = useState(false)
+  const lastPicked = useRef<number | null>(null)
+  const selectAll = useRef<HTMLInputElement>(null)
+  const matching = matchingCount(list.totals)
+  const selected = selectedCount(selection, matching)
+  const whole = selected > 0 && selected === matching
+  const some = selected > 0 && !whole
+  useEffect(() => {
+    if (selectAll.current) selectAll.current.indeterminate = some
+  }, [some])
+  const setSelection = (next: Selection) => {
+    // All but every one is none, also once more transactions match.
+    const none = selectedCount(next, matching) === 0
+    setPicked({ key: filterKey, selection: none ? NONE : next })
+    setChangeProblem('')
+  }
+  const clearSelection = () => {
+    setSelection(NONE)
+    lastPicked.current = null
+  }
+  const leaveSelection = () => {
+    clearSelection()
+    selectAll.current?.focus()
+  }
+  const selectRow = (id: number, on: boolean, range: boolean) => {
+    const ids = range
+      ? between(
+          list.rows.map((row) => row.id),
+          lastPicked.current,
+          id,
+        )
+      : [id]
+    setSelection(select(selection, ids, on))
+    lastPicked.current = id
+  }
+  const escapeSelection = (event: KeyboardEvent) => {
+    // A picker open in a row closes on Escape by itself.
+    if (event.key !== 'Escape' || event.defaultPrevented || selected === 0)
+      return
+    event.preventDefault()
+    leaveSelection()
+  }
   const narrowed = Object.keys(filter).some((key) => key !== 'accountId')
   const names = useMemo(
     () => new Map(accounts.map((option) => [option.id, option.name])),
@@ -103,6 +169,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
 
   // After a change the list and the sidebar load again, keeping the place.
   const saved = () => {
+    clearSelection()
     void list.refresh()
     void refreshLedger()
   }
@@ -116,6 +183,53 @@ export function Transactions({ accountId }: { accountId: number | null }) {
       if (asked === suggestion$.current) setSuggestion(value)
     }
     window.ledger.rules.suggest(id).then(answer, () => answer(null))
+  }
+
+  const setSelected = async (categoryId: number | null) => {
+    if (changing) return
+    setChanging(true)
+    try {
+      const result = await window.ledger.transactions.categorize(
+        toRequest(selection, filter),
+        categoryId,
+      )
+      if (!result.ok) {
+        setChangeProblem('The category no longer exists.')
+        return
+      }
+      setChange({
+        message: changedText(
+          result,
+          categoryName(categories, categoryId) ?? 'Uncategorized',
+        ),
+        undo: result.change,
+      })
+      // A rule offered before was for one of the transactions of then.
+      suggestion$.current++
+      setSuggestion(null)
+      saved()
+      if (result.change === null) selectAll.current?.focus()
+    } catch {
+      setChangeProblem('The categories could not be changed.')
+    } finally {
+      setChanging(false)
+    }
+  }
+
+  const undoChange = async (undo: number) => {
+    try {
+      const result = await window.ledger.transactions.undoCategorize(undo)
+      setChange({
+        message: result.ok
+          ? undoneText(result)
+          : 'The change can no longer be undone.',
+        undo: null,
+      })
+      saved()
+      selectAll.current?.focus()
+    } catch {
+      setChange({ message: 'The categories could not be changed.', undo })
+    }
   }
 
   const startImport = async () => {
@@ -140,6 +254,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
       if (result.ok && filter.category === undefined) {
         list.replace({ ...row, categoryId })
       } else {
+        clearSelection()
         void list.refresh()
       }
       if (result.ok && categoryId !== null) suggestFor(row.id)
@@ -264,6 +379,13 @@ export function Transactions({ accountId }: { accountId: number | null }) {
         onRetry={list.retry}
         onEdit={(transaction) => setEditing({ transaction })}
         onCategory={(row, value) => void recategorize(row, value)}
+        selection={selection}
+        whole={whole}
+        selectable={list.current}
+        selectAll={selectAll}
+        onSelect={selectRow}
+        onSelectAll={() => setSelection(whole || matching === 0 ? NONE : ALL)}
+        onKeyDown={escapeSelection}
       />
       {!list.loading && list.rows.length === 0 && (
         <p className="empty">
@@ -286,7 +408,29 @@ export function Transactions({ accountId }: { accountId: number | null }) {
           onClose={() => setEditing(null)}
         />
       )}
+      {selected > 0 && (
+        <SelectionBar
+          count={selected}
+          ready={list.settled && !changing}
+          problem={changeProblem}
+          onSet={(categoryId) => void setSelected(categoryId)}
+          onClear={leaveSelection}
+          onKeyDown={escapeSelection}
+        />
+      )}
       <div aria-live="polite">
+        {change && (
+          <ChangeBar
+            key={change.undo}
+            message={change.message}
+            onUndo={
+              change.undo === null
+                ? null
+                : () => void undoChange(change.undo ?? 0)
+            }
+            onDismiss={() => setChange(null)}
+          />
+        )}
         <NoticeBar message={notice} onDismiss={() => setNotice(null)} />
         {suggestion && (
           <RuleSuggestionBar
@@ -325,7 +469,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
 
 /** "1,204 transactions · $12,345.67 · CNY 1,383.14": each currency on its own. */
 function totalsText(totals: CurrencyTotal[]) {
-  const transactions = totals.reduce((sum, total) => sum + total.count, 0)
+  const transactions = matchingCount(totals)
   if (transactions === 0) return ''
   return [
     count(transactions, 'transaction'),

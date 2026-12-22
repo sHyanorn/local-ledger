@@ -73,7 +73,8 @@ function categoryPart(filter: TransactionFilter): {
   }
 }
 
-function where(
+/** The WHERE clause, on transactions as `t`, of those that match the filter. */
+export function matching(
   filter: TransactionFilter,
   after?: TransactionCursor,
 ): { sql: string; params: unknown[] } {
@@ -132,7 +133,7 @@ export function pageTransactions(
     limit,
   }: { filter: TransactionFilter; after?: TransactionCursor; limit: number },
 ): TransactionPage {
-  const { sql, params } = where(filter, after)
+  const { sql, params } = matching(filter, after)
   const part = categoryPart(filter)
   const categoryCents =
     filter.category === undefined ? '' : `, ${part.sql} AS categoryCents`
@@ -203,7 +204,7 @@ export function totalTransactions(
   db: Db,
   filter: TransactionFilter,
 ): CurrencyTotal[] {
-  const { sql, params } = where(filter)
+  const { sql, params } = matching(filter)
   const part = categoryPart(filter)
   return db
     .prepare(

@@ -11,11 +11,13 @@ import type {
 
 export type {
   AccountFields,
+  CategoryChange,
   CategoryFields,
   SplitLine,
   TransactionCursor,
   TransactionFields,
   TransactionFilter,
+  TransactionSelection,
 } from './schemas'
 
 export const ACCOUNT_TYPES = ['bank', 'savings', 'credit', 'cash'] as const

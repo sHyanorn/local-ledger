@@ -121,6 +121,10 @@ const api: LedgerApi = {
       invoke('transactions:update', { ...fields, confirmed }),
     setCategory: (id, categoryId) =>
       invoke('transactions:set-category', { id, categoryId }),
+    categorize: (selection, categoryId) =>
+      invoke('transactions:categorize', { selection, categoryId }),
+    undoCategorize: (change) =>
+      invoke('transactions:undo-categorize', { change }),
     delete: (id, confirmed) => invoke('transactions:delete', { id, confirmed }),
   },
   imports: {

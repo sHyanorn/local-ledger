@@ -11,6 +11,7 @@ import {
   listAccounts,
   updateAccount,
 } from './accounts'
+import { categorize, undoCategorize } from './bulk-category'
 import { monthBudgets, setBudget } from './budgets'
 import {
   askFirst,
@@ -96,6 +97,8 @@ export function handleLedger(
   handle('transactions:set-category', ({ id, categoryId }) =>
     setTransactionCategory(db(), id, categoryId),
   )
+  handle('transactions:categorize', (change) => categorize(db(), change))
+  handle('transactions:undo-categorize', (undo) => undoCategorize(db(), undo))
   handle('transactions:delete', ({ id, confirmed }) =>
     askFirst(db(), confirmed, () => deleteTransaction(db(), id)),
   )

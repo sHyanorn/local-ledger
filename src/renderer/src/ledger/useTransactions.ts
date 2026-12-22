@@ -28,6 +28,8 @@ export function useTransactions(filter: TransactionFilter) {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [paging, setPaging] = useState(false)
   const [pageFailed, setPageFailed] = useState(false)
+  // Loading again after a change: the totals may be of before it.
+  const [stale, setStale] = useState(false)
   const generation = useRef(0)
 
   useEffect(() => {
@@ -36,6 +38,7 @@ export function useTransactions(filter: TransactionFilter) {
       if (id !== generation.current) return
       setLoaded(result)
       setPageFailed(false)
+      setStale(false)
     })
   }, [key])
 
@@ -48,10 +51,12 @@ export function useTransactions(filter: TransactionFilter) {
    */
   const refresh = useCallback(async () => {
     const id = ++generation.current
+    setStale(true)
     const result = await fetchRows(key, Math.max(shown, PAGE))
     if (id !== generation.current) return
     setLoaded(result)
     setPageFailed(false)
+    setStale(false)
   }, [key, shown])
 
   const loadMore = useCallback(async () => {
@@ -94,6 +99,10 @@ export function useTransactions(filter: TransactionFilter) {
   return {
     rows: loaded?.rows ?? [],
     totals: loaded?.totals ?? [],
+    /** Whether the rows are of this filter, not the one before. */
+    current: Boolean(current),
+    /** Whether the totals are of this filter and of now. */
+    settled: Boolean(current) && !stale,
     more: Boolean(current?.next),
     loading: !current || paging,
     failed: current?.failed ?? false,
