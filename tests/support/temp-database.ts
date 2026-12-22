@@ -37,6 +37,8 @@ export function tempDatabase(prefix: string): TempDatabase {
   const file = join(dir, 'ledger.db')
   writeFileSync(file, empty)
   const db = openDatabase(file, KEY)
+  // Nothing outlives the test, so its writes need not reach the disk.
+  db.pragma('synchronous = OFF')
   return {
     db,
     dispose: () => {
