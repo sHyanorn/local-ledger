@@ -42,8 +42,9 @@ interface Kept {
  * the next, whose undo then puts it back.
  *
  * When some of the import's transactions stay, there is still a balance
- * before them: the one it set plus its transactions that go from before the
- * first that stays. The import that takes them over takes over this row too.
+ * before them: the one it set plus its transactions that go from the days up
+ * to the first that stays; one of that same day came before the later file's
+ * start, or the file would hold it. The import that takes them over takes over this row too.
  * What later rows of the chain brought in is left out of that, since the
  * balance counts only once those imports are undone (D068).
  */
@@ -75,7 +76,7 @@ function putBackOpenings(db: Db, id: number, kept: readonly Kept[]): void {
   const going = db
     .prepare<[number, number, string], number>(
       `SELECT ifnull(sum(amount_cents), 0) FROM transactions
-       WHERE import_batch_id = ? AND account_id = ? AND date < ?`,
+       WHERE import_batch_id = ? AND account_id = ? AND date <= ?`,
     )
     .pluck()
   const accounts = db

@@ -255,6 +255,26 @@ describe('undoing an import whose transactions a later one also held', () => {
     expect(opening()).toBe(0)
   })
 
+  it('takes in those of the first day that stays which the later file does not hold', () => {
+    const first = imported(
+      csv(100000, [
+        [2, -5000],
+        [14, -2000],
+        [14, -1000],
+      ]),
+    )
+    // The later file starts within 14 March.
+    imported(
+      csv(93000, [
+        [14, -1000],
+        [30, -4000],
+      ]),
+    )
+    expect(undo(first)).toBe(true)
+    expect(opening()).toBe(93000)
+    expect(last()).toBe(88000)
+  })
+
   it('keeps an older import’s, and undoing that one puts back the balance before those that stay', () => {
     const first = imported(file(10, 20))
     imported(file(1, 9))
