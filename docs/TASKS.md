@@ -115,6 +115,7 @@
 - [x] plist, which writes the macOS app's Info.plist at build time, held at 5.1.2 by an override for a published advisory (D011)
 - [x] A balance that matches the bank's is kept: the account's page says to which day it is checked, or how far its latest check is off, and adding, editing or deleting a transaction asks first when it would move a checked balance; D066 says which other changes ask
 - [x] A rule also matches the payee without its numbers, so one is offered for a payee such as WOOLWORTHS 1111 NEWTOWN and matches its other stores; existing rules may match more rows of the next import, and no category already set changes (D067)
+- [x] An older file imported after a newer one offers its opening balance in place of the one the newer import set, so both orders end at the same balance; one the user typed is never replaced (D068)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)

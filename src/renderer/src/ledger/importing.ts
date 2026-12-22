@@ -82,7 +82,7 @@ export function balancesAfter(
   selected: ReadonlySet<number>,
   openings: ReadonlySet<number>,
 ): BalanceCheck[] {
-  return balances.map(({ openingCents, ...check }) => ({
+  return balances.map(({ openingCents, replacesCents = 0, ...check }) => ({
     ...check,
     ledgerCents: rows.reduce(
       (cents, row) =>
@@ -92,7 +92,9 @@ export function balancesAfter(
           ? cents + row.amountCents
           : cents,
       check.ledgerCents +
-        (openings.has(check.accountId) ? (openingCents ?? 0) : 0),
+        (openings.has(check.accountId)
+          ? (openingCents ?? 0) - replacesCents
+          : 0),
     ),
   }))
 }

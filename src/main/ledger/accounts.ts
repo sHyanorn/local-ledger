@@ -53,7 +53,8 @@ export function createAccount(
 /**
  * The currency can change only while the account has no transactions,
  * since it would change what their amounts mean. Its balance checks, in the
- * old currency, go.
+ * old currency, go. An opening balance the user changes is no longer an
+ * import's, so no import or undo replaces it (D068).
  */
 export function updateAccount(
   db: Db,
@@ -62,11 +63,13 @@ export function updateAccount(
   return db.transaction((): ReturnType<typeof updateAccount> => {
     const current = db
       .prepare(
-        `SELECT a.currency, count(t.id) AS used
+        `SELECT a.currency, a.opening_balance_cents AS openingCents,
+           count(t.id) AS used
          FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id
          WHERE a.id = ? GROUP BY a.id`,
       )
-      .get(id) as { currency: string; used: number } | undefined
+      .get(id) as
+      { currency: string; openingCents: number; used: number } | undefined
     if (!current) return { ok: false, reason: 'not-found' }
     if (current.currency !== fields.currency && current.used > 0) {
       return { ok: false, reason: 'currency-in-use' }
@@ -79,6 +82,9 @@ export function updateAccount(
       ).run({ id, ...fields })
       if (current.currency !== fields.currency) {
         db.prepare('DELETE FROM balance_checks WHERE account_id = ?').run(id)
+      }
+      if (current.openingCents !== fields.openingBalanceCents) {
+        db.prepare('DELETE FROM import_openings WHERE account_id = ?').run(id)
       }
       return { ok: true }
     })

@@ -367,7 +367,8 @@ export function ImportView({
             const currency = currencies.get(check.accountId) ?? 'AUD'
             const name =
               single.length > 1 ? names.get(check.accountId) : undefined
-            const openingCents = preview?.balances[at]?.openingCents ?? null
+            const { openingCents = null, replacesCents } =
+              preview?.balances[at] ?? {}
             return (
               <Fragment key={check.accountId}>
                 <p aria-live="polite">{balanceText(check, currency, name)}</p>
@@ -383,7 +384,7 @@ export function ImportView({
                         setOpenings(next)
                       }}
                     />
-                    {`Set the opening balance${name ? ` of ${name}` : ''} to ${formatAmount(openingCents, currency)} so the balance matches the bank’s`}
+                    {`${replacesCents === undefined ? 'Set' : 'Change'} the opening balance${name ? ` of ${name}` : ''}${replacesCents === undefined ? '' : ` from ${formatAmount(replacesCents, currency)}`} to ${formatAmount(openingCents, currency)} so the balance matches the bank’s`}
                   </label>
                 )}
               </Fragment>

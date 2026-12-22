@@ -30,7 +30,9 @@ export function listBatches(db: Db): ImportBatch[] {
  * Deletes the import's transactions and the import. A transaction a later
  * import also held stays, and belongs from now on to the earliest of those
  * imports, so undoing that one removes it. An opening balance the import
- * set goes back to the one it replaced, unless the user has changed it since.
+ * set goes back to the one it replaced, unless the user has changed it
+ * since. When a later import replaced it in turn, that one's stays, and
+ * undoing that import then puts back what this one replaced (D068).
  */
 export function undoBatch(
   db: Db,
@@ -61,7 +63,20 @@ export function undoBatch(
       `UPDATE accounts SET opening_balance_cents = o.replaced_cents
        FROM import_openings o
        WHERE o.batch_id = ? AND o.account_id = accounts.id
-         AND accounts.opening_balance_cents = o.set_cents`,
+         AND accounts.opening_balance_cents = o.set_cents
+         AND NOT EXISTS (SELECT 1 FROM import_openings later
+           WHERE later.account_id = o.account_id
+             AND later.batch_id > o.batch_id)`,
+    ).run(id)
+    db.prepare(
+      `UPDATE import_openings AS next SET replaced_cents = o.replaced_cents
+       FROM import_openings o
+       WHERE o.batch_id = ? AND o.account_id = next.account_id
+         AND next.replaced_cents = o.set_cents
+         AND next.batch_id = (SELECT min(later.batch_id)
+           FROM import_openings later
+           WHERE later.account_id = o.account_id
+             AND later.batch_id > o.batch_id)`,
     ).run(id)
     const { changes } = db
       .prepare('DELETE FROM transactions WHERE import_batch_id = ?')

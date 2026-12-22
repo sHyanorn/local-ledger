@@ -16,6 +16,7 @@ import {
   updateTransaction,
 } from '../../src/main/ledger/transactions'
 import { createCategory } from '../../src/main/ledger/categories'
+import { askFirst, balanceOn } from '../../src/main/ledger/checks'
 import type { Db } from '../../src/main/vault/database'
 import type { ImportFile, Mapping } from '../../src/shared/imports'
 import { centsToDecimal } from '../../src/shared/money'
@@ -1269,13 +1270,18 @@ describe('the balance check', () => {
   })
 
   /** Imports every row, setting the opening balance offered; gives the import. */
-  const importedWithOpening = (data: Uint8Array, accountId: number) => {
+  const importedWithOpening = (
+    data: Uint8Array,
+    accountId: number,
+    confirmed = false,
+  ) => {
     const session = new ImportSession()
     const { file, preview } = previewed(session, data, accountId)
     const committed = session.commit(db, {
       ...request(file, accountId),
       selected: preview.rows.map((row) => row.index),
       openings: [accountId],
+      confirmed,
     })
     if (!committed.ok) throw new Error(committed.reason)
     return committed.id
@@ -1311,6 +1317,187 @@ describe('the balance check', () => {
     ).toEqual({ ok: true })
     expect(undoBatch(db, id)).toEqual({ ok: true, count: 3, kept: 0 })
     expect(openingOf(everyday)).toBe(12000)
+  })
+
+  describe('of an older file imported after a newer one', () => {
+    const lastDay = '2026-05-17'
+    // An import zeroes the bytes it was given, so each is made anew.
+    const older = () => statement(10000, first)
+    const newer = () => statement(203550, second)
+    // A statement that ends with the newer one's first row.
+    const overlapping = () => statement(10000, [...first, second[0]!])
+    const setOpening = (id: number, openingBalanceCents: number) =>
+      expect(
+        updateAccount(db, {
+          id,
+          name: 'Fake Everyday',
+          type: 'bank',
+          currency: 'AUD',
+          openingBalanceCents,
+        }),
+      ).toEqual({ ok: true })
+    /** Undoes an import as the page does, without the user confirming a question. */
+    const undo = (id: number) => askFirst(db, false, () => undoBatch(db, id)).ok
+    const offered = (data: Uint8Array, accountId: number) =>
+      previewed(new ImportSession(), data, accountId).preview.balances[0]!
+
+    it.each([
+      ['older first', older, newer],
+      ['newer first', newer, older],
+      ['older first, overlapping', overlapping, newer],
+      ['newer first, overlapping', newer, overlapping],
+    ])(
+      'gives the same opening balance and balance, %s',
+      (_, firstFile, secondFile) => {
+        const everyday = opening(0)
+        importedWithOpening(firstFile(), everyday)
+        importedWithOpening(secondFile(), everyday)
+        expect(openingOf(everyday)).toBe(10000)
+        expect(balanceOn(db, everyday, '2026-05-03')).toBe(203550)
+        expect(balanceOn(db, everyday, lastDay)).toBe(199850)
+        expect(rows()).toHaveLength(5)
+      },
+    )
+
+    it('offers it with the one it replaces, and the page counts the difference', () => {
+      const everyday = opening(0)
+      importedWithOpening(newer(), everyday)
+      const { preview } = previewed(new ImportSession(), older(), everyday)
+      expect(preview.balances).toEqual([
+        {
+          ...check(everyday, '2026-05-03', 203550, 203550),
+          openingCents: 10000,
+          replacesCents: 203550,
+        },
+      ])
+      const every = new Set([0, 1, 2])
+      expect(balancesAfter(preview, every, new Set())).toEqual([
+        check(everyday, '2026-05-03', 203550, 397100),
+      ])
+      expect(balancesAfter(preview, every, new Set([everyday]))).toEqual([
+        check(everyday, '2026-05-03', 203550),
+      ])
+    })
+
+    it('offers zero when the older file starts from it', () => {
+      const everyday = opening(0)
+      importedWithOpening(newer(), everyday)
+      const fromZero = () =>
+        statement(0, [['30/04/2026', 10000, 'Fake Deposit'], ...first])
+      expect(offered(fromZero(), everyday).openingCents).toBe(0)
+      importedWithOpening(fromZero(), everyday)
+      expect(openingOf(everyday)).toBe(0)
+      expect(balanceOn(db, everyday, lastDay)).toBe(199850)
+    })
+
+    it('undoing the older import puts back the first opening balance, and undoing both leaves none', () => {
+      const everyday = opening(0)
+      const a = importedWithOpening(newer(), everyday)
+      const b = importedWithOpening(older(), everyday)
+      expect(undo(b)).toBe(true)
+      expect(openingOf(everyday)).toBe(203550)
+      expect(balanceOn(db, everyday, lastDay)).toBe(199850)
+      // The older file is offered its opening balance again.
+      expect(offered(older(), everyday).openingCents).toBe(10000)
+      expect(undo(a)).toBe(true)
+      expect(openingOf(everyday)).toBe(0)
+      expect(rows()).toEqual([])
+    })
+
+    it('undoing the newer import first keeps the older file’s opening balance, and undoing both leaves none', () => {
+      const everyday = opening(0)
+      const a = importedWithOpening(newer(), everyday)
+      const b = importedWithOpening(older(), everyday)
+      expect(undo(a)).toBe(true)
+      expect(openingOf(everyday)).toBe(10000)
+      expect(balanceOn(db, everyday, lastDay)).toBe(203550)
+      expect(undo(b)).toBe(true)
+      expect(openingOf(everyday)).toBe(0)
+      expect(rows()).toEqual([])
+    })
+
+    it('undoing the middle of three leaves the oldest’s, whose undo puts back the newest’s', () => {
+      const everyday = opening(0)
+      const a = importedWithOpening(newer(), everyday)
+      const b = importedWithOpening(older(), everyday)
+      const oldest = statement(12000, [['20/04/2026', -2000, 'Fake Books']])
+      const c = importedWithOpening(oldest, everyday)
+      expect(openingOf(everyday)).toBe(12000)
+      undoBatch(db, b)
+      expect(openingOf(everyday)).toBe(12000)
+      undoBatch(db, c)
+      expect(openingOf(everyday)).toBe(203550)
+      undoBatch(db, a)
+      expect(openingOf(everyday)).toBe(0)
+    })
+
+    it('undoing an earlier import never puts back its value over a later one of the same amount', () => {
+      const everyday = opening(0)
+      const a = importedWithOpening(newer(), everyday)
+      importedWithOpening(older(), everyday)
+      importedWithOpening(
+        statement(203550, [['20/04/2026', -193550, 'Fake Car']]),
+        everyday,
+      )
+      expect(openingOf(everyday)).toBe(203550)
+      undoBatch(db, a)
+      expect(openingOf(everyday)).toBe(203550)
+    })
+
+    it('imported in order, undoing the older one asks first, then leaves no opening balance', () => {
+      const everyday = opening(0)
+      const a = importedWithOpening(older(), everyday)
+      const b = importedWithOpening(newer(), everyday)
+      expect(undo(a)).toBe(false)
+      expect(openingOf(everyday)).toBe(10000)
+      undoBatch(db, a)
+      expect(openingOf(everyday)).toBe(0)
+      expect(undo(b)).toBe(true)
+      expect(openingOf(everyday)).toBe(0)
+      expect(rows()).toEqual([])
+    })
+
+    it('offers none in place of one the user typed, even the same amount typed again', () => {
+      const typed = opening(203550, 'Fake Typed')
+      imported(newer(), typed)
+      expect(offered(older(), typed).openingCents).toBeNull()
+
+      const everyday = opening(0)
+      const id = importedWithOpening(newer(), everyday)
+      setOpening(everyday, 12000)
+      expect(offered(older(), everyday).openingCents).toBeNull()
+      setOpening(everyday, 203550)
+      expect(offered(older(), everyday).openingCents).toBeNull()
+      // Without it the import moves the balance checked, and asks.
+      importedWithOpening(older(), everyday, true)
+      expect(openingOf(everyday)).toBe(203550)
+      undoBatch(db, id)
+      expect(openingOf(everyday)).toBe(203550)
+    })
+
+    it('offers it still after a change of the account’s name', () => {
+      const everyday = opening(0)
+      importedWithOpening(newer(), everyday)
+      setOpening(everyday, 203550)
+      expect(offered(older(), everyday).openingCents).toBe(10000)
+    })
+
+    it('offers none for a file that starts on or after the account’s first transaction, nor with a row that does not read', () => {
+      const everyday = opening(0)
+      importedWithOpening(newer(), everyday)
+      const sameDay = statement(205000, [
+        ['16/05/2026', -1450, 'Fake Kiosk'],
+        ...second,
+      ])
+      expect(offered(sameDay, everyday).openingCents).toBeNull()
+      const damaged = bytes(
+        [
+          '01/05/2026,x,Fake Cafe,95.50',
+          '02/05/2026,2000.00,Fake Employer,2095.50',
+        ].join('\n'),
+      )
+      expect(offered(damaged, everyday).openingCents).toBeNull()
+    })
   })
 })
 

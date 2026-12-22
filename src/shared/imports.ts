@@ -113,11 +113,14 @@ export interface PreviewRow {
 /** The bank's balance of an account, and the ledger's before the import (D055). */
 export interface PreviewBalance extends BalanceCheck {
   /**
-   * The bank's balance before the file's first row, offered as the opening
-   * balance of an account with no transactions and none when every row of
-   * the file for it reads; otherwise null.
+   * The bank's balance before the file's first row, offered as the account's
+   * opening balance when every row of the file for it reads and the account
+   * has no transactions and none, or one an import set and only
+   * transactions after the file's first day (D068); otherwise null.
    */
   openingCents: number | null
+  /** With one offered, the opening balance an import set that it replaces. */
+  replacesCents?: number
 }
 
 export interface ImportPreview {

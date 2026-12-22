@@ -266,6 +266,51 @@ ledgerTest(
 )
 
 ledgerTest(
+  'offers the opening balance of an older file imported after a newer one',
+  async ({ app, home }, testInfo) => {
+    await sidebar(home).getByRole('button', { name: 'Add Account' }).click()
+    const account = home.getByRole('dialog', { name: 'New Account' })
+    await account.getByLabel('Name').fill('Fake Statement')
+    await account.getByRole('button', { name: 'Add Account' }).click()
+    const heading = home.getByRole('heading', { name: 'Fake Statement' })
+    await expect(heading).toBeVisible()
+    const open = async (name: string, text: string) => {
+      const path = testInfo.outputPath(name)
+      writeFileSync(path, text)
+      await chooseFile(app, path)
+      await home.getByRole('button', { name: 'Import…' }).click()
+    }
+
+    await open('newer.csv', '02/06/2026,-20.00,Fake Grocer,74.50\n')
+    await home
+      .getByRole('checkbox', {
+        name: 'Set the opening balance to $94.50 so the balance matches the bank’s',
+      })
+      .check()
+    await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
+    await expect(heading).toBeVisible()
+
+    await open('older.csv', '13/05/2026,-5.50,Fake Cafe,94.50\n')
+    const opening = home.getByRole('checkbox', {
+      name: 'Change the opening balance from $94.50 to $100.00 so the balance matches the bank’s',
+    })
+    await expect(opening).not.toBeChecked()
+    await expect(
+      home.getByText(
+        'The balance on 13 May 2026 is $89.00, $5.50 less than the bank’s.',
+      ),
+    ).toBeVisible()
+    await opening.check()
+    await expect(
+      home.getByText('The balance on 13 May 2026 matches the bank’s: $94.50.'),
+    ).toBeVisible()
+    await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
+    await expect(heading).toBeVisible()
+    await expect(home.getByText('Checked to 2 June 2026.')).toBeVisible()
+  },
+)
+
+ledgerTest(
   'shows the balance check before the import, and offers a new account the bank’s opening balance',
   async ({ app, home }, testInfo) => {
     await sidebar(home).getByRole('button', { name: 'Add Account' }).click()

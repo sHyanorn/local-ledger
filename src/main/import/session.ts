@@ -363,26 +363,48 @@ export class ImportSession {
         : readCsv(source, request.mapping, accountOf)
     const classified = classify(db, incoming)
     const rules = listRules(db)
-    // An account with no transactions and no opening balance may take the
-    // bank's balance before the file as its opening balance, unless a row
-    // of the file for it cannot be read: that balance would take it in.
-    const empty = db
-      .prepare<[number], number>(
-        `SELECT 1 FROM accounts a
-         WHERE a.id = ? AND a.opening_balance_cents = 0
-           AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = a.id)`,
-      )
-      .pluck()
+    // The bank's balance before the file may become the opening balance of
+    // an account with no transactions and none, or replace one that an import
+    // set when the file starts before the account's first transaction
+    // (D068), unless a row of the file for it cannot be read: that balance
+    // would take it in. One the user typed has no import_openings row.
+    const openingNow = db.prepare<
+      [number],
+      { cents: number; first: string | null; imported: 0 | 1 }
+    >(
+      `SELECT a.opening_balance_cents AS cents,
+         (SELECT min(date) FROM transactions WHERE account_id = a.id) AS first,
+         a.opening_balance_cents IS (
+           SELECT set_cents FROM import_openings WHERE account_id = a.id
+           ORDER BY batch_id DESC LIMIT 1) AS imported
+       FROM accounts a WHERE a.id = ?`,
+    )
+    const starts = new Map<number, string>()
+    for (const { accountId, date } of incoming) {
+      const start = starts.get(accountId)
+      if (start === undefined || date < start) starts.set(accountId, date)
+    }
     const balances = stated.flatMap(
       ({ openingCents, ...bank }): PreviewBalance[] => {
         const ledgerCents = balanceOn(db, bank.accountId, bank.date)
         if (ledgerCents === null) return []
+        const now = openingNow.get(bank.accountId)
+        const start = starts.get(bank.accountId)
         const offered =
-          openingCents !== 0 &&
+          now !== undefined &&
+          start !== undefined &&
+          openingCents !== now.cents &&
           !unreadable.has(bank.accountId) &&
-          empty.get(bank.accountId)
+          (now.imported
+            ? now.first === null || start < now.first
+            : now.first === null && now.cents === 0)
         return [
-          { ...bank, ledgerCents, openingCents: offered ? openingCents : null },
+          {
+            ...bank,
+            ledgerCents,
+            openingCents: offered ? openingCents : null,
+            ...(offered && now.cents !== 0 && { replacesCents: now.cents }),
+          },
         ]
       },
     )
