@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { NeedleCounter } from '../support/memory'
+import { NeedleCounter, windowsTable } from '../support/memory'
 
 describe('counting texts in memory read in chunks', () => {
   const needles = { long: Buffer.from('abcdef'), short: Buffer.from('cd') }
@@ -61,5 +61,25 @@ describe('counting texts in memory read in chunks', () => {
       )
       expect(counter.counts).toEqual(plain)
     }
+  })
+})
+
+describe('the processes Windows lists', () => {
+  const at = (second: string) => `2026-12-22T15:05:${second}.0000000Z`
+  const process = (pid: number, parent: number, created: string | null) => ({
+    ProcessId: pid,
+    ParentProcessId: parent,
+    CommandLine: null,
+    Created: created,
+  })
+
+  it('leaves out one older than the process that has its parent’s pid', () => {
+    const table = windowsTable([
+      process(4, 0, null),
+      process(7396, 7308, at('01')),
+      process(7308, 4, at('20')),
+      process(3876, 7308, at('21')),
+    ])
+    expect(table.map(([pid]) => pid)).toEqual([4, 7308, 3876])
   })
 })

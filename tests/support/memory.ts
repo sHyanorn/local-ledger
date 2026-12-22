@@ -148,6 +148,32 @@ function processType(commandLine: string): string {
   return sub ? `${type} ${sub}` : type
 }
 
+/** A process as Windows lists it. */
+export interface WindowsProcess {
+  ProcessId: number
+  ParentProcessId: number
+  CommandLine: string | null
+  /** When it started, in UTC as ISO 8601. */
+  Created: string | null
+}
+
+/**
+ * The processes, as pid, parent pid and command line, without those older
+ * than their parent: Windows names a parent that has ended by its pid, which
+ * a new process, such as the app's, can have been given since.
+ */
+export function windowsTable(
+  rows: WindowsProcess[],
+): [number, number, string][] {
+  const created = new Map(rows.map((row) => [row.ProcessId, row.Created]))
+  return rows
+    .filter((row) => {
+      const parent = created.get(row.ParentProcessId)
+      return !(parent && row.Created && row.Created < parent)
+    })
+    .map((row) => [row.ProcessId, row.ParentProcessId, row.CommandLine ?? ''])
+}
+
 /** Every running process, as pid, parent pid and command line. */
 function processTable(): [number, number, string][] {
   if (process.platform === 'win32') {
@@ -157,20 +183,11 @@ function processTable(): [number, number, string][] {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        'Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine | ConvertTo-Json -Compress',
+        "Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine, @{ Name = 'Created'; Expression = { $_.CreationDate.ToUniversalTime().ToString('o') } } | ConvertTo-Json -Compress",
       ],
       { encoding: 'utf8' },
     )
-    const rows = JSON.parse(json) as {
-      ProcessId: number
-      ParentProcessId: number
-      CommandLine: string | null
-    }[]
-    return rows.map((row) => [
-      row.ProcessId,
-      row.ParentProcessId,
-      row.CommandLine ?? '',
-    ])
+    return windowsTable(JSON.parse(json) as WindowsProcess[])
   }
   const lines = execFileSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,args='], {
     encoding: 'utf8',
