@@ -469,7 +469,7 @@ export class ImportSession {
    * when they match. Asks before it ends the match of a balance kept before
    * (D066), unless the balance the file states for the account on a later
    * day matches: then the bank itself dates a transaction in the earlier
-   * period.
+   * period. An account whose opening balance is chosen always asks (D068).
    */
   commit(
     db: Db,
@@ -603,6 +603,8 @@ export class ImportSession {
       request.confirmed,
       write,
       ({ accountId, date }, { balances }) =>
+        // With a new opening balance the later match may be of its making.
+        !request.openings.includes(accountId) &&
         balances.some(
           (stated) =>
             stated.accountId === accountId &&
