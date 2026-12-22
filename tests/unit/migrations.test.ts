@@ -78,6 +78,11 @@ function seed(db: Db, version: number): void {
       INSERT INTO schedule_occurrences (schedule_id, date, transaction_id)
       VALUES (1, '2026-05-02', 3);
     `)
+  if (version >= 14)
+    db.exec(`
+      INSERT INTO balance_checks (account_id, date, bank_cents, import_batch_id)
+      VALUES (1, '2026-05-02', -20450, 1);
+    `)
 }
 
 /** Every row of every table, by table. */
@@ -212,6 +217,13 @@ describe('migrating from each earlier schema version', () => {
     ledgerAt(13)
     expect(() =>
       openDatabase(file, KEY, { migrations: migrations.slice(0, 12) }),
+    ).toThrow(NewerSchemaError)
+  })
+
+  it('leaves a ledger with balance checks to the versions that have them', () => {
+    ledgerAt(14)
+    expect(() =>
+      openDatabase(file, KEY, { migrations: migrations.slice(0, 13) }),
     ).toThrow(NewerSchemaError)
   })
 
