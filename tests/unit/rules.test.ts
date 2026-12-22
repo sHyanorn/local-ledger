@@ -105,23 +105,24 @@ describe('matching', () => {
     expect(firstRule(listRules(db), 'Fake Bakery')).toBeNull()
   })
 
-  it.each([
-    ['contains', 'MARKET NEWTOWN', 'FAKE MARKET 1111 NEWTOWN', true],
-    ['starts-with', 'fake market newtown', 'FAKE MARKET 1111 NEWTOWN', true],
-    ['is', 'fake cafe', 'FAKE CAFE Card xx0000 Value Date: 02/05/2026', true],
-    ['contains', '1111', 'FAKE MARKET 1111 NEWTOWN', true],
-    ['contains', 'market 1111', 'FAKE MARKET 1111 NEWTOWN', true],
-    ['contains', 'market 1555', 'FAKE MARKET 1111 NEWTOWN', false],
-    ['is', 'fake market', 'FAKE MARKET 1111 NEWTOWN', false],
-    // A payee is compared whole, though a suggestion cuts it at 100 characters.
-    ['is', 'x'.repeat(100), 'x'.repeat(150), false],
-  ] as const)(
-    'compares %s %j with the description and its payee, %j: %s',
-    (match, pattern, description, expected) => {
-      rule(pattern, match, category('Fake Food'))
-      expect(firstRule(listRules(db), description) !== null).toBe(expected)
-    },
-  )
+  it('compares a rule with the description and with its payee', () => {
+    for (const [match, pattern, description, expected] of [
+      ['contains', 'MARKET NEWTOWN', 'FAKE MARKET 1111 NEWTOWN', true],
+      ['starts-with', 'fake market newtown', 'FAKE MARKET 1111 NEWTOWN', true],
+      ['is', 'fake cafe', 'FAKE CAFE Card xx0000 Value Date: 02/05/2026', true],
+      ['contains', '1111', 'FAKE MARKET 1111 NEWTOWN', true],
+      ['contains', 'market 1111', 'FAKE MARKET 1111 NEWTOWN', true],
+      ['contains', 'market 1555', 'FAKE MARKET 1111 NEWTOWN', false],
+      ['is', 'fake market', 'FAKE MARKET 1111 NEWTOWN', false],
+      // A payee is compared whole, though a suggestion cuts it at 100 characters.
+      ['is', 'x'.repeat(100), 'x'.repeat(150), false],
+    ] as const)
+      expect(
+        firstRule([{ id: 1, pattern, match, categoryId: 1 }], description) !==
+          null,
+        `${match} ${pattern} against ${description}`,
+      ).toBe(expected)
+  })
 
   it('keeps the order of rules when a later one matches the whole description', () => {
     const food = category('Fake Food')

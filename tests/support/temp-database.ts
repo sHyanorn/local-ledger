@@ -1,5 +1,5 @@
 // A throwaway encrypted ledger database for tests of the data layer.
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDatabase, type Db } from '../../src/main/vault/database'
@@ -10,12 +10,33 @@ export interface TempDatabase {
   dispose: () => void
 }
 
+const KEY = Buffer.alloc(32, 7)
+
+/**
+ * An empty ledger with every migration run, made once for each test file:
+ * the migrations write to the disk many times, which takes seconds on a
+ * Windows runner.
+ */
+let empty: Buffer | null = null
+
+function emptyLedger(): Buffer {
+  const dir = mkdtempSync(join(tmpdir(), 'ledger-empty-'))
+  try {
+    const file = join(dir, 'ledger.db')
+    openDatabase(file, KEY, { create: true }).close()
+    return readFileSync(file)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 /** A new database under a fixed fake key, in a directory of its own. */
 export function tempDatabase(prefix: string): TempDatabase {
+  empty ??= emptyLedger()
   const dir = mkdtempSync(join(tmpdir(), prefix))
-  const db = openDatabase(join(dir, 'ledger.db'), Buffer.alloc(32, 7), {
-    create: true,
-  })
+  const file = join(dir, 'ledger.db')
+  writeFileSync(file, empty)
+  const db = openDatabase(file, KEY)
   return {
     db,
     dispose: () => {
