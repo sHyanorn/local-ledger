@@ -130,10 +130,11 @@ ledgerTest(
     await checkBalance(home, '2026-05-31', '74.50')
     await expect(line(home)).toHaveText('Checked to 31 May 2026.')
 
+    let balance = '74.50'
     /** The question says what the change does, and Cancel makes no change. */
     const cancels = async (action: string, change: string) => {
       await expect(question(home)).toContainText(
-        `The balance of Fake Statement on 31 May 2026 matches the bank’s: $74.50. This change makes it ${change}.`,
+        `The balance of Fake Statement on 31 May 2026 matches the bank’s: $${balance}. This change makes it ${change}.`,
       )
       await expect(
         question(home).getByRole('button', { name: action, exact: true }),
@@ -141,6 +142,23 @@ ledgerTest(
       await question(home).getByRole('button', { name: 'Cancel' }).click()
       await expect(question(home)).toBeHidden()
     }
+
+    const confirm = (action: string) =>
+      question(home).getByRole('button', { name: action, exact: true }).click()
+    /** The change confirmed is made; the account is then checked at its new balance. */
+    const changed = async (now: string, change: string) => {
+      await expect(line(home)).toHaveText(
+        `The balance on 31 May 2026 is $${now}, ${change} than the bank’s.`,
+      )
+      await expect(question(home)).toBeHidden()
+      await checkBalance(home, '2026-05-31', now)
+      await expect(line(home)).toHaveText('Checked to 31 May 2026.')
+      balance = now
+    }
+    const openAccount = () =>
+      sidebar(home)
+        .getByRole('button', { name: /^Fake Statement/ })
+        .click()
 
     await home.getByRole('button', { name: 'Add Transaction' }).click()
     const adding = home.getByRole('dialog', { name: 'New Transaction' })
@@ -153,13 +171,18 @@ ledgerTest(
     await adding.getByRole('button', { name: 'Cancel' }).click()
 
     const editing = await edit(home, 'Fake Grocer')
-    await editing.getByRole('button', { name: 'Delete…' }).click()
-    await home
-      .getByRole('alertdialog', { name: 'Delete transaction?' })
-      .getByRole('button', { name: 'Delete' })
-      .click()
+    const deleteIt = async () => {
+      await editing.getByRole('button', { name: 'Delete…' }).click()
+      await home
+        .getByRole('alertdialog', { name: 'Delete transaction?' })
+        .getByRole('button', { name: 'Delete' })
+        .click()
+    }
+    await deleteIt()
     await cancels('Delete', '$20.00 more')
-    await editing.getByRole('button', { name: 'Cancel' }).click()
+    await deleteIt()
+    await confirm('Delete')
+    await changed('94.50', '$20.00 more')
 
     await home.getByRole('button', { name: 'Edit Account…' }).click()
     const account = home.getByRole('dialog', { name: 'Edit Account' })
@@ -167,7 +190,9 @@ ledgerTest(
     await account.getByRole('button', { name: 'Save' }).click()
     await cancels('Save', '$1.00 more')
     await expect(account.getByLabel('Opening balance')).toHaveValue('101')
-    await account.getByRole('button', { name: 'Cancel' }).click()
+    await account.getByRole('button', { name: 'Save' }).click()
+    await confirm('Save')
+    await changed('95.50', '$1.00 more')
 
     // A file whose own balance does not match either.
     const late = testInfo.outputPath('late.csv')
@@ -178,8 +203,9 @@ ledgerTest(
     await importing.click()
     await cancels('Import 1 Transaction', '$7.25 less')
     // The file still waits.
-    await expect(importing).toBeEnabled()
-    await home.getByRole('button', { name: 'Cancel' }).click()
+    await importing.click()
+    await confirm('Import 1 Transaction')
+    await changed('88.25', '$7.25 less')
 
     await sidebar(home).getByRole('button', { name: 'Scheduled' }).click()
     await home.getByRole('button', { name: 'Add Schedule…' }).click()
@@ -192,26 +218,31 @@ ledgerTest(
     await schedule.getByLabel('Times').fill('1')
     await schedule.getByRole('button', { name: 'Add Schedule' }).click()
     await cancels('Add Schedule', '$47.13 less')
-    await schedule.getByRole('button', { name: 'Cancel' }).click()
+    await schedule.getByRole('button', { name: 'Add Schedule' }).click()
+    await confirm('Add Schedule')
+    await expect(
+      home.getByRole('table', { name: 'Schedules' }).getByText('Fake Gym'),
+    ).toBeVisible()
+    await openAccount()
+    await changed('41.12', '$47.13 less')
 
     await sidebar(home).getByRole('button', { name: 'Settings' }).click()
+    const statement = home
+      .getByRole('listitem')
+      .filter({ hasText: 'statement.csv' })
     const undo = async () => {
-      await home.getByRole('button', { name: 'Undo…' }).click()
+      await statement.getByRole('button', { name: 'Undo…' }).click()
       await home
         .getByRole('alertdialog', { name: 'Undo Import?' })
         .getByRole('button', { name: 'Undo Import' })
         .click()
     }
     await undo()
-    await cancels('Undo Import', '$25.50 more')
+    await cancels('Undo Import', '$5.50 more')
     await undo()
-    await question(home).getByRole('button', { name: 'Undo Import' }).click()
-    await expect(home.getByRole('heading', { name: 'Imports' })).toHaveCount(0)
-    await sidebar(home)
-      .getByRole('button', { name: /^Fake Statement/ })
-      .click()
-    await expect(line(home)).toHaveText(
-      'The balance on 31 May 2026 is $100.00, $25.50 more than the bank’s.',
-    )
+    await confirm('Undo Import')
+    await expect(statement).toHaveCount(0)
+    await openAccount()
+    await changed('46.62', '$5.50 more')
   },
 )
