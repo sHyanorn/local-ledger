@@ -1,10 +1,10 @@
 // The opening balance an import sets, over imports and undos that overlap
 // (D055, D068). Dates are of March 2026 unless they say otherwise.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { undoBatch } from '../../src/main/import/batches'
+import { undoBatch, undoImport } from '../../src/main/import/batches'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
-import { askFirst, balanceOn } from '../../src/main/ledger/checks'
+import { balanceOn } from '../../src/main/ledger/checks'
 import { createTransaction } from '../../src/main/ledger/transactions'
 import type { Db } from '../../src/main/vault/database'
 import type { Mapping } from '../../src/shared/imports'
@@ -128,6 +128,8 @@ const opening = (id = everyday) =>
     .prepare('SELECT opening_balance_cents FROM accounts WHERE id = ?')
     .pluck()
     .get(id)
+/** Undoes it as the page does, without the user confirming a question. */
+const undo = (id: number) => undoImport(db, id).ok
 
 describe('an import that replaces the opening balance', () => {
   it('asks when a checked balance no longer matches, though a later day does', () => {
@@ -202,8 +204,6 @@ describe('an import that replaces the opening balance', () => {
 })
 
 describe('undoing an import whose transactions a later one also held', () => {
-  /** Undoes it as the page does, without the user confirming a question. */
-  const undo = (id: number) => askFirst(db, false, () => undoBatch(db, id)).ok
   /** The bank's balance after a day of March that costs a dollar a day more than the one before. */
   const after = (day: number) => 100000 - 50 * day * (day + 1)
   const file = (from: number, to: number) =>
@@ -374,6 +374,82 @@ describe('undoing an import whose transactions a later one also held', () => {
     expect(undo(newer)).toBe(true)
     expect(undo(older)).toBe(true)
     expect([opening(), opening(savings)]).toEqual([0, 100000])
+  })
+})
+
+describe('undoing an import whose opening balance goes while others stay', () => {
+  const change = (fromCents: number, toCents: number) => ({
+    accountId: everyday,
+    account: 'Fake Everyday',
+    currency: 'AUD',
+    fromCents,
+    toCents,
+  })
+  /** March, with 1,000.00 before it, and April after a gap, whose balance does not match. */
+  const withGap = () => {
+    const march = imported(
+      csv(100000, [
+        [2, -5000],
+        [14, -2000],
+      ]),
+    )
+    imported(
+      csv(92000, [
+        ['2026-04-01', -500],
+        ['2026-04-20', -500],
+      ]),
+    )
+    return march
+  }
+
+  it('asks with both opening balances, though no checked balance ends', () => {
+    const march = withGap()
+    expect(undoImport(db, march)).toEqual({
+      ok: false,
+      reason: 'checked',
+      checks: [],
+      openings: [change(100000, 0)],
+    })
+    expect(opening()).toBe(100000)
+    expect(undoImport(db, march, true)).toEqual({ ok: true, count: 2, kept: 0 })
+    expect(opening()).toBe(0)
+  })
+
+  it('asks for one that another import took over', () => {
+    const march = withGap()
+    const between = imported(
+      csv(95000, [
+        [14, -2000],
+        [31, -1000],
+        ['2026-04-01', -500],
+      ]),
+    )
+    undoImport(db, march, true)
+    expect(opening()).toBe(95000)
+    expect(undoImport(db, between)).toMatchObject({
+      ok: false,
+      openings: [change(95000, 0)],
+    })
+  })
+
+  it('asks once when a checked balance ends too', () => {
+    const march = imported(csv(100000, [[2, -5000]]))
+    imported(csv(95000, [[3, -500]]))
+    expect(undoImport(db, march)).toMatchObject({
+      ok: false,
+      reason: 'checked',
+      checks: [{ date: '2026-03-03', bankCents: 94500 }],
+      openings: [change(100000, 0)],
+    })
+  })
+
+  it('does not ask when no transaction stays, nor when those that stay keep their balances', () => {
+    const newer = imported(csv(95000, [[10, -100]]))
+    const older = imported(csv(100000, [[2, -5000]]))
+    expect(undo(older)).toBe(true)
+    expect(opening()).toBe(95000)
+    expect(undo(newer)).toBe(true)
+    expect(opening()).toBe(0)
   })
 })
 

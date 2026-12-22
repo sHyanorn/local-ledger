@@ -24,6 +24,7 @@ export function ImportHistory() {
       if (!result.ok && result.reason === 'checked') {
         setQuestion({
           checks: result.checks,
+          openings: result.openings,
           action: 'Undo Import',
           confirm: () => void undo(batch, true),
         })

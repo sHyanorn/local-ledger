@@ -119,6 +119,59 @@ ledgerTest(
 )
 
 ledgerTest(
+  'undoing an import asks before its opening balance goes from under other transactions',
+  async ({ app, home }, testInfo) => {
+    await sidebar(home).getByRole('button', { name: 'Add Account' }).click()
+    const account = home.getByRole('dialog', { name: 'New Account' })
+    await account.getByLabel('Name').fill('Fake Statement')
+    await account.getByRole('button', { name: 'Add Account' }).click()
+    const heading = home.getByRole('heading', { name: 'Fake Statement' })
+    await expect(heading).toBeVisible()
+    const open = async (name: string, text: string) => {
+      const path = testInfo.outputPath(name)
+      writeFileSync(path, text)
+      await chooseFile(app, path)
+      await home.getByRole('button', { name: 'Import…' }).click()
+    }
+    const importOne = async () => {
+      await home.getByRole('button', { name: 'Import 1 Transaction' }).click()
+      await expect(heading).toBeVisible()
+    }
+    await open('march.csv', '02/03/2026,-50.00,Fake Shop,950.00\n')
+    await home.getByRole('checkbox', { name: /^Set the opening/ }).check()
+    await importOne()
+    // After a gap, so its balance does not match and none is checked.
+    await open('april.csv', '20/04/2026,-10.00,Fake Fuel,800.00\n')
+    await importOne()
+
+    await sidebar(home).getByRole('button', { name: 'Settings' }).click()
+    const undo = async () => {
+      await home
+        .getByRole('listitem')
+        .filter({ hasText: 'march.csv' })
+        .getByRole('button', { name: 'Undo…' })
+        .click()
+      await home
+        .getByRole('alertdialog', { name: 'Undo Import?' })
+        .getByRole('button', { name: 'Undo Import' })
+        .click()
+    }
+    await undo()
+    const asked = home.getByRole('alertdialog', {
+      name: 'Change the Opening Balance?',
+    })
+    await expect(asked).toContainText(
+      'The opening balance of Fake Statement goes back from $1,000.00 to $0.00, which makes the balances of the transactions that stay $1,000.00 less.',
+    )
+    await asked.getByRole('button', { name: 'Cancel' }).click()
+    await expect(home.getByText('march.csv')).toBeVisible()
+    await undo()
+    await asked.getByRole('button', { name: 'Undo Import' }).click()
+    await expect(home.getByText('march.csv')).toHaveCount(0)
+  },
+)
+
+ledgerTest(
   'adding, deleting, importing, undoing, scheduling and a new opening balance ask with their own button',
   async ({ app, home }, testInfo) => {
     await addAccount(home)

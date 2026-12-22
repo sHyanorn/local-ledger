@@ -30,6 +30,7 @@ import type {
   Category,
   CurrencyTotal,
   TransactionPage,
+  OpeningChange,
 } from './ledger'
 import { PASSWORD_MAX, PASSWORD_MIN, passwordLength } from './password'
 import { PLACES } from './places'
@@ -202,6 +203,8 @@ export interface Checked {
   ok: false
   reason: 'checked'
   checks: AccountCheck[]
+  /** Opening balances it would put back under transactions that stay; only an undo has them (D068). */
+  openings?: OpeningChange[]
 }
 
 export interface Results {

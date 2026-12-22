@@ -4,6 +4,7 @@ import type {
   Account,
   AccountCheck,
   BalanceCheck,
+  OpeningChange,
 } from '../../../shared/ledger'
 import { formatAmount, type Currency } from '../../../shared/money'
 
@@ -120,6 +121,16 @@ export function checkedText({
   ].filter(Boolean)
   return parts.length > 0 ? parts.join(' ') : null
 }
+
+/** What putting an opening balance back does to the transactions that stay (D068). */
+export const openingText = (openings: OpeningChange[]): string =>
+  openings
+    .map(({ account, currency, fromCents, toCents }) => {
+      const difference = formatAmount(Math.abs(toCents - fromCents), currency)
+      const side = toCents > fromCents ? 'more' : 'less'
+      return `The opening balance of ${account} goes back from ${formatAmount(fromCents, currency)} to ${formatAmount(toCents, currency)}, which makes the balances of the transactions that stay ${difference} ${side}.`
+    })
+    .join(' ')
 
 /** What a change would do to each balance that matches the bank's (D066). */
 export const changeText = (checks: AccountCheck[]): string =>

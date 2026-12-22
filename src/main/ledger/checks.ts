@@ -3,7 +3,11 @@
 // the ledger still matches it is worked out from the ledger at every read,
 // so no way of writing to the ledger can hide a change to a checked balance.
 import type { Checked, Outcome, Results } from '../../shared/ipc'
-import type { AccountCheck, BalanceCheck } from '../../shared/ledger'
+import type {
+  AccountCheck,
+  BalanceCheck,
+  OpeningChange,
+} from '../../shared/ledger'
 import { shiftDays } from '../../shared/schedules'
 import type { Db } from '../vault/database'
 import { found } from './errors'
@@ -124,10 +128,15 @@ export const latestOfEach = (checks: AccountCheck[]): AccountCheck[] => [
 
 /** Thrown to take a change back; it never leaves `askFirst`. */
 class NotConfirmed extends Error {
-  readonly checks: AccountCheck[]
-  constructor(checks: AccountCheck[]) {
+  readonly answer: Checked
+  constructor(checks: AccountCheck[], openings: OpeningChange[]) {
     super('not confirmed')
-    this.checks = checks
+    this.answer = {
+      ok: false,
+      reason: 'checked',
+      checks,
+      ...(openings.length > 0 && { openings }),
+    }
   }
 }
 
@@ -135,25 +144,29 @@ class NotConfirmed extends Error {
  * Makes a change in one SQLite transaction, unless a balance that matched
  * the bank's would no longer: then, until the user confirms it, nothing is
  * changed and the answer names those balances. `excused` lets a balance go
- * without asking.
+ * without asking; `openingsOf` gives the opening balances the change put
+ * back that ask too (D068).
  */
 export function askFirst<R>(
   db: Db,
   confirmed: boolean | undefined,
   change: () => R,
   excused: (check: AccountCheck, result: R) => boolean = () => false,
+  openingsOf: (result: R) => OpeningChange[] = () => [],
 ): R | Checked {
   if (confirmed) return db.transaction(change)()
   try {
     return db.transaction(() => {
       const { result, broken } = withBroken(db, change)
       const checks = broken.filter((check) => !excused(check, result))
-      if (checks.length > 0) throw new NotConfirmed(latestOfEach(checks))
+      const openings = openingsOf(result)
+      if (checks.length > 0 || openings.length > 0)
+        throw new NotConfirmed(latestOfEach(checks), openings)
       return result
     })()
   } catch (error) {
     if (!(error instanceof NotConfirmed)) throw error
-    return { ok: false, reason: 'checked', checks: error.checks }
+    return error.answer
   }
 }
 

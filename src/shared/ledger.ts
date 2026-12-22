@@ -90,6 +90,15 @@ export interface AccountCheck extends BalanceCheck {
   currency: Currency
 }
 
+/** An opening balance a change would replace, on which the balances of transactions that stay rest (D068). */
+export interface OpeningChange {
+  accountId: number
+  account: string
+  currency: Currency
+  fromCents: number
+  toCents: number
+}
+
 /** The sum of matching transactions in one currency; currencies never mix. */
 export interface CurrencyTotal {
   currency: Currency

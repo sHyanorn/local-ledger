@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listBatches, undoBatch } from '../../src/main/import/batches'
+import {
+  listBatches,
+  undoBatch,
+  undoImport,
+} from '../../src/main/import/batches'
 import { classify, fingerprints, similarity } from '../../src/main/import/dedup'
 import { ImportSession } from '../../src/main/import/session'
 import {
@@ -16,7 +20,7 @@ import {
   updateTransaction,
 } from '../../src/main/ledger/transactions'
 import { createCategory } from '../../src/main/ledger/categories'
-import { askFirst, balanceOn } from '../../src/main/ledger/checks'
+import { balanceOn } from '../../src/main/ledger/checks'
 import type { Db } from '../../src/main/vault/database'
 import type { ImportFile, Mapping } from '../../src/shared/imports'
 import { centsToDecimal } from '../../src/shared/money'
@@ -1475,7 +1479,7 @@ describe('the balance check', () => {
         }),
       ).toEqual({ ok: true })
     /** Undoes an import as the page does, without the user confirming a question. */
-    const undo = (id: number) => askFirst(db, false, () => undoBatch(db, id)).ok
+    const undo = (id: number) => undoImport(db, id).ok
     const offered = (data: Uint8Array, accountId: number) =>
       previewed(new ImportSession(), data, accountId).preview.balances[0]!
 
