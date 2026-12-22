@@ -448,6 +448,71 @@ describe('an import', () => {
   })
 })
 
+describe('an import that restates a checked day', () => {
+  it('asks, though its statement matches on that day, and its undo does not bring the first check back', async () => {
+    await add('2026-05-10', -2000)
+    await check('2026-05-31')
+    const commit = await previewed(
+      statement(-2000, [['2026-05-31', -1000, 'FAKE LATE']]),
+    )
+    const before = ledger()
+    expect(await call('import:commit', commit)).toEqual({
+      ok: false,
+      reason: 'checked',
+      checks: [
+        expect.objectContaining({
+          date: '2026-05-31',
+          bankCents: -2000,
+          ledgerCents: -3000,
+        }),
+      ],
+    })
+    expect(ledger()).toEqual(before)
+    // Not imported, the first check still guards the month.
+    expect(
+      await call('transactions:create', fields('2026-05-20', -700)),
+    ).toMatchObject({ reason: 'checked' })
+
+    const done = await call('import:commit', { ...commit, confirmed: true })
+    if (!done.ok) throw new Error(done.reason)
+    const kept = () =>
+      listChecks(vault.database()).map((c) => [c.date, c.bankCents])
+    expect(kept()).toEqual([['2026-05-31', -3000]])
+    expect(broken()).toEqual([])
+    await silent('import:undo', { id: done.id })
+    expect(kept()).toEqual([])
+  })
+
+  it('names that account beside the other one it asks about', async () => {
+    const savings = await created('accounts:create', {
+      ...EVERYDAY,
+      name: 'Fake Savings',
+    })
+    await check('2026-05-31')
+    await call('accounts:check', {
+      id: savings,
+      date: '2026-05-31',
+      bankCents: 0,
+    })
+    const westpac = [
+      'Bank Account,Date,Narrative,Debit Amount,Credit Amount,Balance,Categories,Serial',
+      '000000000001,31/05/2026,"FAKE LATE",0.50,,-0.50,OTHER,',
+      '000000000002,20/05/2026,"FAKE SHOP",0.70,,900.00,OTHER,',
+    ].join('\n')
+    const commit = await previewed(new TextEncoder().encode(westpac), [
+      { key: '000000000001', accountId: everyday },
+      { key: '000000000002', accountId: savings },
+    ])
+    expect(await call('import:commit', commit)).toMatchObject({
+      reason: 'checked',
+      checks: [
+        { account: 'Fake Everyday', bankCents: 0, ledgerCents: -50 },
+        { account: 'Fake Savings', bankCents: 0, ledgerCents: -70 },
+      ],
+    })
+  })
+})
+
 describe('an import into two accounts', () => {
   it('asks for one whose own statement does not match, though the other’s does', async () => {
     const savings = await created('accounts:create', {

@@ -94,17 +94,26 @@ export function checkBalance(
   })()
 }
 
-/** What a change to the ledger gives, with the balances that matched the bank's before it and no longer do. */
+/**
+ * What a change to the ledger gives, with the balances that matched the
+ * bank's before it and no longer do. Each is compared with the bank's
+ * balance kept before the change, since an import can restate a day.
+ */
 export function withBroken<R>(
   db: Db,
   change: () => R,
 ): { result: R; broken: AccountCheck[] } {
   const key = ({ accountId, date }: BalanceCheck) => `${accountId} ${date}`
-  const matched = new Set(listChecks(db).filter(matches).map(key))
-  const result = change()
-  const broken = listChecks(db).filter(
-    (check) => matched.has(key(check)) && !matches(check),
+  const matched = new Map(
+    listChecks(db)
+      .filter(matches)
+      .map((check) => [key(check), check.bankCents]),
   )
+  const result = change()
+  const broken = listChecks(db)
+    .filter((check) => matched.has(key(check)))
+    .map((check) => ({ ...check, bankCents: matched.get(key(check))! }))
+    .filter((check) => !matches(check))
   return { result, broken }
 }
 

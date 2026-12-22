@@ -103,9 +103,10 @@ function importStatement(balance: number, rows: [string, number][]) {
   }
   const preview = session.preview(db, request)
   if (!preview.ok) throw new Error(preview.reason)
-  return () => {
+  return (confirmed = false) => {
     const done = session.commit(db, {
       ...request,
+      confirmed,
       selected: preview.preview.rows
         .filter((row) => row.status === 'new')
         .map((row) => row.index),
@@ -293,7 +294,7 @@ describe('an import', () => {
     undoBatch(db, same.id)
     expect(kept()).toEqual([['2026-05-31', -450, -450]])
 
-    const other = importStatement(-450, [['2026-05-31', -30]])()
+    const other = importStatement(-450, [['2026-05-31', -30]])(true)
     expect(kept()).toEqual([['2026-05-31', -480, -480]])
     undoBatch(db, other.id)
     expect(kept()).toEqual([])
