@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { DEMO_PASSWORD } from '../../scripts/seed/demo'
 import { isoDate } from '../../src/shared/dates'
+import { centsToDecimal } from '../../src/shared/money'
 import {
   cancelForm,
   chooseFile,
@@ -219,12 +220,35 @@ for (const scheme of ['light', 'dark'] as const) {
       await adding.getByRole('button', { name: 'Cancel' }).click()
       await home.getByRole('button', { name: 'Check Balance…' }).click()
       await scan(home, 'check balance')
-      await home
-        .getByRole('dialog', { name: 'Check Balance' })
-        .getByRole('button', { name: 'Cancel' })
-        .click()
+      // A day the bank's balance is kept for, and a change to it (D066).
+      const cents = await home.evaluate(async () => {
+        const accounts = await window.ledger.accounts.list()
+        const { id } = accounts.find(({ name }) => name === 'Everyday')!
+        const result = await window.ledger.accounts.check(id, '2026-04-30', 0)
+        if (!result.ok) throw new Error(result.reason)
+        return result.cents
+      })
+      const checking = home.getByRole('dialog', { name: 'Check Balance' })
+      await checking.getByLabel('Bank balance').fill(centsToDecimal(cents))
+      await checking.getByLabel('Date').fill('2026-04-30')
+      await checking.getByRole('button', { name: 'Check' }).click()
+      await expect(home.getByText('Checked to 30 Apr 2026.')).toBeVisible()
+      await scan(home, 'account checked')
+      await home.getByRole('button', { name: 'Check Balance…' }).click()
+      await expect(checking.getByText(/^Last check:/)).toBeVisible()
+      await scan(home, 'check balance with the last check')
+      await checking.getByRole('button', { name: 'Cancel' }).click()
       await home.getByRole('button', { name: 'Edit Account…' }).click()
       await scan(home, 'edit account')
+      const account = home.getByRole('dialog', { name: 'Edit Account' })
+      await account.getByLabel('Opening balance').fill('98765.43')
+      await account.getByRole('button', { name: 'Save' }).click()
+      const asking = home.getByRole('alertdialog', {
+        name: 'Change a Checked Balance?',
+      })
+      await expect(asking).toBeVisible()
+      await scan(home, 'change a checked balance')
+      await asking.getByRole('button', { name: 'Cancel' }).click()
       await home
         .getByRole('button', { name: 'Archive Account', exact: true })
         .click()
