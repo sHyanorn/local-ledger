@@ -137,4 +137,43 @@ describe('an import that replaces the opening balance', () => {
     expect(commit(march, true, true)).toMatchObject({ ok: true, count: 1 })
     expect(opening()).toBe(300000)
   })
+
+  it('is not offered when the ledger has transactions between the file’s last row and its balance', () => {
+    // Both statements give the balance of the day they were downloaded.
+    const april = ofx(
+      [
+        ['2026-04-05', 200000],
+        ['2026-04-20', -30000],
+      ],
+      254000,
+      '2026-05-01',
+    )
+    imported(april)
+    expect(opening()).toBe(84000)
+    const march = ofx(
+      [
+        [5, -10000],
+        [20, -6000],
+      ],
+      254000,
+      '2026-05-01',
+    )
+    expect(offer(march)).toBeNull()
+    expect(preview(march).preview.balances).toMatchObject([
+      { bankCents: 254000, ledgerCents: 254000 },
+    ])
+    // With the balance of its own last day, it is.
+    expect(
+      offer(
+        ofx(
+          [
+            [5, -10000],
+            [20, -6000],
+          ],
+          84000,
+          20,
+        ),
+      ),
+    ).toBe(100000)
+  })
 })

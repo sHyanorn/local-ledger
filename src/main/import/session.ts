@@ -368,7 +368,10 @@ export class ImportSession {
     // an account with no transactions and none, or replace one that an import
     // set when the file starts before the account's first transaction
     // (D068), unless a row of the file for it cannot be read: that balance
-    // would take it in. One the user typed has no import_openings row.
+    // would take it in. A statement's balance can be of a later day than
+    // its last row; with transactions of the ledger in between, which the
+    // file lacks, the balance before the file is not known. One the user
+    // typed has no import_openings row.
     const openingNow = db.prepare<
       [number],
       { cents: number; first: string | null; imported: 0 | 1 }
@@ -380,25 +383,36 @@ export class ImportSession {
            ORDER BY batch_id DESC LIMIT 1) AS imported
        FROM accounts a WHERE a.id = ?`,
     )
-    const starts = new Map<number, string>()
+    const inBetween = db
+      .prepare<[number, string, string], number>(
+        `SELECT 1 FROM transactions
+         WHERE account_id = ? AND date > ? AND date <= ? LIMIT 1`,
+      )
+      .pluck()
+    // The first and last day of each account's rows in the file.
+    const days = new Map<number, { first: string; last: string }>()
     for (const { accountId, date } of incoming) {
-      const start = starts.get(accountId)
-      if (start === undefined || date < start) starts.set(accountId, date)
+      const { first = date, last = date } = days.get(accountId) ?? {}
+      days.set(accountId, {
+        first: date < first ? date : first,
+        last: date > last ? date : last,
+      })
     }
     const balances = stated.flatMap(
       ({ openingCents, ...bank }): PreviewBalance[] => {
         const ledgerCents = balanceOn(db, bank.accountId, bank.date)
         if (ledgerCents === null) return []
         const now = openingNow.get(bank.accountId)
-        const start = starts.get(bank.accountId)
+        const file = days.get(bank.accountId)
         const offered =
           now !== undefined &&
-          start !== undefined &&
+          file !== undefined &&
           openingCents !== now.cents &&
           !unreadable.has(bank.accountId) &&
           (now.imported
-            ? now.first === null || start < now.first
-            : now.first === null && now.cents === 0)
+            ? now.first === null || file.first < now.first
+            : now.first === null && now.cents === 0) &&
+          !inBetween.get(bank.accountId, file.last, bank.date)
         return [
           {
             ...bank,
@@ -431,7 +445,7 @@ export class ImportSession {
     )
     const unmatched = balances.flatMap(({ accountId, date }): Unmatched[] =>
       between
-        .all(accountId, starts.get(accountId) ?? date, date)
+        .all(accountId, days.get(accountId)?.first ?? date, date)
         .flatMap((found) => {
           const row = matched.get(found.id)
           return row === null ? [] : [{ ...found, row: row ?? null }]
