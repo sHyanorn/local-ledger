@@ -1,8 +1,10 @@
 // The opening balance an import sets, over imports and undos that overlap
 // (D055, D068). Dates are of March 2026 unless they say otherwise.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { undoBatch } from '../../src/main/import/batches'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
+import { askFirst, balanceOn } from '../../src/main/ledger/checks'
 import type { Db } from '../../src/main/vault/database'
 import type { Mapping } from '../../src/shared/imports'
 import { centsToDecimal } from '../../src/shared/money'
@@ -175,5 +177,97 @@ describe('an import that replaces the opening balance', () => {
         ),
       ),
     ).toBe(100000)
+  })
+})
+
+describe('undoing an import whose transactions a later one also held', () => {
+  /** Undoes it as the page does, without the user confirming a question. */
+  const undo = (id: number) => askFirst(db, false, () => undoBatch(db, id)).ok
+  /** The bank's balance after a day of March that costs a dollar a day more than the one before. */
+  const after = (day: number) => 100000 - 50 * day * (day + 1)
+  const file = (from: number, to: number) =>
+    csv(
+      after(from - 1),
+      Array.from({ length: to - from + 1 }, (_, at): Row => [
+        from + at,
+        -100 * (from + at),
+      ]),
+    )
+  const last = () => balanceOn(db, everyday, '2026-03-31')
+
+  it('keeps the opening balance it set, for the later import to put back', () => {
+    const first = imported(
+      ofx(
+        [
+          [8, -5000],
+          [10, -1450],
+        ],
+        93550,
+        10,
+      ),
+    )
+    expect(opening()).toBe(100000)
+    const second = imported(
+      csv(100000, [
+        [8, -5000],
+        [10, -1450],
+        [12, -100],
+      ]),
+    )
+    expect(undo(first)).toBe(true)
+    expect(opening()).toBe(100000)
+    expect(last()).toBe(93450)
+    expect(undo(second)).toBe(true)
+    expect(opening()).toBe(0)
+    expect(last()).toBe(0)
+  })
+
+  it('takes in the transactions removed before the first that stays', () => {
+    const first = imported(file(1, 15))
+    const second = imported(file(10, 31))
+    expect(undo(first)).toBe(true)
+    expect(opening()).toBe(after(9))
+    expect(last()).toBe(after(31))
+    // The one that stays can be replaced by an older file's again.
+    expect(offer(file(1, 9))).toBe(100000)
+    expect(undo(second)).toBe(true)
+    expect(opening()).toBe(0)
+  })
+
+  it('keeps an older import’s, and undoing that one puts back the balance before those that stay', () => {
+    const first = imported(file(10, 20))
+    imported(file(1, 9))
+    const third = imported(file(15, 31))
+    expect(opening()).toBe(100000)
+    undoBatch(db, first)
+    // The older import's opening balance is the account's, as before.
+    expect(opening()).toBe(100000)
+    undoBatch(db, first + 1)
+    expect(opening()).toBe(after(14))
+    expect(last()).toBe(after(31))
+    undoBatch(db, third)
+    expect(opening()).toBe(0)
+  })
+
+  it('hands on both opening balances to one import that takes over two', () => {
+    const newer = imported(file(10, 20))
+    const older = imported(file(1, 9))
+    const whole = imported(file(1, 31))
+    expect(undo(newer)).toBe(true)
+    expect(undo(older)).toBe(true)
+    expect(opening()).toBe(100000)
+    expect(last()).toBe(after(31))
+    expect(undo(whole)).toBe(true)
+    expect(opening()).toBe(0)
+  })
+
+  it('leaves an opening balance the user typed since', () => {
+    const first = imported(file(1, 15))
+    imported(file(10, 31))
+    db.prepare(
+      'UPDATE accounts SET opening_balance_cents = 5 WHERE id = ?',
+    ).run(everyday)
+    undoBatch(db, first)
+    expect(opening()).toBe(5)
   })
 })

@@ -380,7 +380,7 @@ export class ImportSession {
          (SELECT min(date) FROM transactions WHERE account_id = a.id) AS first,
          a.opening_balance_cents IS (
            SELECT set_cents FROM import_openings WHERE account_id = a.id
-           ORDER BY batch_id DESC LIMIT 1) AS imported
+           ORDER BY rowid DESC LIMIT 1) AS imported
        FROM accounts a WHERE a.id = ?`,
     )
     const inBetween = db
