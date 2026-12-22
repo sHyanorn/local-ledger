@@ -88,6 +88,34 @@ ledgerTest(
 )
 
 ledgerTest(
+  'a change confirmed after another account was opened is shown there',
+  async ({ app, home }, testInfo) => {
+    await addAccount(home)
+    const path = testInfo.outputPath('statement.csv')
+    writeFileSync(path, STATEMENT)
+    await chooseFile(app, path)
+    await home.getByRole('button', { name: 'Import…' }).click()
+    await home.getByRole('button', { name: 'Import 2 Transactions' }).click()
+    await expect(line(home)).toHaveText('Checked to 14 May 2026.')
+    await home.getByRole('searchbox', { name: 'Search' }).fill('Fake Cafe')
+    const totals = home.locator('.totals')
+    await expect(totals).toHaveText('1 transaction · -$5.50')
+
+    const dialog = await edit(home, 'Fake Cafe')
+    await dialog.getByLabel('Amount').fill('15.50')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(question(home)).toBeVisible()
+    await app.evaluate(({ Menu }) => {
+      Menu.getApplicationMenu()?.getMenuItemById('transactions')?.click()
+    })
+    await expect(home.locator('h1')).toHaveText('All Transactions')
+    await question(home).getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(totals).toHaveText('1 transaction · -$15.50')
+  },
+)
+
+ledgerTest(
   'a balance from a paper statement is kept, and can be removed',
   async ({ app, home }) => {
     await addAccount(home)

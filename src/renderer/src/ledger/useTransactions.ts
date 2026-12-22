@@ -33,11 +33,8 @@ export function useTransactions(filter: TransactionFilter) {
   const generation = useRef(0)
   /** The last generation shown; while it is not the newest, one is loading. */
   const arrived = useRef(0)
-  /** The filter shown now, for a refresh asked for before it changed. */
-  const wanted = useRef(key)
 
   useEffect(() => {
-    wanted.current = key
     const id = ++generation.current
     void fetchRows(key, PAGE).then((result) => {
       if (id !== generation.current) return
@@ -51,13 +48,19 @@ export function useTransactions(filter: TransactionFilter) {
   const current = loaded?.key === key ? loaded : null
   const shown = current?.rows.length ?? 0
 
+  /** What is shown now, for a refresh asked for before it changed. */
+  const latest = useRef({ key, shown })
+  useEffect(() => {
+    latest.current = { key, shown }
+  })
+
   /**
    * Loads again every row shown so far, with the totals, so a change shows
    * where it belongs and the reader keeps their place. A change can be
-   * answered once another filter is shown, whose own load then stands.
+   * confirmed or answered once another filter is shown, which then loads.
    */
   const refresh = useCallback(async () => {
-    if (wanted.current !== key) return
+    const { key, shown } = latest.current
     const id = ++generation.current
     setStale(true)
     const result = await fetchRows(key, Math.max(shown, PAGE))
@@ -66,7 +69,7 @@ export function useTransactions(filter: TransactionFilter) {
     setLoaded(result)
     setPageFailed(false)
     setStale(false)
-  }, [key, shown])
+  }, [])
 
   const loadMore = useCallback(async () => {
     if (!current?.next || paging || pageFailed) return
