@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ledgerCsv } from '../../src/main/export/csv'
 import { statementPage } from '../../src/main/export/report-page'
 import { statement, statementSheets } from '../../src/main/export/statement'
-import { balanceOn, createAccount } from '../../src/main/ledger/accounts'
+import { createAccount } from '../../src/main/ledger/accounts'
+import { balanceOn } from '../../src/main/ledger/checks'
 import { monthBudgets, setBudget } from '../../src/main/ledger/budgets'
 import {
   createCategory,

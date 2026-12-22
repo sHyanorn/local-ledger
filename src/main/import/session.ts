@@ -14,10 +14,11 @@ import {
   type PreviewRow,
   type RowError,
 } from '../../shared/imports'
+import { isoDate } from '../../shared/dates'
 import type { BalanceCheck } from '../../shared/ledger'
 import type { Currency } from '../../shared/money'
 import { mapping as mappingSchema } from '../../shared/schemas'
-import { balanceOn } from '../ledger/accounts'
+import { balanceOn, keepCheck } from '../ledger/checks'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
@@ -411,7 +412,8 @@ export class ImportSession {
    * Imports the selected rows in one transaction, never one already in the
    * ledger, with the opening balances chosen from those offered, and
    * remembers columns the user changed for files with this header. Compares
-   * the balance the file states at its end with the ledger's.
+   * the balance the file states at its end with the ledger's, and keeps it
+   * when they match (D066).
    */
   commit(
     db: Db,
@@ -531,6 +533,8 @@ export class ImportSession {
             : [{ accountId, date, bankCents, ledgerCents }]
         },
       )
+      const today = isoDate(new Date())
+      for (const check of balances) keepCheck(db, check, today, batchId)
       return { id: batchId, count, paired, balances }
     })()
     this.clear()

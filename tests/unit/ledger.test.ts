@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { statement } from '../../src/main/export/statement'
 import {
   archiveAccount,
-  balanceOn,
   createAccount,
   deleteAccount,
   listAccounts,
   updateAccount,
 } from '../../src/main/ledger/accounts'
+import { balanceOn } from '../../src/main/ledger/checks'
 import { monthBudgets, setBudget } from '../../src/main/ledger/budgets'
 import {
   createCategory,

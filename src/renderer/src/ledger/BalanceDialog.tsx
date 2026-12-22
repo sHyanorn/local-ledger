@@ -32,7 +32,11 @@ export function BalanceDialog({
     if (!isIsoDate(date)) return setProblem('Enter a date from 1900 to 2999.')
     setBusy(true)
     try {
-      const result = await window.ledger.accounts.balance(account.id, date)
+      const result = await window.ledger.accounts.check(
+        account.id,
+        date,
+        bankCents,
+      )
       if (!result.ok) return setProblem('This account no longer exists.')
       onChecked(
         balanceText(
