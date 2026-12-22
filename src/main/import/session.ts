@@ -13,6 +13,7 @@ import {
   type PreviewBalance,
   type PreviewRow,
   type RowError,
+  type Unmatched,
 } from '../../shared/imports'
 import { isoDate } from '../../shared/dates'
 import type { Checked } from '../../shared/ipc'
@@ -408,6 +409,34 @@ export class ImportSession {
         ]
       },
     )
+    // The transactions the rows account for, by ID, each with the likely
+    // duplicate it depends on. One whose amount differs from its row's is
+    // left out, since it moves the balance as an unmatched one does.
+    const matched = new Map<number, number | null>()
+    incoming.forEach((row, position) => {
+      const { held = null, match = null } = classified[position] ?? {}
+      const found = held ?? match
+      if (found?.amountCents === row.cents)
+        matched.set(found.id, match ? row.index : null)
+    })
+    const between = db.prepare<
+      [number, string, string],
+      Omit<Unmatched, 'row'>
+    >(
+      `SELECT id, account_id AS accountId, date, amount_cents AS amountCents,
+         description
+       FROM transactions
+       WHERE account_id = ? AND date BETWEEN ? AND ?
+       ORDER BY date, id`,
+    )
+    const unmatched = balances.flatMap(({ accountId, date }): Unmatched[] =>
+      between
+        .all(accountId, starts.get(accountId) ?? date, date)
+        .flatMap((found) => {
+          const row = matched.get(found.id)
+          return row === null ? [] : [{ ...found, row: row ?? null }]
+        }),
+    )
     return {
       ok: true,
       pending,
@@ -427,6 +456,7 @@ export class ImportSession {
         })),
         errors,
         balances,
+        unmatched,
       },
     }
   }

@@ -397,6 +397,77 @@ ledgerTest(
 )
 
 ledgerTest(
+  'lists the transaction doubled in the ledger while the balance differs',
+  async ({ app, home }, testInfo) => {
+    await sidebar(home).getByRole('button', { name: 'Add Account' }).click()
+    const account = home.getByRole('dialog', { name: 'New Account' })
+    await account.getByLabel('Name').fill('Fake Statement')
+    await account.getByLabel('Opening balance').fill('200')
+    await account.getByRole('button', { name: 'Add Account' }).click()
+    const heading = home.getByRole('heading', { name: 'Fake Statement' })
+    await expect(heading).toBeVisible()
+    const id = Number(
+      await home.evaluate(async () => {
+        const accounts = await window.ledger.accounts.list()
+        return accounts.find(({ name }) => name === 'Fake Statement')?.id
+      }),
+    )
+    // One purchase entered twice, and the bakery not at all.
+    await home.evaluate(async (accountId) => {
+      for (const notes of ['', 'again'])
+        await window.ledger.transactions.create({
+          accountId,
+          date: '2026-05-14',
+          amountCents: -7585,
+          description: 'Fake Grocer',
+          categoryId: null,
+          notes,
+          lines: [],
+        })
+    }, id)
+
+    const path = testInfo.outputPath('may.csv')
+    writeFileSync(
+      path,
+      '14/05/2026,-75.85,Fake Grocer,124.15\n15/05/2026,-12.00,Fake Bakery,112.15\n',
+    )
+    await chooseFile(app, path)
+    await home.getByRole('button', { name: 'Import…' }).click()
+    await expect(
+      home.getByText(
+        'The balance on 15 May 2026 is $36.30, $75.85 less than the bank’s.',
+      ),
+    ).toBeVisible()
+    const group = home.getByRole('group').filter({
+      hasText: '1 transaction in the ledger matches no row of the file',
+    })
+    await expect(group.getByRole('listitem')).toHaveText([
+      '14 May 2026 · Fake Grocer · -$75.85',
+    ])
+    // Selected, the likely duplicate no longer answers for its match.
+    await home.getByRole('checkbox', { name: 'Import Fake Grocer' }).check()
+    await expect(
+      home.getByText('2 transactions in the ledger match no row of the file'),
+    ).toBeVisible()
+    await home.getByRole('checkbox', { name: 'Import Fake Grocer' }).uncheck()
+    await home.getByRole('button', { name: 'Cancel' }).click()
+
+    await expect(heading).toBeVisible()
+    await home.evaluate(async (accountId) => {
+      const { rows } = await window.ledger.transactions.page({ accountId }, 10)
+      const double = rows.find(({ notes }) => notes === 'again')
+      if (double) await window.ledger.transactions.delete(double.id)
+    }, id)
+    await chooseFile(app, path)
+    await home.getByRole('button', { name: 'Import…' }).click()
+    await expect(
+      home.getByText('The balance on 15 May 2026 matches the bank’s: $112.15.'),
+    ).toBeVisible()
+    await expect(home.getByText(/no row of the file/)).toHaveCount(0)
+  },
+)
+
+ledgerTest(
   'says why a file cannot be imported',
   async ({ app, home }, testInfo) => {
     const broken = testInfo.outputPath('broken.csv')

@@ -7,6 +7,7 @@ import {
   type ImportPreview,
   type RowError,
   type TemplateId,
+  type Unmatched,
 } from '../../../shared/imports'
 import type { BalanceCheck } from '../../../shared/ledger'
 import { count } from './format'
@@ -47,6 +48,10 @@ export const ENCODING_NAMES: Record<Encoding, string> = {
 /** The transactions of an investment statement left out, and why. */
 export const investmentsLeftOut = (n: number) =>
   `${count(n, 'investment transaction')} left out: only cash transactions are imported`
+
+/** How many transactions no row of the file matches, naming the account if given. */
+export const unmatchedText = (n: number, account = 'the ledger') =>
+  `${count(n, 'transaction')} in ${account} ${n === 1 ? 'matches' : 'match'} no row of the file`
 
 /** Why a row was left out, with the cell at fault. */
 export function rowProblem({ problem, value }: RowError): string {
@@ -98,6 +103,23 @@ export function balancesAfter(
     ),
   }))
 }
+
+/**
+ * The account's transactions that no row of the file matches, while its
+ * balance differs from the bank's with these rows selected (D069).
+ */
+export const unmatchedAfter = (
+  { unmatched }: ImportPreview,
+  { accountId, bankCents, ledgerCents }: BalanceCheck,
+  selected: ReadonlySet<number>,
+): Unmatched[] =>
+  ledgerCents === bankCents
+    ? []
+    : unmatched.filter(
+        (found) =>
+          found.accountId === accountId &&
+          (found.row === null || selected.has(found.row)),
+      )
 
 /**
  * Reads a file dropped on the window and hands its bytes to the main

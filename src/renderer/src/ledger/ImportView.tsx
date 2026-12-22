@@ -16,13 +16,15 @@ import type {
 } from '../../../shared/imports'
 import { formatAmount, type Currency } from '../../../shared/money'
 import { CheckedQuestion, type Question } from './CheckedQuestion'
-import { balanceText, count } from './format'
+import { balanceText, count, formatDate } from './format'
 import {
   balancesAfter,
   FILE_PROBLEMS,
   investmentsLeftOut,
   rowProblem,
   TEMPLATE_NAMES,
+  unmatchedAfter,
+  unmatchedText,
 } from './importing'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
@@ -37,6 +39,9 @@ const IMPORT_PROBLEMS = {
   nothing: 'No rows are selected.',
   changed: 'The rows changed. Check them and import again.',
 }
+
+/** Transactions listed that no row of the file matches; more are counted. */
+const UNMATCHED_SHOWN = 100
 
 /** Columns to start from when nothing about the file could be told. */
 function fallbackMapping(columns: number): Mapping {
@@ -369,6 +374,9 @@ export function ImportView({
               single.length > 1 ? names.get(check.accountId) : undefined
             const { openingCents = null, replacesCents } =
               preview?.balances[at] ?? {}
+            const unmatched = preview
+              ? unmatchedAfter(preview, check, selected)
+              : []
             return (
               <Fragment key={check.accountId}>
                 <p aria-live="polite">{balanceText(check, currency, name)}</p>
@@ -386,6 +394,27 @@ export function ImportView({
                     />
                     {`${replacesCents === undefined ? 'Set' : 'Change'} the opening balance${name ? ` of ${name}` : ''}${replacesCents === undefined ? '' : ` from ${formatAmount(replacesCents, currency)}`} to ${formatAmount(openingCents, currency)} so the balance matches the bank’s`}
                   </label>
+                )}
+                {unmatched.length > 0 && (
+                  <details className="import-unmatched" open>
+                    <summary>{unmatchedText(unmatched.length, name)}</summary>
+                    <ul>
+                      {unmatched.slice(0, UNMATCHED_SHOWN).map((found) => (
+                        <li key={found.id}>
+                          {[
+                            formatDate(found.date),
+                            found.description,
+                            formatAmount(found.amountCents, currency),
+                          ].join(' · ')}
+                        </li>
+                      ))}
+                      {unmatched.length > UNMATCHED_SHOWN && (
+                        <li>
+                          {`${(unmatched.length - UNMATCHED_SHOWN).toLocaleString('en-AU')} more`}
+                        </li>
+                      )}
+                    </ul>
+                  </details>
                 )}
               </Fragment>
             )

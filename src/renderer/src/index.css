@@ -805,6 +805,12 @@ select.inline:focus {
   gap: 6px;
 }
 
+.import-unmatched {
+  max-height: 140px;
+  overflow-y: auto;
+  color: var(--muted);
+}
+
 .tr.preview {
   grid-template-columns: 20px 104px minmax(0, 1fr) 160px 120px minmax(0, 0.7fr);
 }
@@ -832,11 +838,13 @@ select.inline:focus {
   color: var(--muted);
 }
 
-.import-errors summary {
+.import-errors summary,
+.import-unmatched summary {
   cursor: default;
 }
 
-.import-errors ul {
+.import-errors ul,
+.import-unmatched ul {
   margin: 6px 0 0;
   padding-left: 18px;
 }

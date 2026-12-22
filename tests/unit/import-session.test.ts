@@ -22,7 +22,10 @@ import type { ImportFile, Mapping } from '../../src/shared/imports'
 import { centsToDecimal } from '../../src/shared/money'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 import { previewAndCommit } from '../support/import'
-import { balancesAfter } from '../../src/renderer/src/ledger/importing'
+import {
+  balancesAfter,
+  unmatchedAfter,
+} from '../../src/renderer/src/ledger/importing'
 
 let temp: TempDatabase
 let db: Db
@@ -610,7 +613,7 @@ describe('ImportSession', () => {
     const skipped = { ...request(file, everyday), targets: [] }
     expect(session.preview(db, skipped)).toEqual({
       ok: true,
-      preview: { rows: [], errors: [], balances: [] },
+      preview: { rows: [], errors: [], balances: [], unmatched: [] },
     })
     // The same records with the first one read as a row.
     expect(
@@ -1231,6 +1234,101 @@ describe('the balance check', () => {
       balances: [check(everyday, '2026-05-29', 93474, 198474)],
     })
     expect(openingOf(everyday)).toBe(0)
+  })
+
+  describe('names the transactions no row of the file matches', () => {
+    const may: [string, number, string][] = [
+      ['14/05/2026', -7585, 'Fake Grocer'],
+      ['15/05/2026', -1200, 'Fake Bakery'],
+      ['17/05/2026', -2500, 'Fake Fuel'],
+    ]
+    const file = () => statement(20000, may)
+    /** What the page lists for the account with these rows selected. */
+    const listed = (accountId: number, selected?: number[]) => {
+      const { preview } = previewed(new ImportSession(), file(), accountId)
+      const chosen = new Set(
+        selected ??
+          preview.rows
+            .filter((row) => row.status === 'new')
+            .map((row) => row.index),
+      )
+      const [after] = balancesAfter(preview, chosen, new Set())
+      return {
+        off: after!.ledgerCents - after!.bankCents,
+        rows: unmatchedAfter(preview, after!, chosen).map(
+          ({ id, date, amountCents }) => ({ id, date, amountCents }),
+        ),
+      }
+    }
+    const idOf = (description: string) =>
+      db
+        .prepare('SELECT id FROM transactions WHERE description = ?')
+        .pluck()
+        .get(description) as number
+
+    it('with one row missing and one doubled, lists the double alone, and nothing once it is gone', () => {
+      const everyday = opening(20000)
+      imported(file(), everyday)
+      deleteTransaction(db, idOf('Fake Bakery'))
+      const double = manual(everyday, '2026-05-14', -7585, 'Fake Grocer')
+      expect(listed(everyday)).toEqual({
+        off: -7585,
+        rows: [{ id: double, date: '2026-05-14', amountCents: -7585 }],
+      })
+      deleteTransaction(db, double)
+      expect(listed(everyday)).toEqual({ off: 0, rows: [] })
+      // The missing row left out: the file lacks nothing the ledger has.
+      expect(listed(everyday, [])).toEqual({ off: 1200, rows: [] })
+    })
+
+    it('lists none outside the file’s days or of another account', () => {
+      const everyday = opening(20000)
+      manual(everyday, '2026-05-13', -100, 'Fake Before')
+      manual(everyday, '2026-05-18', -100, 'Fake After')
+      manual(opening(0, 'Fake Other'), '2026-05-15', -100, 'Fake Elsewhere')
+      expect(listed(everyday)).toEqual({ off: -100, rows: [] })
+    })
+
+    it('lists the match of a likely duplicate only while that row is selected', () => {
+      const everyday = opening(20000)
+      const typed = manual(everyday, '2026-05-14', -7585, 'Fake typed')
+      expect(listed(everyday)).toEqual({ off: 0, rows: [] })
+      expect(listed(everyday, [0, 1, 2])).toEqual({
+        off: -7585,
+        rows: [{ id: typed, date: '2026-05-14', amountCents: -7585 }],
+      })
+    })
+
+    it('lists an imported transaction whose amount the user changed', () => {
+      const everyday = opening(20000)
+      imported(file(), everyday)
+      const id = idOf('Fake Fuel')
+      updateTransaction(db, {
+        id,
+        accountId: everyday,
+        date: '2026-05-17',
+        amountCents: -5200,
+        description: 'Fake Fuel',
+        categoryId: null,
+        notes: '',
+        lines: [],
+      })
+      expect(listed(everyday)).toEqual({
+        off: -2700,
+        rows: [{ id, date: '2026-05-17', amountCents: -5200 }],
+      })
+    })
+
+    it('lists none for a file that states no balance', () => {
+      const everyday = opening(0)
+      manual(everyday, '2026-05-14', -100, 'Fake Extra')
+      const { preview } = previewed(
+        new ImportSession(),
+        sample('anz.csv'),
+        everyday,
+      )
+      expect(preview.unmatched).toEqual([])
+    })
   })
 
   it('keeps an empty account’s opening balance unless asked', () => {

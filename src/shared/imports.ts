@@ -123,10 +123,22 @@ export interface PreviewBalance extends BalanceCheck {
   replacesCents?: number
 }
 
+/**
+ * A transaction in the ledger, within the days of the file's rows for its
+ * account, that no row of the file matches with its amount (D069).
+ */
+export interface Unmatched extends ExistingMatch {
+  accountId: number
+  /** The likely duplicate that matches it while left unselected, by index; null when none does. */
+  row: number | null
+}
+
 export interface ImportPreview {
   rows: PreviewRow[]
   errors: RowError[]
   balances: PreviewBalance[]
+  /** For the accounts the file states a balance for, in date order. */
+  unmatched: Unmatched[]
 }
 
 export interface ImportBatch {

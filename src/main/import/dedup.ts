@@ -54,6 +54,8 @@ interface Classified {
   fingerprint: string
   status: RowStatus
   match: ExistingMatch | null
+  /** The transaction a duplicate is, with its amount now. */
+  held: { id: number; amountCents: number } | null
 }
 
 /** Fingerprints in file order; identical rows are counted, not merged. */
@@ -114,8 +116,11 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
     if (!set) wordSets.set(text, (set = words(payeeOf(text))))
     return set
   }
-  const exact = db.prepare<[number, string], { id: number }>(
-    'SELECT id FROM transactions WHERE account_id = ? AND hash = ?',
+  const exact = db.prepare<
+    [number, string],
+    { id: number; amountCents: number }
+  >(
+    'SELECT id, amount_cents AS amountCents FROM transactions WHERE account_id = ? AND hash = ?',
   )
   // Transactions an exact fingerprint already accounts for.
   const taken = new Set<number>()
@@ -123,7 +128,12 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
     const fingerprint = prints[position] ?? ''
     const found = exact.get(row.accountId, fingerprint)
     if (found) taken.add(found.id)
-    return { fingerprint, status: found ? 'duplicate' : 'new', match: null }
+    return {
+      fingerprint,
+      status: found ? 'duplicate' : 'new',
+      match: null,
+      held: found ?? null,
+    }
   })
 
   // Transactions matched exactly are no candidates; they leave before the
