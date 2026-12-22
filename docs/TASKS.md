@@ -78,8 +78,8 @@
 - [x] Reports count uncategorized money in as income and money out as spending (D052)
 - [x] cross-spawn, vite and tar updated for published advisories, with an override that holds tar at 8.1.9 (D011)
 
-## 0.5.0
-- [x] A vault opened by 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 11. Make a backup with 0.4.1 before upgrading
+## 0.5.0 - 2026-12-22
+- [x] A vault opened by 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.4.1 before upgrading
 - [x] OFX and QFX statements open in the import page with no column wizard, and a row is a duplicate when the account holds its FITID, date and amount (D058)
 - [x] A CSV row is a likely duplicate of a transaction imported with a FITID by amount and date alone (D058)
 - [x] A row whose FITID the account holds under another date or amount is a likely duplicate of that transaction and starts unselected (D058)
@@ -103,9 +103,6 @@
 - [x] Tests check that an account given the rows of two statements gets no balance check or opening balance, and that the release workflow stops a tag while Unreleased lists a change
 - [x] An OFX row whose amount's sign contradicts its DEBIT or CREDIT type is listed as unreadable, and its account is offered no opening balance (D058)
 - [x] A CSV row that a line break in quotes spans is reported at its first line, and a CRLF in quotes counts as one line
-
-## Unreleased
-- [x] A vault opened by 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.5.0 before upgrading
 - [x] Split a transaction into 2 to 20 lines in their own categories that add up to its amount; reports, budgets, the category filter, search and exports count each line in its category (D061)
 - [x] A Linux x64 AppImage on the Releases page, listed in `SHA256SUMS`; CI builds it and runs the packaged app's checks against it (D062)
 - [x] A Linux x64 deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces; CI installs it on Ubuntu 24.04 and runs its self-test there (D063)

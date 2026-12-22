@@ -82,8 +82,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 - Excel and Numbers have not been tried with exported workbooks; LibreOffice opens them correctly.
 - The macOS translucent sidebar has not been seen on a real Mac.
 - A vault opened by version 0.2.0 no longer opens in 0.1.0: its database moves to schema version 8 and `vault.json` gains a checksum the older version refuses. Make a backup with 0.1.0 before upgrading.
-- A vault opened by version 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 11. Make a backup with 0.4.1 before upgrading.
-- A vault opened by version 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.5.0 before upgrading.
+- A vault opened by version 0.5.0 no longer opens in 0.4.1 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.4.1 before upgrading.
 
 ## Docs and licence
 
