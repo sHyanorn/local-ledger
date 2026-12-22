@@ -38,6 +38,10 @@ export interface Account extends AccountFields {
   archived: boolean
   /** Its schedules, which go with it (D064). */
   scheduleCount: number
+  /** The latest day whose kept balance the ledger still matches (D066). */
+  checkedTo: string | null
+  /** Its latest check, which the ledger may no longer match. */
+  latestCheck: AccountCheck | null
 }
 
 export interface Category extends CategoryFields {
@@ -75,6 +79,13 @@ export interface BalanceCheck {
   bankCents: number
   /** The opening balance plus the account's transactions to the end of the day. */
   ledgerCents: number
+}
+
+/** A balance check kept for an account (D066). */
+export interface AccountCheck extends BalanceCheck {
+  /** The account's name. */
+  account: string
+  currency: Currency
 }
 
 /** The sum of matching transactions in one currency; currencies never mix. */

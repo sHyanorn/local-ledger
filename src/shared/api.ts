@@ -78,8 +78,20 @@ export interface LedgerApi {
     update(fields: Updated<AccountFields>): Promise<Results['accounts:update']>
     archive(id: number, archived: boolean): Promise<Results['accounts:archive']>
     delete(id: number): Promise<Results['accounts:delete']>
-    /** The opening balance plus the transactions to the end of the day. */
-    balance(id: number, date: string): Promise<Results['accounts:balance']>
+    /**
+     * The opening balance plus the transactions to the end of the day; keeps
+     * the bank's balance when it is the same (D066).
+     */
+    check(
+      id: number,
+      date: string,
+      bankCents: number,
+    ): Promise<Results['accounts:check']>
+    /** Forgets the bank's balance kept for the day. */
+    removeCheck(
+      id: number,
+      date: string,
+    ): Promise<Results['accounts:remove-check']>
   }
   readonly categories: {
     list(): Promise<Results['categories:list']>

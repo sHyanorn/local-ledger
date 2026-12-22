@@ -6,13 +6,13 @@ import type { Settings } from '../../shared/settings'
 import type { Vault } from '../vault/vault'
 import {
   archiveAccount,
-  balanceOn,
   createAccount,
   deleteAccount,
   listAccounts,
   updateAccount,
 } from './accounts'
 import { monthBudgets, setBudget } from './budgets'
+import { checkBalance, removeCheck } from './checks'
 import { categoryTrend, reportData } from './reports'
 import { getSettings, updateSettings } from './settings'
 import {
@@ -62,6 +62,8 @@ export function handleLedger(
   onSettings: (settings: Settings) => void = () => {},
 ): void {
   const db = () => vault.database()
+  // Schedules fall, and days end, on the user's local dates (D064, D066).
+  const today = () => isoDate(new Date())
   handle('accounts:list', () => listAccounts(db()))
   handle('accounts:create', (fields) => createAccount(db(), fields))
   handle('accounts:update', (fields) => updateAccount(db(), fields))
@@ -69,12 +71,8 @@ export function handleLedger(
     archiveAccount(db(), id, archived),
   )
   handle('accounts:delete', ({ id }) => deleteAccount(db(), id))
-  handle('accounts:balance', ({ id, date }) => {
-    const cents = balanceOn(db(), id, date)
-    return cents === null
-      ? { ok: false, reason: 'not-found' }
-      : { ok: true, cents }
-  })
+  handle('accounts:check', (check) => checkBalance(db(), check, today()))
+  handle('accounts:remove-check', (check) => removeCheck(db(), check))
   handle('categories:list', () => listCategories(db()))
   handle('categories:create', (fields) => createCategory(db(), fields))
   handle('categories:update', (fields) => updateCategory(db(), fields))
@@ -117,8 +115,6 @@ export function handleLedger(
     rejectTransfer(db(), outId, inId),
   )
   handle('rules:decline', ({ pattern }) => declineSuggestion(db(), pattern))
-  // Schedules fall on the user's local dates (D064).
-  const today = () => isoDate(new Date())
   handle('schedules:list', () => listSchedules(db()))
   handle('schedules:create', (fields) => createSchedule(db(), fields, today()))
   handle('schedules:update', (fields) => updateSchedule(db(), fields, today()))

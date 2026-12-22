@@ -90,7 +90,8 @@ export const channels = {
   'accounts:update': schemas.accountUpdate,
   'accounts:archive': schemas.accountArchive,
   'accounts:delete': schemas.id,
-  'accounts:balance': schemas.accountBalance,
+  'accounts:check': schemas.accountCheck,
+  'accounts:remove-check': schemas.accountRemoveCheck,
   'categories:list': z.undefined(),
   'categories:create': categoryFields,
   'categories:update': schemas.categoryUpdate,
@@ -215,8 +216,9 @@ export interface Results {
   'accounts:update': Outcome<'duplicate' | 'not-found' | 'currency-in-use'>
   'accounts:archive': Outcome<'not-found'>
   'accounts:delete': Outcome<'in-use' | 'not-found'>
-  'accounts:balance':
+  'accounts:check':
     { ok: true; cents: number } | { ok: false; reason: 'not-found' }
+  'accounts:remove-check': Outcome<'not-found'>
   'categories:list': Category[]
   'categories:create': Created<'duplicate' | 'not-found' | 'too-deep'>
   'categories:update': Outcome<'duplicate' | 'not-found' | 'too-deep'>

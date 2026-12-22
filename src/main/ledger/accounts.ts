@@ -1,6 +1,7 @@
 import type { Created, Outcome } from '../../shared/ipc'
-import type { Account, AccountFields } from '../../shared/ledger'
+import type { Account, AccountCheck, AccountFields } from '../../shared/ledger'
 import type { Db } from '../vault/database'
+import { listChecks, matches } from './checks'
 import { found, orDuplicate } from './errors'
 
 export function listAccounts(db: Db): Account[] {
@@ -16,8 +17,22 @@ export function listAccounts(db: Db): Account[] {
        GROUP BY a.id
        ORDER BY a.name COLLATE NOCASE`,
     )
-    .all() as (Omit<Account, 'archived'> & { archived: 0 | 1 })[]
-  return rows.map((row) => ({ ...row, archived: row.archived === 1 }))
+    .all() as (Omit<Account, 'archived' | 'checkedTo' | 'latestCheck'> & {
+    archived: 0 | 1
+  })[]
+  // Checks come in date order, so the last of an account's is its latest.
+  const latest = new Map<number, AccountCheck>()
+  const matched = new Map<number, string>()
+  for (const check of listChecks(db)) {
+    latest.set(check.accountId, check)
+    if (matches(check)) matched.set(check.accountId, check.date)
+  }
+  return rows.map((row) => ({
+    ...row,
+    archived: row.archived === 1,
+    checkedTo: matched.get(row.id) ?? null,
+    latestCheck: latest.get(row.id) ?? null,
+  }))
 }
 
 export function createAccount(
@@ -37,7 +52,8 @@ export function createAccount(
 
 /**
  * The currency can change only while the account has no transactions,
- * since it would change what their amounts mean.
+ * since it would change what their amounts mean. Its balance checks, in the
+ * old currency, go.
  */
 export function updateAccount(
   db: Db,
@@ -61,6 +77,9 @@ export function updateAccount(
            opening_balance_cents = @openingBalanceCents
          WHERE id = @id`,
       ).run({ id, ...fields })
+      if (current.currency !== fields.currency) {
+        db.prepare('DELETE FROM balance_checks WHERE account_id = ?').run(id)
+      }
       return { ok: true }
     })
   })()
@@ -76,19 +95,6 @@ export function archiveAccount(
     .prepare('UPDATE accounts SET archived = ? WHERE id = ?')
     .run(archived ? 1 : 0, id)
   return found(changes)
-}
-
-/** The opening balance plus the transactions to the end of the day; null without the account. */
-export function balanceOn(db: Db, id: number, date: string): number | null {
-  const row = db
-    .prepare<[string, number], { cents: number }>(
-      `SELECT a.opening_balance_cents + ifnull(
-           (SELECT sum(amount_cents) FROM transactions
-            WHERE account_id = a.id AND date <= ?), 0) AS cents
-       FROM accounts a WHERE a.id = ?`,
-    )
-    .get(date, id)
-  return row?.cents ?? null
 }
 
 /** Only an account without transactions can be deleted. */

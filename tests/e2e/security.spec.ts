@@ -203,7 +203,15 @@ test('preload exposes only the ledger API, read-only', async ({ page }) => {
       'unlock',
     ],
     page: ['replace'],
-    accounts: ['archive', 'balance', 'create', 'delete', 'list', 'update'],
+    accounts: [
+      'archive',
+      'check',
+      'create',
+      'delete',
+      'list',
+      'removeCheck',
+      'update',
+    ],
     categories: ['create', 'delete', 'list', 'update'],
     transactions: [
       'create',
