@@ -105,7 +105,7 @@
 - [x] A CSV row that a line break in quotes spans is reported at its first line, and a CRLF in quotes counts as one line
 
 ## Unreleased
-- [x] A vault opened by 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 13. Make a backup with 0.5.0 before upgrading
+- [x] A vault opened by 0.6.0 no longer opens in 0.5.0 or earlier, nor do its backups restore there: its database moves to schema version 14. Make a backup with 0.5.0 before upgrading
 - [x] Split a transaction into 2 to 20 lines in their own categories that add up to its amount; reports, budgets, the category filter, search and exports count each line in its category (D061)
 - [x] A Linux x64 AppImage on the Releases page, listed in `SHA256SUMS`; CI builds it and runs the packaged app's checks against it (D062)
 - [x] A Linux x64 deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces; CI installs it on Ubuntu 24.04 and runs its self-test there (D063)
@@ -113,6 +113,7 @@
 - [x] Schedule a transaction that repeats every 1 to 99 days, weeks, months or years; each time the vault opens, the app adds what is due, or takes a transaction the account already has within 4 days, and says how many of each (D064)
 - [x] OFX and QFX investment statements open: their cash transactions are imported and matched by FITID, and the import page counts the investment transactions left out; a file with only investment transactions is refused with a reason that says so (D065)
 - [x] plist, which writes the macOS app's Info.plist at build time, held at 5.1.2 by an override for a published advisory (D011)
+- [x] A balance that matches the bank's is kept: the account's page says to which day it is checked, or how far its latest check is off, and an edit, a delete, an import or an undo that would move a checked balance asks first (D066)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
