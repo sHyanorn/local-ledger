@@ -102,10 +102,20 @@ export function categorize(
          WHERE id IN (SELECT id FROM temp.category_undo)`,
       )
       .run(categoryId).changes
+    const rest = db
+      .prepare('SELECT count(*) FROM temp.selected')
+      .pluck()
+      .get() as number
     db.exec('DROP TABLE temp.selected')
     if (changed === 0) forget(db)
     else watch(db)
-    return { ok: true, change: changed === 0 ? null : change, changed, left }
+    return {
+      ok: true,
+      change: changed === 0 ? null : change,
+      changed,
+      already: rest - changed,
+      left,
+    }
   })()
 }
 

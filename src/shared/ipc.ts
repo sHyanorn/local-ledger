@@ -246,7 +246,14 @@ export interface Results {
   'transactions:set-category': Outcome<'not-found'>
   /** With the number that undoes it, or null when nothing changed. */
   'transactions:categorize':
-    | { ok: true; change: number | null; changed: number; left: number }
+    | {
+        ok: true
+        change: number | null
+        changed: number
+        /** Selected ones that had the category before. */
+        already: number
+        left: number
+      }
     | { ok: false; reason: 'not-found' }
   'transactions:undo-categorize':
     | { ok: true; restored: number; kept: number }

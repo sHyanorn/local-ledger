@@ -64,15 +64,21 @@ export const toRequest = (
     ? { filter, except: [...selection.except] }
     : { ids: [...selection.ids] }
 
-/** "37 transactions set to Groceries. 1 split or transfer left as it was." */
+/** "37 transactions set to Groceries. 2 were already set to Groceries. 1 split or transfer left as it was." */
 export const changedText = (
-  { changed, left }: { changed: number; left: number },
+  {
+    changed,
+    already,
+    left,
+  }: { changed: number; already: number; left: number },
   category: string,
 ): string =>
   [
     changed === 0
       ? 'No transactions changed.'
       : `${count(changed, 'transaction')} set to ${category}.`,
+    already > 0 &&
+      `${already.toLocaleString('en-AU')} ${already === 1 ? 'was' : 'were'} already set to ${category}.`,
     left > 0 &&
       `${count(left, 'split or transfer', 'splits or transfers')} left as ${left === 1 ? 'it was' : 'they were'}.`,
   ]

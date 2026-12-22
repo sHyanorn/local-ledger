@@ -90,7 +90,11 @@ const change = (
 describe('changing many', () => {
   it('changes those picked, counting as edited only the ones it changes', () => {
     const [a, b, c] = [add(), add({ categoryId: food }), add()]
-    expect(change({ ids: [a, b, 999] })).toMatchObject({ changed: 1, left: 0 })
+    expect(change({ ids: [a, b, 999] })).toMatchObject({
+      changed: 1,
+      already: 1,
+      left: 0,
+    })
     expect(state()).toEqual({ [a]: [food, 1], [b]: [food, 0], [c]: [null, 0] })
     expect(change({ ids: [a, b] }, null)).toMatchObject({ changed: 2 })
     expect(state()).toEqual({ [a]: [null, 1], [b]: [null, 1], [c]: [null, 0] })
@@ -143,6 +147,7 @@ describe('changing many', () => {
       ok: true,
       change: null,
       changed: 0,
+      already: 1,
       left: 0,
     })
     expect(state()).toEqual({ [a]: [food, 0] })

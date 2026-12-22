@@ -42,13 +42,15 @@ describe('a selection', () => {
 })
 
 it('says what changed, was left and was put back, one and many', () => {
-  expect(changedText({ changed: 1, left: 1 }, 'Fees')).toBe(
-    '1 transaction set to Fees. 1 split or transfer left as it was.',
+  expect(changedText({ changed: 1, already: 1, left: 1 }, 'Fees')).toBe(
+    '1 transaction set to Fees. 1 was already set to Fees. 1 split or transfer left as it was.',
   )
-  expect(changedText({ changed: 1204, left: 3 }, 'Uncategorized')).toBe(
-    '1,204 transactions set to Uncategorized. 3 splits or transfers left as they were.',
+  expect(
+    changedText({ changed: 1204, already: 3, left: 3 }, 'Uncategorized'),
+  ).toBe(
+    '1,204 transactions set to Uncategorized. 3 were already set to Uncategorized. 3 splits or transfers left as they were.',
   )
-  expect(changedText({ changed: 0, left: 0 }, 'Fees')).toBe(
+  expect(changedText({ changed: 0, already: 0, left: 0 }, 'Fees')).toBe(
     'No transactions changed.',
   )
   expect(undoneText({ restored: 1, kept: 1 })).toBe(
