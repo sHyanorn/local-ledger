@@ -30,13 +30,14 @@ const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&')
 
 /**
  * The amounts a search text names: both signs of "75.85", or the one given
- * by a sign, with "$" and thousands commas as the list writes them; none
- * when it is not an amount.
+ * by a sign before or after a "$", with thousands commas as the list writes
+ * them; none when it is not an amount.
  */
 function amountsIn(text: string): number[] {
-  const cents = parseAmount(text.replace(/^([+-]?)\$/, '$1'))
+  const plain = text.replace(/^([+-]?)\$/, '$1')
+  const cents = parseAmount(plain)
   if (cents === null) return []
-  return /^[+-]/.test(text) ? [cents] : [cents, -cents]
+  return /^[+-]/.test(plain) ? [cents] : [cents, -cents]
 }
 
 /** The split transactions. */

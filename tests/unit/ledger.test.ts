@@ -456,6 +456,8 @@ describe('transactions', () => {
     // A sign asks for that one, as the list writes it.
     expect(found('-75.85')).toEqual(['Fake out'])
     expect(found('-$75.85')).toEqual(['Fake out'])
+    expect(found('$-75.85')).toEqual(['Fake out'])
+    expect(found('-$-75.85')).toEqual([])
     expect(found('+75.85')).toEqual(['Fake in'])
     for (const text of ['1,234.50', '1234.5'])
       expect(found(text)).toEqual(['Fake large'])
