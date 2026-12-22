@@ -433,6 +433,36 @@ describe('transactions', () => {
     expect(page({ text: '0%' })).toEqual(['Fake plain'])
   })
 
+  it('find an amount of either sign, beside the text it is in', () => {
+    const add = (amountCents: number, description: string, notes = '') =>
+      transaction({ accountId: everyday, amountCents, description, notes })
+    add(-7585, 'Fake out')
+    add(7585, 'Fake in')
+    add(-7500, 'Fake 1111 round')
+    add(-123450, 'Fake large')
+    add(-111100, 'Fake long')
+    add(-200, 'Fake note', 'was 75.85')
+    const found = (text: string) => page({ text }).sort()
+    for (const text of ['75.85', ' 75.85 '])
+      expect(found(text)).toEqual(['Fake in', 'Fake note', 'Fake out'])
+    expect(found('$75.85')).toEqual(['Fake in', 'Fake out'])
+    // A sign asks for that one, as the list writes it.
+    expect(found('-75.85')).toEqual(['Fake out'])
+    expect(found('-$75.85')).toEqual(['Fake out'])
+    expect(found('+75.85')).toEqual(['Fake in'])
+    for (const text of ['1,234.50', '1234.5'])
+      expect(found(text)).toEqual(['Fake large'])
+    // A whole number is text and an amount without cents, never part of one.
+    expect(found('75')).toEqual(['Fake 1111 round', 'Fake note'])
+    expect(found('1111')).toEqual(['Fake 1111 round', 'Fake long'])
+    expect(found('5.85')).toEqual(['Fake note'])
+    expect(found('.')).toEqual(['Fake note'])
+    expect(found('Fake 75.85')).toEqual([])
+    expect(totalTransactions(db, { text: '-75.85' })).toEqual([
+      { currency: 'AUD', count: 1, cents: -7585 },
+    ])
+  })
+
   it('page by date, then by newest entry, whatever order they were entered in', () => {
     const add = (date: string, description: string) =>
       transaction({ accountId: everyday, date, description })

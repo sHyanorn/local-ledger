@@ -10,6 +10,7 @@ import type {
   TransactionFilter,
   TransactionPage,
 } from '../../shared/ledger'
+import { parseAmount } from '../../shared/money'
 import type { Db } from '../vault/database'
 import { found, orNotFound } from './errors'
 
@@ -26,6 +27,17 @@ export const TRANSFER_JOIN = `
 
 /** LIKE treats % and _ as wildcards; a search means them literally. */
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&')
+
+/**
+ * The amounts a search text names: both signs of "75.85", or the one given
+ * by a sign, with "$" and thousands commas as the list writes them; none
+ * when it is not an amount.
+ */
+function amountsIn(text: string): number[] {
+  const cents = parseAmount(text.replace(/^([+-]?)\$/, '$1'))
+  if (cents === null) return []
+  return /^[+-]/.test(text) ? [cents] : [cents, -cents]
+}
 
 /** The split transactions. */
 const SPLIT = 'SELECT transaction_id FROM split_lines'
@@ -94,11 +106,13 @@ function where(
   const text = filter.text?.trim()
   if (text) {
     const pattern = `%${escapeLike(text)}%`
+    const amounts = amountsIn(text)
     clauses.push(
       `(t.description LIKE ? ESCAPE '\\' OR ifnull(t.notes, '') LIKE ? ESCAPE '\\'
-        OR t.id IN (${SPLIT} WHERE note LIKE ? ESCAPE '\\'))`,
+        OR t.id IN (${SPLIT} WHERE note LIKE ? ESCAPE '\\')
+        OR t.amount_cents IN (${amounts.map(() => '?').join(', ')}))`,
     )
-    params.push(pattern, pattern, pattern)
+    params.push(pattern, pattern, pattern, ...amounts)
   }
   if (after) {
     clauses.push('(t.date, t.id) < (?, ?)')
