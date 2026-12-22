@@ -1,13 +1,17 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { isIsoDate, isoDate } from '../../../shared/dates'
 import type { Account } from '../../../shared/ledger'
-import { parseAmount } from '../../../shared/money'
-import { balanceText } from './format'
+import { formatAmount, parseAmount } from '../../../shared/money'
+import { balanceText, formatDate } from './format'
+import { useLedger } from './store'
 
-/** Compares the ledger's balance with one the bank gives for a day (D054). */
+/**
+ * Compares the ledger's balance with one the bank gives for a day (D054);
+ * one that matches is kept, and the last kept can be removed (D066).
+ */
 export function BalanceDialog({
   account,
   onChecked,
@@ -18,6 +22,8 @@ export function BalanceDialog({
   onChecked: (text: string) => void
   onClose: () => void
 }) {
+  const refresh = useLedger((store) => store.refresh)
+  const balanceField = useRef<HTMLInputElement>(null)
   const [balance, setBalance] = useState('')
   const [date, setDate] = useState(() => isoDate(new Date()))
   const [problem, setProblem] = useState<string | null>(null)
@@ -44,9 +50,24 @@ export function BalanceDialog({
           account.currency,
         ),
       )
+      void refresh()
       onClose()
     } catch {
       setProblem('The balance could not be checked.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const last = account.latestCheck
+  const remove = async (day: string) => {
+    setBusy(true)
+    try {
+      await window.ledger.accounts.removeCheck(account.id, day)
+      await refresh()
+      balanceField.current?.focus()
+    } catch {
+      setProblem('The check could not be removed.')
     } finally {
       setBusy(false)
     }
@@ -59,6 +80,7 @@ export function BalanceDialog({
           <label>
             Bank balance
             <input
+              ref={balanceField}
               inputMode="decimal"
               placeholder="0.00"
               value={balance}
@@ -77,6 +99,22 @@ export function BalanceDialog({
             />
           </label>
         </div>
+        {last && (
+          <div className="last-check">
+            <span className="muted">
+              {`Last check: ${formatDate(last.date)}, ${formatAmount(last.bankCents, account.currency)}.`}
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              aria-label={`Remove check of ${formatDate(last.date)}`}
+              disabled={busy}
+              onClick={() => void remove(last.date)}
+            >
+              Remove
+            </button>
+          </div>
+        )}
         <ErrorText message={problem} />
         <div className="actions">
           <button type="button" className="secondary" onClick={onClose}>

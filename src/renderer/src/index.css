@@ -525,6 +525,22 @@ button.icon:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* To which day the account is checked against the bank. */
+.checked {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.last-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .table {
   display: flex;
   flex: 1;

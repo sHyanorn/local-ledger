@@ -41,7 +41,7 @@ export interface Account extends AccountFields {
   /** The latest day whose kept balance the ledger still matches (D066). */
   checkedTo: string | null
   /** Its latest check, which the ledger may no longer match. */
-  latestCheck: AccountCheck | null
+  latestCheck: BalanceCheck | null
 }
 
 export interface Category extends CategoryFields {
