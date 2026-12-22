@@ -124,6 +124,22 @@ describe('matching', () => {
       ).toBe(expected)
   })
 
+  it('tells a transfer from another by its number', () => {
+    const rent = category('Fake Rent')
+    const first = transaction('Transfer to xx1234 CommBank app', rent)
+    transaction('Transfer to xx5678 CommBank app')
+    expect(suggestRule(db, first)).toBeNull()
+    transaction('Transfer to xx1234 CommBank app')
+    expect(suggestRule(db, first)).toMatchObject({
+      pattern: 'Transfer to xx1234 CommBank app',
+      matches: 2,
+    })
+    rule('Transfer to CommBank app', 'contains', rent)
+    expect(
+      firstRule(listRules(db), 'Transfer to xx5678 CommBank app'),
+    ).toBeNull()
+  })
+
   it('keeps the order of rules when a later one matches the whole description', () => {
     const food = category('Fake Food')
     const bills = category('Fake Bills')
@@ -312,6 +328,10 @@ describe('suggestions', () => {
     ['EFTPOS 7-ELEVEN 2190 SYDNEY', 'EFTPOS 7-ELEVEN SYDNEY'],
     ['Direct Debit 123456 FAKE GYM', 'Direct Debit FAKE GYM'],
     ['123456', '123456'],
+    // The number alone tells one transfer from another.
+    ['Transfer to xx1234 CommBank app', 'Transfer to xx1234 CommBank app'],
+    ['TRANSFER FROM  123456 Fake', 'TRANSFER FROM 123456 Fake'],
+    ['Fake transfer to 123456', 'Fake transfer to'],
   ])('takes the payee of %j', (description, payee) => {
     expect(payeeOf(description)).toBe(payee)
   })

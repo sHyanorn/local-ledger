@@ -111,9 +111,10 @@ const within = (left: ReadonlySet<string>, right: ReadonlySet<string>) => {
 export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   const prints = fingerprints(rows)
   const wordSets = new Map<string, Set<string>>()
+  // Without numbers for transfers too: a bank can word one with a new one.
   const wordsOf = (text: string) => {
     let set = wordSets.get(text)
-    if (!set) wordSets.set(text, (set = words(payeeOf(text))))
+    if (!set) wordSets.set(text, (set = words(payeeOf(text, false))))
     return set
   }
   const exact = db.prepare<

@@ -45,7 +45,7 @@ export function matches(
  */
 function keysOf(description: string): string[] {
   const whole = matchKey(description)
-  const payee = matchKey(payeePart(description))
+  const payee = matchKey(payeePart(description, isTransfer(description)))
   return payee === whole ? [whole] : [whole, payee]
 }
 
@@ -202,24 +202,31 @@ export function ruleReach(
   return reach
 }
 
+/** One transfer is told from another by the number it names. */
+const isTransfer = (description: string) =>
+  /^\s*transfer\s+(?:to|from)\b/i.test(description)
+
 /**
  * The part of a description that names the payee, without the card number,
  * the bank's value date, or reference numbers, which vary between
- * purchases at the same place.
+ * purchases at the same place; `numbered` keeps the last.
  */
-function payeePart(description: string): string {
-  const payee = description
+function payeePart(description: string, numbered: boolean): string {
+  const named = description
     .replace(/\bvalue date:?\s*\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}/gi, ' ')
     .replace(/\bcard\s+x+\d+/gi, ' ')
-    .replace(/\S*\d{3,}\S*/g, ' ')
+  const payee = (numbered ? named : named.replace(/\S*\d{3,}\S*/g, ' '))
     .replace(/\s+/g, ' ')
     .trim()
   return payee.length >= 3 ? payee : description.trim()
 }
 
 /** The payee part within the length of a rule's text. */
-export function payeeOf(description: string): string {
-  const chosen = payeePart(description)
+export function payeeOf(
+  description: string,
+  numbered = isTransfer(description),
+): string {
+  const chosen = payeePart(description, numbered)
   if (chosen.length <= PATTERN_MAX) return chosen
   // A rule's text has a limit; the start of a payee names it.
   const cut = chosen.slice(0, PATTERN_MAX + 1)
