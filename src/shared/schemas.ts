@@ -38,6 +38,8 @@ const month = z
   .string()
   .regex(/^\d{4}-\d{2}$/)
   .refine((value) => isIsoDate(`${value}-01`))
+/** The user was asked about the bank's balances the change ends the match of (D066). */
+const confirmed = z.boolean().optional()
 
 export const accountFields = z.strictObject({
   name,
@@ -89,8 +91,6 @@ function splitsAmount({
   )
 }
 
-export const transactionFields = transactionObject.refine(splitsAmount)
-
 const scheduleObject = z.strictObject({
   accountId: id,
   description: text(DESCRIPTION_MAX, 1),
@@ -112,8 +112,6 @@ const endsOnce = ({
   times,
 }: z.infer<typeof scheduleObject>): boolean =>
   endDate === null || (times === null && endDate >= firstDate)
-
-export const scheduleFields = scheduleObject.refine(endsOnce)
 
 export const transactionFilter = z.strictObject({
   accountId: id.optional(),
@@ -175,12 +173,18 @@ const ruleFields = z.strictObject({
 
 export const schemas = {
   id: z.strictObject({ id }),
-  accountUpdate: accountFields.extend({ id }),
+  confirmedId: z.strictObject({ id, confirmed }),
+  accountUpdate: accountFields.extend({ id, confirmed }),
   accountArchive: z.strictObject({ id, archived: z.boolean() }),
   accountCheck: z.strictObject({ id, date, bankCents: cents }),
   accountRemoveCheck: z.strictObject({ id, date }),
   categoryUpdate: categoryFields.extend({ id }),
-  transactionUpdate: transactionObject.extend({ id }).refine(splitsAmount),
+  transactionCreate: transactionObject
+    .extend({ confirmed })
+    .refine(splitsAmount),
+  transactionUpdate: transactionObject
+    .extend({ id, confirmed })
+    .refine(splitsAmount),
   transactionCategory: z.strictObject({ id, categoryId: id.nullable() }),
   importPreview: importRequest,
   importCommit: importRequest.extend({
@@ -188,6 +192,7 @@ export const schemas = {
     selected: z.array(z.number().int().min(0).max(50_000)).max(50_000),
     /** The accounts whose opening balance becomes the one the preview offers. */
     openings: z.array(id).max(50),
+    confirmed,
   }),
   importDiscard: z.strictObject({ id: z.uuid() }),
   ruleCreate: ruleFields.extend({
@@ -230,7 +235,8 @@ export const schemas = {
     amountCents: z.number().int().min(0).max(MAX_CENTS).nullable(),
   }),
   transferReject: z.strictObject({ outId: id, inId: id }),
-  scheduleUpdate: scheduleObject.extend({ id }).refine(endsOnce),
+  scheduleCreate: scheduleObject.extend({ confirmed }).refine(endsOnce),
+  scheduleUpdate: scheduleObject.extend({ id, confirmed }).refine(endsOnce),
   transactionPage: z.strictObject({
     filter: transactionFilter,
     after: transactionCursor.optional(),
@@ -240,8 +246,8 @@ export const schemas = {
 
 export type AccountFields = z.infer<typeof accountFields>
 export type CategoryFields = z.infer<typeof categoryFields>
-export type TransactionFields = z.infer<typeof transactionFields>
-export type ScheduleFields = z.infer<typeof scheduleFields>
+export type TransactionFields = z.infer<typeof transactionObject>
+export type ScheduleFields = z.infer<typeof scheduleObject>
 export type SplitLine = z.infer<typeof splitLine>
 export type TransactionFilter = z.infer<typeof transactionFilter>
 export type TransactionCursor = z.infer<typeof transactionCursor>

@@ -15,10 +15,11 @@ import {
   type RowError,
 } from '../../shared/imports'
 import { isoDate } from '../../shared/dates'
+import type { Checked } from '../../shared/ipc'
 import type { BalanceCheck } from '../../shared/ledger'
 import type { Currency } from '../../shared/money'
 import { mapping as mappingSchema } from '../../shared/schemas'
-import { balanceOn, keepCheck } from '../ledger/checks'
+import { askFirst, balanceOn, keepCheck, matches } from '../ledger/checks'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
@@ -413,11 +414,18 @@ export class ImportSession {
    * ledger, with the opening balances chosen from those offered, and
    * remembers columns the user changed for files with this header. Compares
    * the balance the file states at its end with the ledger's, and keeps it
-   * when they match (D066).
+   * when they match. Asks before it ends the match of a balance kept before
+   * (D066), unless the balance the file states for the account on a later
+   * day matches: then the bank itself dates a transaction in the earlier
+   * period.
    */
   commit(
     db: Db,
-    request: ImportRequest & { selected: number[]; openings: number[] },
+    request: ImportRequest & {
+      selected: number[]
+      openings: number[]
+      confirmed?: boolean
+    },
   ):
     | {
         ok: true
@@ -426,7 +434,8 @@ export class ImportSession {
         paired: number
         balances: BalanceCheck[]
       }
-    | Failure<FileProblem | 'not-found' | 'nothing' | 'changed'> {
+    | Failure<FileProblem | 'not-found' | 'nothing' | 'changed'>
+    | Checked {
     // The indexes name rows of the preview the user saw; settings changed
     // since would give them to other rows.
     const waiting = this.#pending
@@ -453,7 +462,7 @@ export class ImportSession {
     )
     if (chosen.length === 0) return { ok: false, reason: 'nothing' }
 
-    const imported = db.transaction(() => {
+    const write = () => {
       const batchId = Number(
         db
           .prepare(
@@ -535,10 +544,22 @@ export class ImportSession {
       )
       const today = isoDate(new Date())
       for (const check of balances) keepCheck(db, check, today, batchId)
-      return { id: batchId, count, paired, balances }
-    })()
-    this.clear()
-    return { ok: true, ...imported }
+      return { ok: true as const, id: batchId, count, paired, balances }
+    }
+    const imported = askFirst(
+      db,
+      request.confirmed,
+      write,
+      ({ accountId, date }, { balances }) =>
+        balances.some(
+          (stated) =>
+            stated.accountId === accountId &&
+            stated.date > date &&
+            matches(stated),
+        ),
+    )
+    if (imported.ok) this.clear()
+    return imported
   }
 
   discard(id: string): void {

@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { Confirm, Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { isIsoDate, isoDate } from '../../../shared/dates'
@@ -14,6 +13,7 @@ import {
   type ScheduleUnit,
 } from '../../../shared/schedules'
 import { CategoryOptions } from './CategoryOptions'
+import { CheckedQuestion, type Question } from './CheckedQuestion'
 import { dueText, fallsShort } from './scheduling'
 import { useLedger } from './store'
 
@@ -67,6 +67,7 @@ export function ScheduleDialog({
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [question, setQuestion] = useState<Question | null>(null)
 
   const everyValue = wholeNumber(every, EVERY_MAX)
   const timesValue = wholeNumber(times, TIMES_MAX)
@@ -94,8 +95,8 @@ export function ScheduleDialog({
           .join(' ')
       : ''
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault()
+  const action = schedule ? 'Save' : 'Add Schedule'
+  const save = async (confirmed = false) => {
     const cents = parseAmount(amount)
     if (!description.trim()) return setProblem('Enter a description.')
     if (!isIsoDate(firstDate)) {
@@ -133,9 +134,16 @@ export function ScheduleDialog({
         times: ends === 'after' ? timesValue : null,
       }
       const result = schedule
-        ? await window.ledger.schedules.update({ id: schedule.id, ...fields })
-        : await window.ledger.schedules.create(fields)
+        ? await window.ledger.schedules.update(
+            { id: schedule.id, ...fields },
+            confirmed,
+          )
+        : await window.ledger.schedules.create(fields, confirmed)
       if (!result.ok) {
+        if (result.reason === 'checked') {
+          const { checks } = result
+          return setQuestion({ checks, action, confirm: () => void save(true) })
+        }
         return setProblem('The account or category no longer exists.')
       }
       onSaved(result)
@@ -171,12 +179,23 @@ export function ScheduleDialog({
     )
   }
 
+  if (question) {
+    return <CheckedQuestion {...question} onClose={() => setQuestion(null)} />
+  }
+
   return (
     <Dialog
       title={schedule ? 'Edit Schedule' : 'New Schedule'}
       onClose={onClose}
     >
-      <form className="form" onSubmit={save} noValidate>
+      <form
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+        noValidate
+      >
         <label>
           Description
           <input
@@ -359,7 +378,7 @@ export function ScheduleDialog({
             Cancel
           </button>
           <button type="submit" disabled={busy}>
-            {schedule ? 'Save' : 'Add Schedule'}
+            {action}
           </button>
         </div>
       </form>

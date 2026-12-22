@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import { Confirm, Dialog } from '../components/Dialog'
 import { ErrorText } from '../components/ErrorText'
 import { isIsoDate, isoDate } from '../../../shared/dates'
@@ -16,6 +15,7 @@ import {
 } from '../../../shared/money'
 import { formatDate } from './format'
 import { CategoryOptions } from './CategoryOptions'
+import { CheckedQuestion, type Question } from './CheckedQuestion'
 import { drafts, splitLines, splitStatus, type LineDraft } from './splitting'
 import { useLedger } from './store'
 import { TransferField } from './TransferField'
@@ -63,6 +63,7 @@ export function TransactionDialog({
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [question, setQuestion] = useState<Question | null>(null)
   const currency =
     accounts.find((option) => option.id === account)?.currency ?? 'AUD'
 
@@ -89,8 +90,8 @@ export function TransactionDialog({
   const blank = { categoryId: null, amount: '', note: '' }
   const total = parseAmount(amount)
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault()
+  const action = transaction ? 'Save' : 'Add Transaction'
+  const save = async (confirmed = false) => {
     const cents = parseAmount(amount)
     if (!description.trim()) return setProblem('Enter a description.')
     if (!isIsoDate(date)) {
@@ -117,27 +118,27 @@ export function TransactionDialog({
         notes,
         lines: split,
       }
-      let id = transaction?.id
-      if (transaction) {
-        const result = await window.ledger.transactions.update({
-          id: transaction.id,
-          ...fields,
-        })
-        if (!result.ok) {
-          return setProblem('The account or category no longer exists.')
+      const result = transaction
+        ? {
+            id: transaction.id,
+            ...(await window.ledger.transactions.update(
+              { id: transaction.id, ...fields },
+              confirmed,
+            )),
+          }
+        : await window.ledger.transactions.create(fields, confirmed)
+      if (!result.ok) {
+        if (result.reason === 'checked') {
+          const { checks } = result
+          return setQuestion({ checks, action, confirm: () => void save(true) })
         }
-      } else {
-        const result = await window.ledger.transactions.create(fields)
-        if (!result.ok) {
-          return setProblem('The account or category no longer exists.')
-        }
-        id = result.id
+        return setProblem('The account or category no longer exists.')
       }
       const categorized =
         split.length === 0 &&
         categoryId !== null &&
         categoryId !== (transaction?.categoryId ?? null)
-      onSaved(categorized ? id : undefined)
+      onSaved(categorized ? result.id : undefined)
       onClose()
     } catch {
       setProblem('The transaction could not be saved.')
@@ -146,10 +147,22 @@ export function TransactionDialog({
     }
   }
 
-  const remove = async () => {
+  const remove = async (confirmed = false) => {
     if (!transaction) return
     try {
-      await window.ledger.transactions.delete(transaction.id)
+      const result = await window.ledger.transactions.delete(
+        transaction.id,
+        confirmed,
+      )
+      if (!result.ok && result.reason === 'checked') {
+        const { checks } = result
+        setDeleting(false)
+        return setQuestion({
+          checks,
+          action: 'Delete',
+          confirm: () => void remove(true),
+        })
+      }
       onSaved()
       onClose()
     } catch {
@@ -170,12 +183,23 @@ export function TransactionDialog({
     )
   }
 
+  if (question) {
+    return <CheckedQuestion {...question} onClose={() => setQuestion(null)} />
+  }
+
   return (
     <Dialog
       title={transaction ? 'Edit Transaction' : 'New Transaction'}
       onClose={onClose}
     >
-      <form className="form" onSubmit={save} noValidate>
+      <form
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+        noValidate
+      >
         <label>
           Description
           <input
@@ -411,7 +435,7 @@ export function TransactionDialog({
             Cancel
           </button>
           <button type="submit" disabled={busy}>
-            {transaction ? 'Save' : 'Add Transaction'}
+            {action}
           </button>
         </div>
       </form>

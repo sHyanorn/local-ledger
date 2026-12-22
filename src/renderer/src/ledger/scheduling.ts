@@ -6,13 +6,27 @@ import {
   type Recurrence,
   type Schedule,
 } from '../../../shared/schedules'
-import { count, formatDate } from './format'
+import type { AccountCheck } from '../../../shared/ledger'
+import { balanceText, count, formatDate } from './format'
 
-/** What adding a schedule's transactions due did; null when it did nothing. */
-export function postedText({ added, taken }: Posted): string | null {
+/**
+ * What adding a schedule's transactions due did, with the difference of each
+ * balance in `checks` it moved off the bank's (D066); null when it did nothing.
+ */
+export function postedText({
+  added,
+  taken,
+  checks = [],
+}: Posted & { checks?: AccountCheck[] }): string | null {
   const already = `${taken === 1 ? 'was' : 'were'} already in the ledger.`
   if (added > 0) {
-    return `Added ${count(added, 'scheduled transaction')}.${taken > 0 ? ` ${taken.toLocaleString('en-AU')} ${already}` : ''}`
+    return [
+      `Added ${count(added, 'scheduled transaction')}.`,
+      ...(taken > 0 ? [`${taken.toLocaleString('en-AU')} ${already}`] : []),
+      ...checks.map((check) =>
+        balanceText(check, check.currency, check.account),
+      ),
+    ].join(' ')
   }
   if (taken > 0) return `${count(taken, 'scheduled transaction')} ${already}`
   return null

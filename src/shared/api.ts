@@ -17,6 +17,9 @@ import type {
 
 type Updated<T> = T & { id: number }
 
+// A change that would end a match between the ledger and a balance of the
+// bank answers `checked` and is not made; `confirmed` makes it (D066).
+
 /** The API that preload exposes to the renderer as `window.ledger`. */
 export interface LedgerApi {
   readonly version: string
@@ -75,7 +78,10 @@ export interface LedgerApi {
   readonly accounts: {
     list(): Promise<Results['accounts:list']>
     create(fields: AccountFields): Promise<Results['accounts:create']>
-    update(fields: Updated<AccountFields>): Promise<Results['accounts:update']>
+    update(
+      fields: Updated<AccountFields>,
+      confirmed?: boolean,
+    ): Promise<Results['accounts:update']>
     archive(id: number, archived: boolean): Promise<Results['accounts:archive']>
     delete(id: number): Promise<Results['accounts:delete']>
     /**
@@ -108,16 +114,23 @@ export interface LedgerApi {
       after?: TransactionCursor,
     ): Promise<Results['transactions:page']>
     totals(filter: TransactionFilter): Promise<Results['transactions:totals']>
-    create(fields: TransactionFields): Promise<Results['transactions:create']>
+    create(
+      fields: TransactionFields,
+      confirmed?: boolean,
+    ): Promise<Results['transactions:create']>
     update(
       fields: Updated<TransactionFields>,
+      confirmed?: boolean,
     ): Promise<Results['transactions:update']>
     /** Changes only the category, leaving the rest as stored. */
     setCategory(
       id: number,
       categoryId: number | null,
     ): Promise<Results['transactions:set-category']>
-    delete(id: number): Promise<Results['transactions:delete']>
+    delete(
+      id: number,
+      confirmed?: boolean,
+    ): Promise<Results['transactions:delete']>
   }
   readonly imports: {
     /** Asks the user for a CSV file and reads it; the file waits in the vault host. */
@@ -136,11 +149,12 @@ export interface LedgerApi {
       request: ImportRequest,
       selected: number[],
       openings: number[],
+      confirmed?: boolean,
     ): Promise<Results['import:commit']>
     discard(id: string): Promise<void>
     batches(): Promise<Results['import:batches']>
     /** Removes an import's transactions, edited or not. */
-    undo(batchId: number): Promise<Results['import:undo']>
+    undo(batchId: number, confirmed?: boolean): Promise<Results['import:undo']>
   }
   readonly rules: {
     list(): Promise<Results['rules:list']>
@@ -254,10 +268,14 @@ export interface LedgerApi {
   readonly schedules: {
     list(): Promise<Results['schedules:list']>
     /** Saves it, then adds or takes its transactions due by today. */
-    create(fields: ScheduleFields): Promise<Results['schedules:create']>
+    create(
+      fields: ScheduleFields,
+      confirmed?: boolean,
+    ): Promise<Results['schedules:create']>
     /** The new fields reach only the dates after the last it handled. */
     update(
       fields: Updated<ScheduleFields>,
+      confirmed?: boolean,
     ): Promise<Results['schedules:update']>
     /** The transactions it added stay in the ledger. */
     delete(id: number): Promise<Results['schedules:delete']>

@@ -15,6 +15,7 @@ import type {
   Mapping,
 } from '../../../shared/imports'
 import { formatAmount, type Currency } from '../../../shared/money'
+import { CheckedQuestion, type Question } from './CheckedQuestion'
 import { balanceText, count } from './format'
 import {
   balancesAfter,
@@ -94,6 +95,7 @@ export function ImportView({
   const [openings, setOpenings] = useState<Set<number>>(new Set())
   const [importing, setImporting] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [question, setQuestion] = useState<Question | null>(null)
 
   const request = useMemo(
     (): ImportRequest => ({ id: file.id, encoding, mapping, targets }),
@@ -190,15 +192,23 @@ export function ImportView({
     show({ name: 'transactions', accountId })
   }
 
-  const commit = async () => {
+  const commit = async (confirmed = false) => {
     setImporting(true)
     try {
       const result = await window.ledger.imports.commit(
         request,
         [...selected],
         [...openings],
+        confirmed,
       )
       if (!result.ok) {
+        if (result.reason === 'checked') {
+          return setQuestion({
+            checks: result.checks,
+            action: importLabel,
+            confirm: () => void commit(true),
+          })
+        }
         setProblem(IMPORT_PROBLEMS[result.reason])
         return
       }
@@ -442,6 +452,9 @@ export function ImportView({
         </details>
       )}
 
+      {question && (
+        <CheckedQuestion {...question} onClose={() => setQuestion(null)} />
+      )}
       {confirming && (
         <Dialog
           title="Skip Possible Duplicates?"
