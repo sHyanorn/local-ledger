@@ -809,6 +809,29 @@ select.inline:focus {
   align-self: end;
 }
 
+/* In a low window the page scrolls under its toolbar rather than squeeze
+   the rows: the header and five of them always have room. */
+.content.import {
+  overflow-y: auto;
+}
+
+.content.import > * {
+  flex-shrink: 0;
+}
+
+.content.import > .toolbar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--bg);
+}
+
+.content.import > .table {
+  flex: 1 0 203px;
+  height: 0;
+  min-height: 203px;
+}
+
 .import-summary,
 .import-problem,
 .import-balances {

@@ -256,7 +256,7 @@ export function ImportView({
     shown.length > 0 && shown.every((row) => selected.has(row.index))
 
   return (
-    <div className="content">
+    <div className="content import">
       <header className="toolbar">
         <h1>Import {file.fileName}</h1>
         <div className="actions">

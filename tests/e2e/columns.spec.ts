@@ -95,6 +95,23 @@ ledgerTest(
     await home.getByRole('button', { name: 'Import…' }).click()
     await expect(home.getByText('40 new transactions')).toBeVisible()
     await check(home, 'Rows to import', whole)
+    // Five rows fit below the summary, with the page scrolled to them, and
+    // the button that imports them stays in view.
+    const table = home.getByRole('table', { name: 'Rows to import' })
+    await table.locator('.rows').evaluate((node) => node.scrollIntoView(false))
+    const room = await table.locator('.rows').evaluate((node) => {
+      const rows = node.getBoundingClientRect()
+      const page = node.closest('.content')!.getBoundingClientRect()
+      const bar = node.closest('.content')!.querySelector('.toolbar')!
+      return (
+        Math.min(rows.bottom, page.bottom) -
+        Math.max(rows.top, bar.getBoundingClientRect().bottom)
+      )
+    })
+    expect(room).toBeGreaterThanOrEqual(5 * 35)
+    await expect(
+      home.getByRole('button', { name: 'Import 40 Transactions' }),
+    ).toBeInViewport({ ratio: 1 })
     // A longer description takes two lines in the smallest window.
     const cut = await home
       .getByRole('table', { name: 'Rows to import' })
