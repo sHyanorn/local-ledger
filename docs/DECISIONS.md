@@ -453,7 +453,7 @@
 - Limit: a file whose only amount in the money-out column is a refund below zero reads it as money out
 - The message after an import now says how many rows could not be read and were left out, as the import page does before it
 
-## D075 Layouts of other banks
+## D078 Layouts of other banks
 - Date: 2026-12-23
 - Decision: the guess at a file no template knows took the first column that reads as an amount and the text column with the most text. Of 23 made-up files in the layouts of 19 other banks and card issuers, `tests/unit/import-layouts.test.ts`, ten were read wrong or not at all: an American Express account number, -00001, was taken as the amount, and an account's name or an ID as the description. The names in the header now go first: for the amount a column named as a total, which in Up's export takes in the fee and the round-up, then one named as an amount; for the description the first three columns named as a description, narration, payee or name, the first with text in each row. A time may follow the date after a T, with a time zone, or stand before it. There is no template for any of these banks
 - The page opens the column settings when no row of a file reads. Bank of America puts a summary above its header, so its rows read once First row names the columns is cleared, with the lines of the summary listed as unreadable

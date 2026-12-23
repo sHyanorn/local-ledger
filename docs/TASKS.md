@@ -103,10 +103,6 @@ Changes since 0.4.1. D numbers name entries of [DECISIONS.md](https://github.com
 - [x] Linux x64 packages: a deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces, and an AppImage for other distributions (D062, D063)
 
 ### Changed and fixed
-- [x] In a CSV file of another bank, the amount and description columns are found by their names first, where an account number could be read as the amount; tried on made-up files in the layouts of 19 other banks and card issuers (D075)
-- [x] A CSV file with separate columns for money out and in whose debits are written below zero, such as -24.00, is read, where each such row was unreadable; and the message after an import says how many rows could not be read and were left out (D074)
-- [x] A CSV file that writes amounts without a sign and debit or credit in another column is read by those words, where every purchase was read as money in; the column can be changed under Columns…, and the import page says when a file's rows are all or mostly money in (D073)
-- [x] A CSV file whose dates fit two orders of day and month asks which is right before it can be imported, where a file of an unknown bank was read day first without a word; the order that dates prove or you choose is remembered for the next file with the same header (D072)
 - [x] In a narrow window the transaction list drops the account and then the category, where the description had no width and the amount lay outside the window (D018)
 - [x] A category set in the transaction list while a search or another account is still loading stays in the row, where the row went back to the category before until the list loaded again, though the new one was saved
 - [x] A CSV file of 50,000 rows and a header opens; the header no longer counts against the limit (D023)
@@ -114,6 +110,14 @@ Changes since 0.4.1. D numbers name entries of [DECISIONS.md](https://github.com
 - [x] The setup page and the backup dialog say that a backup opens only with the password it was made under, and what the recovery key opens (D050)
 - [x] Started with a switch it refuses, the app shows an error box before it closes, where it only printed a line (D010)
 - [x] Electron 45.3.1
+
+## 0.5.1 - 2026-12-23
+Changes since 0.5.0. D numbers name entries of [DECISIONS.md](https://github.com/sHyanorn/local-ledger/blob/main/docs/DECISIONS.md).
+
+- [x] A CSV file whose dates fit two orders of day and month asks which is right before it can be imported, where a file of an unknown bank was read day first without a word; the order that dates prove or you choose is remembered for the next file with the same header (D072)
+- [x] A CSV file that writes amounts without a sign and debit or credit in another column is read by those words, where every purchase was read as money in; the column can be changed under Columns…, and the import page says when a file's rows are all or mostly money in (D073)
+- [x] A CSV file with separate columns for money out and in whose debits are written below zero, such as -24.00, is read, where each such row was unreadable; and the message after an import says how many rows could not be read and were left out (D074)
+- [x] In a CSV file of another bank, the amount and description columns are found by their names first, where an account number could be read as the amount; tried on made-up files in the layouts of 19 other banks and card issuers (D078)
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
