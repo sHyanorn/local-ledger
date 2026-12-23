@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createDispatcher } from '../../src/main/dispatch'
+import { handleImport } from '../../src/main/import/handlers'
+import { createAccount } from '../../src/main/ledger/accounts'
+import { deriveHere } from '../../src/main/vault/kdf'
+import { Vault } from '../../src/main/vault/vault'
+import type { ImportFile } from '../../src/shared/imports'
 import { channels, type Channel } from '../../src/shared/ipc'
+import { mainServices } from '../support/services'
+import { tempDirs } from '../support/temp-dir'
+import { FAST, PASSWORD } from '../support/vault'
 
 const id = '00000000-0000-4000-8000-000000000000'
 const mapping = {
@@ -171,4 +180,58 @@ describe('M5 channels', () => {
       }
     },
   )
+})
+
+describe('an import the drive has no room for', () => {
+  const tempDir = tempDirs('ledger-full-')
+  let vault: Vault
+  afterEach(() => void vault.lock())
+
+  it('says so, changes nothing, and goes through once there is room', async () => {
+    vault = new Vault(tempDir(), { derive: deriveHere, kdf: FAST })
+    expect(await vault.create(PASSWORD, null)).toEqual({ ok: true })
+    const db = vault.database()
+    const account = createAccount(db, {
+      name: 'Fake Everyday',
+      type: 'bank',
+      currency: 'AUD',
+      openingBalanceCents: 0,
+    })
+    if (!account.ok) throw new Error('no account')
+    const { handle, dispatch } = createDispatcher()
+    handleImport(vault, mainServices(), handle)
+    const rows = Array.from(
+      { length: 500 },
+      (_, i) => `08/11/2026,"-${i + 1}.00","FAKE SHOP ${i}","+100.00"`,
+    )
+    const { file } = (await dispatch('import:drop', {
+      name: 'fake.csv',
+      bytes: new TextEncoder().encode(rows.join('\n')),
+    })) as { file: ImportFile }
+    const request = {
+      id: file.id,
+      encoding: file.encoding,
+      mapping: file.mapping,
+      targets: [{ key: '', accountId: account.id }],
+    }
+    await dispatch('import:preview', request)
+    const commit = () =>
+      dispatch('import:commit', {
+        ...request,
+        selected: rows.map((_, index) => index),
+        openings: [],
+      })
+    const count = () =>
+      db.prepare('SELECT count(*) FROM transactions').pluck().get()
+
+    // SQLite reports a file at its page limit as it does a full drive.
+    const pages = db.pragma('page_count', { simple: true }) as number
+    db.pragma(`max_page_count = ${pages + 2}`)
+    expect(await commit()).toEqual({ ok: false, reason: 'full' })
+    expect(count()).toBe(0)
+
+    db.pragma(`max_page_count = ${pages + 1000}`)
+    expect(await commit()).toMatchObject({ ok: true, count: 500 })
+    expect(count()).toBe(500)
+  })
 })

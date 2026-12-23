@@ -275,7 +275,10 @@ export interface Results {
         paired: number
         balances: BalanceCheck[]
       }
-    | { ok: false; reason: FileProblem | 'not-found' | 'nothing' | 'changed' }
+    | {
+        ok: false
+        reason: FileProblem | 'not-found' | 'nothing' | 'changed' | 'full'
+      }
     | Checked
   'import:discard': void
   'import:batches': ImportBatch[]

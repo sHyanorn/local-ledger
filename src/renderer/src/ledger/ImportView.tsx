@@ -38,6 +38,7 @@ const IMPORT_PROBLEMS = {
   'not-found': 'The file is no longer open. Choose it again.',
   nothing: 'No rows are selected.',
   changed: 'The rows changed. Check them and import again.',
+  full: 'The rows could not be imported: the drive that holds the vault is full.',
 }
 
 /** Transactions listed that no row of the file matches; more are counted. */

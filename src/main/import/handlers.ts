@@ -2,6 +2,7 @@
 // file comes from the system's open dialog, which the main process shows.
 import { fileLabel } from '../clean-text'
 import type { Handle } from '../dispatch'
+import { orFull } from '../ledger/errors'
 import { readChosen } from '../read-file'
 import type { MainServices } from '../services'
 import type { Vault } from '../vault/vault'
@@ -50,7 +51,9 @@ export function handleImport(
     }
   })
   handle('import:preview', (request) => session.preview(db(), request))
-  handle('import:commit', (request) => session.commit(db(), request))
+  handle('import:commit', (request) =>
+    orFull(() => session.commit(db(), request)),
+  )
   handle('import:discard', ({ id }) => {
     db()
     session.discard(id)
