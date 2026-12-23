@@ -142,29 +142,64 @@ export const amountColumns = (amount: AmountColumns) =>
 export const ACCOUNT_SIDE =
   /^(?=.*amount).*\b(bill(ed|ing)|settle(d|ment)|account)\b/i
 
+const CODES = new Set(Intl.supportedValuesOf('currency'))
+
 /**
  * Finds the cell that says a row's amount is in another currency than the
- * account's: the amount itself, or a code in a column named Currency, unless
- * the amount's own name says it is in the account's (D078). Null for none.
+ * account's; null for none (D078). It is the amount itself, by its sign, or
+ * a code in a column named Currency. That column can be of a purchase
+ * abroad, so its code counts for nothing where the amount's own name says it
+ * is in the account's currency, where the row holds another amount than the
+ * one read, or where a balance follows (`proved`) through rows of both codes.
  */
 export function foreignCell(
+  table: readonly Row[],
   names: readonly string[],
-  { amount }: Mapping,
+  { amount, decimalComma }: Mapping,
+  proved: boolean,
 ): (cells: readonly string[], currency: Currency) => string | null {
   const amounts = amountColumns(amount)
   const named = amounts.map((column) => names[column] ?? '')
-  const column = named.some((name) => ACCOUNT_SIDE.test(name))
-    ? -1
-    : names.findIndex((name) => /^currency$/i.test(name))
+  const called = (pattern: RegExp) =>
+    names.flatMap((name, index) => (pattern.test(name) ? [index] : []))
+  const plain = called(/^currency$/i)
+  const [column = -1] = [
+    ...plain,
+    ...called(/^(ccy|currency code|transaction currency)$/i),
+  ]
+  // Beside another, such as Monzo's Local currency, it is the amount's own.
+  const own = plain.length > 0 && called(/\bcurrency\b/i).length > 1
+  const others = called(/amount|foreign|original|local/i).filter(
+    (index) =>
+      !amounts.includes(index) &&
+      !/balance|\b(fees?|tax|gst|vat|net|gross)\b/i.test(names[index] ?? ''),
+  )
+  const codeIn = (cells: readonly string[]) =>
+    cells[column]?.toUpperCase() ?? ''
+  const codes = new Set(table.map(({ cells }) => codeIn(cells)))
+  const sizeIn = (cells: readonly string[], index: number) =>
+    Math.abs(parseBankAmount(cells[index] ?? '', decimalComma) ?? 0)
   return (cells, currency) => {
     const marked = amounts
       .map((index) => cells[index] ?? '')
       .find((text) => (markedCurrency(text) ?? currency) !== currency)
     if (marked !== undefined) return marked
-    const code = cells[column]?.toUpperCase() ?? ''
-    // As in Up's "Total (AUD)", beside the currency of the purchase.
-    const own = named.some((name) => name.split(/\W+/).includes(currency))
-    return /^[A-Z]{3}$/.test(code) && code !== currency && !own ? code : null
+    const code = codeIn(cells)
+    const abroad =
+      // As in Up's "Total (AUD)".
+      named.some(
+        (name) =>
+          ACCOUNT_SIDE.test(name) || name.split(/\W+/).includes(currency),
+      ) ||
+      (proved && codes.has(currency)) ||
+      (!own &&
+        others.some((other) => {
+          const size = sizeIn(cells, other)
+          return (
+            size > 0 && amounts.every((index) => sizeIn(cells, index) !== size)
+          )
+        }))
+    return CODES.has(code) && code !== currency && !abroad ? code : null
   }
 }
 

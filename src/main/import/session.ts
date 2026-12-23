@@ -181,7 +181,7 @@ function readCsv(
   )
   const errors = all.filter((error) => accountOf(keyOf(error.line)) !== null)
   const names = mapping.header ? (table[0]?.cells ?? []).map(cleanText) : []
-  const foreign = foreignCell(names, mapping)
+  const foreign = foreignCell(table, names, mapping, sign !== null)
   const numbers = new Set([mapping.date, ...amountColumns(mapping.amount)])
   const incoming: Incoming[] = []
   rows.forEach((row, index) => {
