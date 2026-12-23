@@ -49,6 +49,32 @@ export function ColumnEditor({
       </select>
     </label>
   )
+  /** As above, where the setting can name no column. */
+  const optionalColumn = (
+    name: string,
+    none: string,
+    value: number | null,
+    onChange: (value: number | null) => void,
+  ) => (
+    <label>
+      {name}
+      <select
+        value={value ?? ''}
+        onChange={(event) =>
+          onChange(
+            event.target.value === '' ? null : Number(event.target.value),
+          )
+        }
+      >
+        <option value="">{none}</option>
+        {columns.map((index) => (
+          <option key={index} value={index}>
+            {label(index)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
   const amount = mapping.amount
 
   return (
@@ -138,33 +164,21 @@ export function ColumnEditor({
             {columnSelect('Amount', amount.column, (column) =>
               onMapping({ ...mapping, amount: { ...amount, column } }),
             )}
-            <label>
-              Debit or credit
-              <select
-                value={amount.direction ?? ''}
-                onChange={(event) => {
-                  const { direction: _none, ...rest } = amount
-                  onMapping({
-                    ...mapping,
-                    amount:
-                      event.target.value === ''
-                        ? rest
-                        : {
-                            ...rest,
-                            negate: false,
-                            direction: Number(event.target.value),
-                          },
-                  })
-                }}
-              >
-                <option value="">By the sign</option>
-                {columns.map((index) => (
-                  <option key={index} value={index}>
-                    {label(index)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {optionalColumn(
+              'Debit or credit',
+              'By the sign',
+              amount.direction ?? null,
+              (direction) => {
+                const { direction: _none, ...rest } = amount
+                onMapping({
+                  ...mapping,
+                  amount:
+                    direction === null
+                      ? rest
+                      : { ...rest, negate: false, direction },
+                })
+              },
+            )}
             {amount.direction === undefined && (
               <label className="check">
                 <input
@@ -190,6 +204,18 @@ export function ColumnEditor({
               onMapping({ ...mapping, amount: { ...amount, credit } }),
             )}
           </>
+        )}
+        {optionalColumn(
+          'Balance',
+          'None',
+          mapping.balance === undefined ? file.balanceColumn : mapping.balance,
+          (balance) => {
+            // Left out when it is the one detected, as the decimal comma is.
+            const { balance: _detected, ...rest } = mapping
+            onMapping(
+              balance === file.balanceColumn ? rest : { ...rest, balance },
+            )
+          },
         )}
         <label className="check">
           <input

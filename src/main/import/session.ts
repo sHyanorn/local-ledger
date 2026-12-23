@@ -29,7 +29,7 @@ import { askFirst, balanceOn, keepCheck, matches } from '../ledger/checks'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
-import { bankBalances, type StatedBalance } from './balance'
+import { balanceSign, bankBalances, type StatedBalance } from './balance'
 import { FileError, joinOverflow, MAX_ROWS, readTable, type Table } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
@@ -66,6 +66,7 @@ interface Read {
   unreadable: Set<number>
   /** The bank's balance for each account, for files that state one. */
   stated: StatedBalance[]
+  balanceSign: ImportPreview['balanceSign']
 }
 
 /** The settings that decide which row has which index, and its status. */
@@ -151,7 +152,10 @@ function readCsv(
 ): Read {
   const table = joinOverflow(read.rows, read.delimiter, mapping.description[0])
   const column = layout?.accountColumn ?? null
-  const balanceColumn = layout?.balanceColumn ?? null
+  const balanceColumn =
+    mapping.balance === undefined
+      ? (layout?.balanceColumn ?? null)
+      : mapping.balance
   const cellsByLine = new Map(table.map((row) => [row.line, row.cells]))
   const keyOf = (line: number) =>
     column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
@@ -171,9 +175,33 @@ function readCsv(
       description: row.description,
     })
   })
+  const balanceOf = (line: number) =>
+    balanceColumn === null
+      ? null
+      : parseBankAmount(
+          cellsByLine.get(line)?.[balanceColumn] ?? '',
+          mapping.decimalComma,
+        )
+  // An amount owed rises with money out; the ledger's balance is then below
+  // zero. A bank with several accounts in one file states what they hold.
+  const centsByLine = new Map(rows.map((row) => [row.line, row.cents]))
+  const sign =
+    column === null
+      ? balanceSign(
+          table.map(({ line }) => {
+            const cents = centsByLine.get(line)
+            return cents === undefined
+              ? null
+              : { cents, balance: balanceOf(line) }
+          }),
+        )
+      : null
+  const owed = (balance: number | null) =>
+    sign === -1 && balance ? -balance : balance
   return {
     incoming,
     errors,
+    balanceSign: sign,
     unreadable: new Set(errors.map((error) => accountOf(keyOf(error.line))!)),
     stated:
       balanceColumn === null
@@ -182,9 +210,7 @@ function readCsv(
             incoming.map((row) => ({
               ...row,
               key: keyOf(row.line),
-              balance: parseBankAmount(
-                cellsByLine.get(row.line)?.[balanceColumn] ?? '',
-              ),
+              balance: owed(balanceOf(row.line)),
             })),
           ),
   }
@@ -216,6 +242,7 @@ function readOfxRows(
   return {
     incoming,
     errors,
+    balanceSign: null,
     unreadable,
     stated: [...balances].flatMap(
       ([key, { date, cents, currency }]): StatedBalance[] => {
@@ -301,6 +328,7 @@ export class ImportSession {
           template: null,
           mapping: null,
           columns: 0,
+          balanceColumn: null,
           sample: [],
           // Rows of one account have no key (readOfx).
           groups: rows.some((row) => row.key)
@@ -331,6 +359,7 @@ export class ImportSession {
         template: layout?.template ?? null,
         mapping,
         columns: Math.max(...table.rows.map((row) => row.cells.length)),
+        balanceColumn: layout?.balanceColumn ?? null,
         sample: table.rows.slice(0, SAMPLE_ROWS).map((row) => row.cells),
         groups: csvGroups(table, layout),
         investments: 0,
@@ -397,7 +426,7 @@ export class ImportSession {
 
     const accountOf = (key: string) => targets.get(key) ?? null
     const currencies = new Map(known.map(({ id, currency }) => [id, currency]))
-    const { incoming, errors, unreadable, stated } =
+    const { incoming, errors, unreadable, stated, balanceSign } =
       source.kind === 'ofx'
         ? readOfxRows(source, accountOf, (id) => currencies.get(id))
         : readCsv(source, request.mapping, accountOf)
@@ -514,6 +543,7 @@ export class ImportSession {
         errors,
         balances,
         unmatched,
+        balanceSign,
         dateQuestion:
           source.kind === 'ofx' || pending.orderKnown
             ? null
