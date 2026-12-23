@@ -127,6 +127,15 @@ Changes since 0.5.0. D numbers name entries of [DECISIONS.md](https://github.com
 - [x] An import that finds the drive full says so, where it only said that the rows could not be imported (D081)
 - [x] The sidebar no longer scrolls sideways; a long account name is shortened and its balance stays whole
 
+## 0.5.2 - DATE
+Changes since 0.5.1. D numbers name entries of [DECISIONS.md](https://github.com/sHyanorn/local-ledger/blob/main/docs/DECISIONS.md).
+
+- [x] A transaction opened just after a change of many categories showed its old category, and Save wrote it back. It now opens as it is stored, with its payee, note and split lines
+- [x] A CSV file with the columns Amount and AUD Equivalent had 15,000 yen imported as 15,000 dollars. The amount in the account's currency is now read where every row has it, and otherwise the import page says which column is read. If you imported such a file before, undo that import in Settings first (D082)
+- [x] The Budgets page now says how many possible transfers still count, as the overview and the reports do (D079)
+- [x] With the computer's clock years ahead, opening the vault added every scheduled transaction up to then. The app now asks before it adds more than three of one schedule, or one more than a year after your newest transaction (D083)
+- [x] The preview of a file with thousands of equal amounts on one day took from many seconds to many minutes. 10,000 such rows now take less than a second
+
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
 - [ ] Check the bank layouts against real exports, should any become available (D024): every check so far used public, made-up samples
