@@ -100,6 +100,15 @@ export const notPosted = (states: readonly string[]) =>
     ? null
     : `${count(states.length, 'row')} left out, not posted: ${[...new Set(states)].join(', ')}`
 
+const LIST = new Intl.ListFormat('en-AU')
+
+/** Says which of several columns named as amounts is read, where they differ (D078). */
+export const amountsText = ({
+  read,
+  others,
+}: NonNullable<ImportPreview['amounts']>) =>
+  `Amounts are read from ${read}; the file also has ${LIST.format(others)}.`
+
 /** How many transactions no row of the file matches, naming the account if given. */
 export const unmatchedText = (n: number, account = 'the ledger') =>
   `${count(n, 'transaction')} in ${account} ${n === 1 ? 'matches' : 'match'} no row of the file`

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
 import {
+  amountsText,
   dateQuestionText,
   notPosted,
   signQuestionText,
@@ -33,6 +34,8 @@ interface Case {
   /** What the page asks about the dates, or says of the direction. */
   dates?: string
   direction?: string
+  /** What the page says of other columns named as amounts. */
+  amounts?: string
 }
 
 const every = 'Every row is money in.'
@@ -303,6 +306,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Monzo',
+    currency: 'GBP',
     lines: [
       'Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount,Currency,Local amount,Local currency,Notes and #tags,Address,Receipt,Description,Category split,Money Out,Money In',
       'tx_0000000000000000000001,28/05/2026,14:03:11,Card payment,Fake Cafe,,Eating out,-12.50,GBP,-14.90,EUR,,1 Fake Street in a long line of address,,FAKE CAFE,,-12.50,',
@@ -315,6 +319,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Revolut',
+    currency: 'GBP',
     balance: 98750,
     lines: [
       'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance',
@@ -341,6 +346,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Revolut, with fees and rows that were not posted',
+    currency: 'GBP',
     balance: 81800,
     unposted: '2 rows left out, not posted: reverted, pending',
     lines: [
@@ -359,6 +365,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Wise, whose fees are in the amount',
+    currency: 'GBP',
     balance: 97600,
     lines: [
       'TransferWise ID,Date,Amount,Currency,Description,Payment Reference,Running Balance,Exchange From,Exchange To,Exchange Rate,Payer Name,Payee Name,Payee Account Number,Merchant,Card Last Four Digits,Card Holder Full Name,Attachment,Note,Total fees',
@@ -398,6 +405,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'a foreign amount before the account’s own',
+    amounts: 'Amounts are read from Amount; the file also has Original Amount.',
     lines: [
       'Date,Description,Original Amount,Amount',
       '28/05/2026,FAKE CAFE,-14.00,-12.50',
@@ -451,6 +459,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Starling',
+    currency: 'GBP',
     balance: 97600,
     lines: [
       'Date,Counter Party,Reference,Type,Amount (GBP),Balance (GBP),Spending Category,Notes',
@@ -464,6 +473,9 @@ const CASES: Case[] = [
   },
   {
     bank: 'N26',
+    currency: 'EUR',
+    amounts:
+      'Amounts are read from Amount (EUR); the file also has Original Amount.',
     lines: [
       '"Booking Date","Value Date","Partner Name","Partner Iban",Type,"Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"',
       '2026-06-04,2026-06-04,"Fake Cafe",,Presentment,,"Main Account",-24.00,-26.00,USD,0.923',
@@ -472,6 +484,66 @@ const CASES: Case[] = [
     rows: [
       ['2026-06-04', -2400, 'Fake Cafe'],
       ['2026-06-03', 100000, 'Fake Employer'],
+    ],
+  },
+  {
+    bank: 'a card with the amount of a purchase abroad before the one billed',
+    lines: [
+      'Date,Description,Transaction Amount,Currency,GST Amount,Billing Amount',
+      '28/05/2026,FAKE HOTEL TOKYO,"-15,000.00",JPY,0.00,-150.00',
+      '27/05/2026,FAKE CAFE,-12.50,AUD,-1.14,-12.50',
+    ],
+    rows: [
+      ['2026-05-28', -15000, 'FAKE HOTEL TOKYO'],
+      ['2026-05-27', -1250, 'FAKE CAFE'],
+    ],
+    amounts:
+      'Amounts are read from Billing Amount; the file also has Transaction Amount and GST Amount.',
+  },
+  {
+    bank: 'the tax before the amount',
+    lines: [
+      'Date,GST Amount,Description,Amount',
+      '28/05/2026,-1.14,FAKE CAFE,-12.50',
+      '27/05/2026,-2.00,FAKE SHOP,-22.00',
+    ],
+    rows: [
+      ['2026-05-28', -1250, 'FAKE CAFE'],
+      ['2026-05-27', -2200, 'FAKE SHOP'],
+    ],
+    amounts: 'Amounts are read from Amount; the file also has GST Amount.',
+  },
+  {
+    bank: 'the tax before an amount of another name',
+    lines: [
+      'Date,Description,Account Number,GST,Value',
+      '28/05/2026,FAKE CAFE,00001,-1.14,-12.50',
+    ],
+    rows: [['2026-05-28', -1250, 'FAKE CAFE']],
+  },
+  {
+    bank: 'an account number before a local amount',
+    lines: [
+      'Date,Description,Account Number,Local Amount',
+      '28/05/2026,FAKE CAFE,00001,-12.50',
+    ],
+    rows: [['2026-05-28', -1250, 'FAKE CAFE']],
+  },
+  {
+    bank: 'PayPal, with a row in another currency',
+    unread: [4],
+    direction: most(2, 3),
+    lines: [
+      'Date,Name,Type,Status,Currency,Gross,Fee,Net,Balance',
+      '27/05/2026,Fake Buyer,Website Payment,Completed,AUD,100.00,-3.20,96.80,96.80',
+      '28/05/2026,Fake Shop,Express Checkout Payment,Completed,AUD,-20.00,0.00,-20.00,76.80',
+      '28/05/2026,Fake Shop Abroad,Express Checkout Payment,Completed,USD,-14.00,0.00,-14.00,-14.00',
+      '29/05/2026,Fake Refund,Refund,Completed,AUD,20.00,0.00,20.00,96.80',
+    ],
+    rows: [
+      ['2026-05-27', 9680, 'Fake Buyer'],
+      ['2026-05-28', -2000, 'Fake Shop'],
+      ['2026-05-29', 2000, 'Fake Refund'],
     ],
   },
 ]
@@ -487,6 +559,7 @@ it.each(CASES)(
     unposted,
     dates,
     direction,
+    amounts,
   }) => {
     const account = createAccount(temp.db, {
       name: 'Fake',
@@ -523,6 +596,7 @@ it.each(CASES)(
       unposted: notPosted(preview.unposted),
       dates: preview.dateQuestion && dateQuestionText(preview.dateQuestion),
       direction: signQuestionText(preview, mapping, template, 'bank'),
+      amounts: preview.amounts && amountsText(preview.amounts),
     }).toEqual({
       rows,
       unread,
@@ -530,6 +604,7 @@ it.each(CASES)(
       unposted: unposted ?? null,
       dates: dates ?? null,
       direction: direction ?? null,
+      amounts: amounts ?? null,
     })
   },
 )

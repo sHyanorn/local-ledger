@@ -5,7 +5,7 @@
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
 import { balanceSign, readRows } from './balance'
 import { below, type Row } from './csv'
-import { posted } from './mapping'
+import { ACCOUNT_SIDE, posted } from './mapping'
 import {
   dateOrders,
   directionOf,
@@ -159,7 +159,10 @@ function bankLayout(rows: readonly Row[]): Layout | null {
       dateOrders([row.cells[0] ?? '']).includes('dmy') &&
       isAmount(row.cells[1]),
   )
-  if (!dated) return null
+  // Another bank's, whose amount may be the other column named as one.
+  const several =
+    header && first.filter((name) => /amount/i.test(name)).length > 1
+  if (!dated || several) return null
   const mapping = {
     header,
     date: 0,
@@ -276,16 +279,23 @@ function guessLayout(table: readonly Row[]): Layout | null {
             })),
           ) !== null,
       )
+    const call = (from: readonly number[], pattern: RegExp) =>
+      from.filter((index) => pattern.test(names[index] ?? ''))
     const own = amounts.filter((index) => !/\bfees?\b/.test(names[index] ?? ''))
-    const call = (pattern: RegExp) =>
-      own.filter((index) => pattern.test(names[index] ?? ''))
-    const column =
-      call(/amount/).find(
-        (index) => !/foreign|original|local/.test(names[index] ?? ''),
-      ) ??
-      call(/^total/).find((index) => !running(index)) ??
-      call(/amount/)[0] ??
-      own[0]
+    // Tax is a part of the amount, and a foreign one is in another currency.
+    const other = call(own, /\b(tax|gst|vat)\b|foreign|original|local/)
+    const main = own.filter((index) => !other.includes(index))
+    const numbers = call(main, /account|number|reference|\bid\b|#/)
+    const [column] = [
+      ...call(main, /^amount$/),
+      ...call(main, ACCOUNT_SIDE),
+      ...call(main, /\bnet\b/),
+      ...call(main, /amount/),
+      ...call(main, /^total/).filter((index) => !running(index)),
+      ...main.filter((index) => !numbers.includes(index)),
+      ...call(other, /amount/),
+      ...own,
+    ]
     if (column !== undefined) amount = { kind: 'signed', column, negate: false }
   }
   if (amount === undefined) return null

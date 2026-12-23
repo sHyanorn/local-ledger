@@ -152,6 +152,12 @@ export interface ImportPreview {
   /** Set when the file's dates fit several orders and the app does not know the bank (D072). */
   dateQuestion: DateQuestion | null
   /**
+   * The column read as the amount and the others named as one that differ
+   * from it in some row; null for none, or when the balance proves the
+   * amounts (D078).
+   */
+  amounts: { read: string; others: string[] } | null
+  /**
    * 1 when the balance after each row moves by its amount, -1 when it moves
    * against it, as an amount owed does; null when it does neither all along,
    * or the file states none (D076).
