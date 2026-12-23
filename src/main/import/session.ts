@@ -35,7 +35,7 @@ import {
 } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
-import { foreignCell } from './mapping'
+import { amountChoice, foreignCell } from './mapping'
 import { readOfx, readOfxRow, type OfxFile } from './ofx'
 import {
   datesOf,
@@ -75,6 +75,7 @@ interface Read {
   stated: StatedBalance[]
   balanceSign: ImportPreview['balanceSign']
   unposted: string[]
+  amounts: ImportPreview['amounts']
 }
 
 /** The settings that decide which row has which index, and its status. */
@@ -177,12 +178,14 @@ function readCsv(
     column === null ? balanceColumn : null,
   )
   const errors = all.filter((error) => accountOf(keyOf(error.line)) !== null)
+  const names = mapping.header ? (table[0]?.cells ?? []).map(cleanText) : []
+  const foreign = foreignCell(names, mapping)
   const incoming: Incoming[] = []
   rows.forEach((row, index) => {
     const accountId = accountOf(keyOf(row.line))
     if (accountId === null) return
     const { line } = row
-    const value = foreignCell(cellsOf(line), mapping, currencyOf(accountId))
+    const value = foreign(cellsOf(line), currencyOf(accountId))
     if (value === null) incoming.push({ ...row, index, accountId })
     else errors.push({ line, problem: 'currency', value })
   })
@@ -202,6 +205,14 @@ function readCsv(
     unposted: left
       .filter(({ line }) => accountOf(keyOf(line)) !== null)
       .map(({ state }) => state),
+    amounts:
+      sign === null
+        ? amountChoice(
+            names,
+            incoming.map(({ line }) => ({ line, cells: cellsOf(line) })),
+            mapping,
+          )
+        : null,
     unreadable: new Set(errors.map((error) => accountOf(keyOf(error.line))!)),
     stated:
       balanceColumn === null
@@ -244,6 +255,7 @@ function readOfxRows(
     errors,
     balanceSign: null,
     unposted: [],
+    amounts: null,
     unreadable,
     stated: [...balances].flatMap(
       ([key, { date, cents, currency }]): StatedBalance[] => {
@@ -434,7 +446,15 @@ export class ImportSession {
     const accountOf = (key: string) => targets.get(key) ?? null
     const currencies = new Map(known.map(({ id, currency }) => [id, currency]))
     const currencyOf = (id: number) => currencies.get(id)!
-    const { incoming, errors, unreadable, stated, balanceSign, unposted } =
+    const {
+      incoming,
+      errors,
+      unreadable,
+      stated,
+      balanceSign,
+      unposted,
+      amounts,
+    } =
       source.kind === 'ofx'
         ? readOfxRows(source, accountOf, currencyOf)
         : readCsv(source, request.mapping, accountOf, currencyOf)
@@ -553,6 +573,7 @@ export class ImportSession {
         balances,
         unmatched,
         balanceSign,
+        amounts,
         dateQuestion:
           source.kind === 'ofx' || pending.dayFirst
             ? null

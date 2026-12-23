@@ -1,6 +1,11 @@
 // Which columns hold what, and the rows read through it. Every value is
 // checked here, so a row either becomes a transaction or names its problem.
-import type { AmountColumns, Mapping, RowError } from '../../shared/imports'
+import type {
+  AmountColumns,
+  ImportPreview,
+  Mapping,
+  RowError,
+} from '../../shared/imports'
 import { DESCRIPTION_MAX } from '../../shared/ledger'
 import type { Currency } from '../../shared/money'
 import { cleanText } from '../clean-text'
@@ -131,18 +136,64 @@ function columnsOf(rows: readonly Row[], header: boolean): number {
 const amountColumns = (amount: AmountColumns) =>
   amount.kind === 'signed' ? [amount.column] : [amount.debit, amount.credit]
 
+/** Names the amount in the account's currency, beside that of a purchase in another. */
+export const ACCOUNT_SIDE =
+  /^(?=.*amount).*\b(bill(ed|ing)|settle(d|ment)|account)\b/i
+
 /**
- * The cell that says a row's amount is in another currency than the
- * account's; null when none does.
+ * Finds the cell that says a row's amount is in another currency than the
+ * account's: the amount itself, or a code in a column named Currency, unless
+ * the amount's own name says it is in the account's (D078). Null for none.
  */
-export const foreignCell = (
-  cells: readonly string[],
+export function foreignCell(
+  names: readonly string[],
   { amount }: Mapping,
-  currency: Currency,
-): string | null =>
-  amountColumns(amount)
-    .map((column) => cells[column] ?? '')
-    .find((text) => (markedCurrency(text) ?? currency) !== currency) ?? null
+): (cells: readonly string[], currency: Currency) => string | null {
+  const amounts = amountColumns(amount)
+  const named = amounts.map((column) => names[column] ?? '')
+  const column = named.some((name) => ACCOUNT_SIDE.test(name))
+    ? -1
+    : names.findIndex((name) => /^currency$/i.test(name))
+  return (cells, currency) => {
+    const marked = amounts
+      .map((index) => cells[index] ?? '')
+      .find((text) => (markedCurrency(text) ?? currency) !== currency)
+    if (marked !== undefined) return marked
+    const code = cells[column]?.toUpperCase() ?? ''
+    // As in Up's "Total (AUD)", beside the currency of the purchase.
+    const own = named.some((name) => name.split(/\W+/).includes(currency))
+    return /^[A-Z]{3}$/.test(code) && code !== currency && !own ? code : null
+  }
+}
+
+/**
+ * The column read as the amount and the others named as one that hold
+ * another in some row; null when there are none.
+ */
+export function amountChoice(
+  names: readonly string[],
+  rows: readonly Row[],
+  { amount, decimalComma }: Mapping,
+): ImportPreview['amounts'] {
+  if (amount.kind === 'split') return null
+  const amountIn = ({ cells }: Row, column: number) =>
+    parseBankAmount(cells[column] ?? '', decimalComma)
+  const others = names.filter(
+    (name, index) =>
+      index !== amount.column &&
+      /amount|\bnet\b/i.test(name) &&
+      !/balance|\bfees?\b/i.test(name) &&
+      rows.some((row) => {
+        const other = amountIn(row, index)
+        return (
+          other !== null &&
+          other !== 0 &&
+          other !== amountIn(row, amount.column)
+        )
+      }),
+  )
+  return others.length > 0 ? { read: names[amount.column] ?? '', others } : null
+}
 
 /** The amount's cells and the cells the split added, as a comma-separated file wrote them. */
 function splitAmount(

@@ -18,6 +18,7 @@ import { formatAmount, type Currency } from '../../../shared/money'
 import { CheckedQuestion, type Question } from './CheckedQuestion'
 import { balanceText, count, formatDate } from './format'
 import {
+  amountsText,
   balancesAfter,
   dateQuestionText,
   dayAndMonth,
@@ -345,6 +346,9 @@ export function ImportView({
           </label>
         )}
         <div className="setup-end">
+          {preview?.amounts && (
+            <span className="muted">{amountsText(preview.amounts)}</span>
+          )}
           <span className="muted">
             {file.format === 'ofx'
               ? 'OFX format'

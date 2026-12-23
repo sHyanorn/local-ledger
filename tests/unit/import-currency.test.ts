@@ -90,3 +90,29 @@ it('looks at the column of money out and that of money in', () => {
     ],
   })
 })
+
+it('goes by the code in a column named Currency', () => {
+  const lines = [
+    'Date,Description,Amount,Currency',
+    '13/05/2026,Fake Hotel,-30.00,eur',
+    '14/05/2026,Fake Cafe,-4.50,AUD',
+    '15/05/2026,Fake Gap,-1.00,',
+  ]
+  expect(read('AUD', lines)).toEqual({
+    cents: [-450, -100],
+    errors: ['2: “EUR” is not the account’s currency'],
+  })
+})
+
+it.each(['Billing Amount', 'Amount in account currency', 'Total (AUD)'])(
+  'takes an amount named as the account’s own whatever the purchase was in: %s',
+  (name) => {
+    expect(
+      read('AUD', [
+        `Date,Description,Currency,${name}`,
+        '13/05/2026,Fake Hotel,EUR,-49.10',
+        '14/05/2026,Fake Cafe,AUD,-4.50',
+      ]),
+    ).toEqual({ cents: [-4910, -450], errors: [] })
+  },
+)
