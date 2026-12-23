@@ -117,3 +117,24 @@ ledgerTest(
     await expect(home.getByText('$76.00')).toBeVisible()
   },
 )
+
+ledgerTest(
+  'opens the column settings when no row reads, as under a summary above the header',
+  async ({ app, home }, testInfo) => {
+    await open(app, home, testInfo, 'summary.csv', [
+      'Description,,Summary Amt.',
+      'Total debits,,"-750.00"',
+      '',
+      'Date,Description,Amount,Running Bal.',
+      ...Array.from(
+        { length: 60 },
+        (_, at) => `04/28/2031,Fake Summary Cafe ${at},-12.50,987.50`,
+      ),
+    ])
+    await home.getByLabel('First row names the columns').uncheck()
+    await expect(
+      home.getByText('60 new transactions · 3 rows not readable'),
+    ).toBeVisible()
+    await expect(importButton(home)).toBeEnabled()
+  },
+)
