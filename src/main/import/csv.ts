@@ -73,6 +73,10 @@ function parseRows(text: string, options: Options): Row[] {
   }
 }
 
+/** The rows of the table, below the lines above it that are left out (D077). */
+export const below = (rows: readonly Row[], skip = 0): readonly Row[] =>
+  skip === 0 ? rows : rows.filter(({ line }) => line > skip)
+
 /** The most common row width, the wider on a tie, and the share of rows with it. */
 export function usualWidth(widths: readonly number[]): {
   width: number

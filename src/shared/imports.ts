@@ -51,8 +51,8 @@ type RowProblem =
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
 /** The most columns a mapping can name: the file limit. */
 export const MAX_COLUMNS = 64
-/** Rows shown while choosing the columns. */
-export const SAMPLE_ROWS = 8
+/** The most lines above a table that can be left out. */
+export const SKIP_MAX = 1000
 
 /** A file read and waiting in the vault host to be imported. */
 export interface ImportFile {
@@ -68,8 +68,8 @@ export interface ImportFile {
   columns: number
   /** The column detected as the balance after each row, if any. */
   balanceColumn: number | null
-  /** The first rows, to choose columns by. */
-  sample: string[][]
+  /** The first rows with their lines, to choose columns by. */
+  sample: { line: number; cells: string[] }[]
   /** The bank accounts in a file that holds several, with their row counts. */
   groups: { key: string; rows: number }[] | null
   /** Transactions of an OFX file's investment statements left out: only cash rows are read. */

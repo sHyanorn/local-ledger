@@ -7,7 +7,6 @@ import {
   dateQuestionText,
   signQuestionText,
 } from '../../src/renderer/src/ledger/importing'
-import type { Mapping } from '../../src/shared/imports'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
 let temp: TempDatabase
@@ -23,8 +22,6 @@ interface Case {
   rows: [string, number, string][]
   /** The lines that cannot be read. */
   unread?: number[]
-  /** What to set under Columns…, where no row reads as the file opens. */
-  settings?: Partial<Mapping>
   /** The bank's balance after the last row, where the file carries one. */
   balance?: number
   /** What the page asks about the dates, or says of the direction. */
@@ -263,6 +260,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Bank of America, with its summary above the header',
+    balance: 25000,
     lines: [
       'Description,,Summary Amt.',
       'Beginning balance as of 05/01/2026,,"1,000.00"',
@@ -283,8 +281,7 @@ const CASES: Case[] = [
       -1250,
       `FAKE CAFE ${at}`,
     ]),
-    unread: [1, 2, 3, 4, 5, 7, 8],
-    settings: { header: false },
+    unread: [8],
   },
   {
     bank: 'Wells Fargo',
@@ -340,7 +337,7 @@ const CASES: Case[] = [
 
 it.each(CASES)(
   '$bank',
-  ({ lines, rows, unread = [], settings, balance, dates, direction }) => {
+  ({ lines, rows, unread = [], balance, dates, direction }) => {
     const account = createAccount(temp.db, {
       name: 'Fake',
       type: 'bank',
@@ -357,18 +354,14 @@ it.each(CASES)(
     if (!opened.ok) throw new Error(opened.reason)
     const { id, encoding, mapping, template } = opened.file
     if (!mapping) throw new Error('no columns')
-    const through = (columns: Mapping) => {
-      const shown = session.preview(temp.db, {
-        id,
-        encoding,
-        mapping: columns,
-        targets: [{ key: '', accountId: account.id }],
-      })
-      if (!shown.ok) throw new Error(shown.reason)
-      return shown.preview
-    }
-    if (settings) expect(through(mapping).rows).toEqual([])
-    const preview = through({ ...mapping, ...settings })
+    const shown = session.preview(temp.db, {
+      id,
+      encoding,
+      mapping,
+      targets: [{ key: '', accountId: account.id }],
+    })
+    if (!shown.ok) throw new Error(shown.reason)
+    const { preview } = shown
     expect({
       rows: preview.rows.map((row) => [
         row.date,

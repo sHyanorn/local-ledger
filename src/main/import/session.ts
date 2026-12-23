@@ -5,7 +5,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ImportRequest } from '../../shared/api'
 import {
-  SAMPLE_ROWS,
   type DateOrder,
   type FileProblem,
   type ImportFile,
@@ -30,12 +29,26 @@ import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
 import { balanceSign, bankBalances, type StatedBalance } from './balance'
-import { FileError, joinOverflow, MAX_ROWS, readTable, type Table } from './csv'
+import {
+  below,
+  FileError,
+  joinOverflow,
+  MAX_ROWS,
+  readTable,
+  type Row,
+  type Table,
+} from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
 import { applyMapping } from './mapping'
 import { readOfx, readOfxRow, type OfxFile } from './ofx'
-import { datesOf, detectLayout, writesDayFirst, type Layout } from './templates'
+import {
+  datesOf,
+  detectLayout,
+  HEAD_ROWS,
+  writesDayFirst,
+  type Layout,
+} from './templates'
 import { dateQuestion, fittingOrders, parseBankAmount } from './values'
 
 type Failure<Reason> = { ok: false; reason: Reason }
@@ -78,17 +91,17 @@ const requestKey = (request: ImportRequest) =>
   ])
 
 /** The first row as a key for the columns the user chose for its file. */
-const signatureOf = (table: Table) =>
-  (table.rows[0]?.cells ?? [])
+const signatureOf = (header: Row | undefined) =>
+  (header?.cells ?? [])
     .map((cell) => cleanText(cell).toLowerCase())
     .join('\u001f')
 
-function remembered(db: Db, table: Table): RememberedMapping | null {
+function remembered(db: Db, header: Row | undefined): RememberedMapping | null {
   const row = db
     .prepare<[string], { mapping: string }>(
       'SELECT mapping FROM import_mappings WHERE signature = ?',
     )
-    .get(signatureOf(table))
+    .get(signatureOf(header))
   if (!row) return null
   try {
     const parsed = rememberedMapping.safeParse(JSON.parse(row.mapping))
@@ -98,9 +111,9 @@ function remembered(db: Db, table: Table): RememberedMapping | null {
   }
 }
 
-const sameColumns = (a: Mapping, b: Mapping) =>
-  JSON.stringify(mappingSchema.parse({ ...a, dateOrder: b.dateOrder })) ===
-  JSON.stringify(mappingSchema.parse(b))
+const sameColumns = (a: Mapping, { dateOrder, skip, ...b }: Mapping) =>
+  JSON.stringify(mappingSchema.parse({ ...a, dateOrder, skip })) ===
+  JSON.stringify(mappingSchema.parse({ ...b, dateOrder, skip }))
 
 /**
  * Remembers for a file with a header what the next file with that header
@@ -116,15 +129,17 @@ function rememberMapping(
   opened: DateOrder,
 ): void {
   if (!mapping.header) return
-  const signature = signatureOf(table)
+  const [header] = below(table.rows, mapping.skip)
+  const signature = signatureOf(header)
   const dates = datesOf(table.rows, mapping)
   const fitting = fittingOrders(dates)
   // Dates with the year first are never in question, so need no memory.
   const proved = fitting.length === 1 && fitting[0] !== 'ymd'
   const told =
     proved || mapping.dateOrder !== opened || dateQuestion(dates) !== null
-  const dateOrder = told ? mapping.dateOrder : remembered(db, table)?.dateOrder
-  const { dateOrder: _, ...columns } = mapping
+  const dateOrder = told ? mapping.dateOrder : remembered(db, header)?.dateOrder
+  // The lines above the table are the file's own.
+  const { dateOrder: _, skip: _lines, ...columns } = mapping
   const kept = {
     ...(!(layout && sameColumns(mapping, layout.mapping)) && columns),
     ...(dateOrder && { dateOrder }),
@@ -150,7 +165,11 @@ function readCsv(
   mapping: Mapping,
   accountOf: (key: string) => number | null,
 ): Read {
-  const table = joinOverflow(read.rows, read.delimiter, mapping.description[0])
+  const table = joinOverflow(
+    below(read.rows, mapping.skip),
+    read.delimiter,
+    mapping.description[0],
+  )
   const column = layout?.accountColumn ?? null
   const balanceColumn =
     mapping.balance === undefined
@@ -280,7 +299,8 @@ function groupsOf(keys: readonly string[]): ImportFile['groups'] {
 function csvGroups(table: Table, layout: Layout | null): ImportFile['groups'] {
   if (layout?.accountColumn == null) return null
   const column = layout.accountColumn
-  const rows = layout.mapping.header ? table.rows.slice(1) : table.rows
+  const { header, skip } = layout.mapping
+  const rows = below(table.rows, skip).slice(header ? 1 : 0)
   return groupsOf(rows.map((row) => cleanText(row.cells[column] ?? '')))
 }
 
@@ -339,8 +359,14 @@ export class ImportSession {
       }
     }
     const { table, layout } = source
-    const kept = remembered(db, table)
-    const columns = kept && 'date' in kept ? kept : layout?.mapping
+    // A header remembered is the start of its table.
+    const header = table.rows
+      .slice(0, HEAD_ROWS)
+      .find((row) => remembered(db, row) !== null)
+    const kept = remembered(db, header)
+    const skip = header ? header.line - 1 : layout?.mapping.skip
+    const found = kept && 'date' in kept ? kept : layout?.mapping
+    const columns = found && { ...found, ...(skip && { skip }) }
     const fitting = columns ? fittingOrders(datesOf(table.rows, columns)) : []
     // The file's own dates go before the order remembered.
     const order = fitting.find((each) => each === kept?.dateOrder)
@@ -360,7 +386,7 @@ export class ImportSession {
         mapping,
         columns: Math.max(...table.rows.map((row) => row.cells.length)),
         balanceColumn: layout?.balanceColumn ?? null,
-        sample: table.rows.slice(0, SAMPLE_ROWS).map((row) => row.cells),
+        sample: table.rows.slice(0, HEAD_ROWS + 2),
         groups: csvGroups(table, layout),
         investments: 0,
       },
@@ -404,7 +430,9 @@ export class ImportSession {
     }
     if (
       source.kind === 'csv' &&
-      source.table.rows.length - (request.mapping.header ? 1 : 0) > MAX_ROWS
+      below(source.table.rows, request.mapping.skip).length -
+        (request.mapping.header ? 1 : 0) >
+        MAX_ROWS
     ) {
       return { ok: false, reason: 'too-many-rows' }
     }

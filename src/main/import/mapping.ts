@@ -3,7 +3,7 @@
 import type { AmountColumns, Mapping, RowError } from '../../shared/imports'
 import { DESCRIPTION_MAX } from '../../shared/ledger'
 import { cleanText } from '../clean-text'
-import { usualWidth, width, type Row } from './csv'
+import { below, usualWidth, width, type Row } from './csv'
 import { directionOf, parseBankAmount, parseDate } from './values'
 
 interface ParsedRow {
@@ -153,12 +153,13 @@ function rejoinedAmount(
  * delimiter is the file's.
  */
 export function applyMapping(
-  rows: readonly Row[],
+  file: readonly Row[],
   mapping: Mapping,
   delimiter: string,
 ): { rows: ParsedRow[]; errors: RowError[] } {
   const parsed: ParsedRow[] = []
   const errors: RowError[] = []
+  const rows = below(file, mapping.skip)
   const columns = columnsOf(rows, mapping.header)
   const data = mapping.header ? rows.slice(1) : rows
   const negative = negativeColumns(data, mapping)
