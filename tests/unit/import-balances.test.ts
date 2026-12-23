@@ -327,6 +327,49 @@ describe('rows the bank gives as not posted', () => {
   })
 
   it.each([
+    ['oldest first', false],
+    ['newest first', true],
+  ])('are told apart in one file by their own balances: %s', (_, newest) => {
+    const [header = '', ...rows] = stated(
+      '1000.00,Posted,1000.00',
+      '-300.00,Cancelled,700.00',
+      '300.00,Posted,1000.00',
+      '-50.00,Reversed,1000.00',
+      '-20.00,Pending,1000.00',
+      '-12.50,Posted,987.50',
+    )
+    const file = [header, ...(newest ? rows.toReversed() : rows)]
+    const { cents, ...rest } = read(file)
+    expect(newest ? cents.toReversed() : cents).toEqual([
+      100000, -30000, 30000, -1250,
+    ])
+    expect(rest).toMatchObject({
+      balanceColumn: 4,
+      sign: 1,
+      bankCents: 98750,
+      unposted: newest
+        ? '2 rows left out, not posted: pending, reversed'
+        : '2 rows left out, not posted: reversed, pending',
+    })
+  })
+
+  it('are told apart on one day by the order the balances run in', () => {
+    const day = (row: string) => `13/05/2026,Fake Shop,${row}`
+    expect(
+      read([
+        'Date,Description,Amount,Status,Balance',
+        day('-20.00,Pending,1000.00'),
+        day('300.00,Posted,1000.00'),
+        day('-300.00,Cancelled,700.00'),
+        day('1000.00,Posted,1000.00'),
+      ]),
+    ).toMatchObject({
+      cents: [30000, -30000, 100000],
+      unposted: '1 row left out, not posted: pending',
+    })
+  })
+
+  it.each([
     'refused',
     'Processing',
     'authorised',

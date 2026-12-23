@@ -5,7 +5,7 @@
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
 import { balanceSign, readRows } from './balance'
 import { below, type Row } from './csv'
-import { ACCOUNT_SIDE, posted } from './mapping'
+import { ACCOUNT_SIDE, statesOf } from './mapping'
 import {
   dateOrders,
   directionOf,
@@ -245,7 +245,8 @@ function guessLayout(table: readonly Row[]): Layout | null {
   const header = !firstCells.some(isDate) && !firstCells.some(isAmount)
   const names = header ? firstCells.map((cell) => cell.toLowerCase()) : []
   // Rows not posted say little, unless there are no others.
-  const kept = posted(table, header).rows
+  const states = statesOf(table, header)
+  const kept = table.filter(({ line }) => !states.has(line))
   const rows = kept.length > 1 ? kept : table
   const sample = rows.slice(header ? 1 : 0, SAMPLE + 1)
   if (sample.length === 0) return null
