@@ -149,7 +149,7 @@ export interface ImportPreview {
   balances: PreviewBalance[]
   /** For the accounts the file states a balance for and whose rows all read, in date order. */
   unmatched: Unmatched[]
-  /** Set when the file's dates fit several orders and no earlier file or known bank settles it (D072). */
+  /** Set when the file's dates fit several orders and the app does not know the bank (D072). */
   dateQuestion: DateQuestion | null
   /**
    * 1 when the balance after each row moves by its amount, -1 when it moves

@@ -5,7 +5,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ImportRequest } from '../../shared/api'
 import {
-  type DateOrder,
   type FileProblem,
   type ImportFile,
   type ImportPreview,
@@ -19,11 +18,7 @@ import { isoDate } from '../../shared/dates'
 import type { Checked } from '../../shared/ipc'
 import type { BalanceCheck } from '../../shared/ledger'
 import type { Currency } from '../../shared/money'
-import {
-  mapping as mappingSchema,
-  rememberedMapping,
-  type RememberedMapping,
-} from '../../shared/schemas'
+import { mapping as mappingSchema } from '../../shared/schemas'
 import { askFirst, balanceOn, keepCheck, matches } from '../ledger/checks'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
@@ -67,9 +62,8 @@ interface Pending {
   fileName: string
   bytes: Uint8Array
   source: Source
-  /** The date order the page opened with, and whether it needs no question. */
-  dateOrder: DateOrder
-  orderKnown: boolean
+  /** Whether the bank is known to write the day first. */
+  dayFirst: boolean
   /** The request last previewed: rows are chosen by index within it. */
   previewed: string | null
 }
@@ -102,7 +96,7 @@ const signatureOf = (header: Row | undefined) =>
     .map((cell) => cleanText(cell).toLowerCase())
     .join('\u001f')
 
-function remembered(db: Db, header: Row | undefined): RememberedMapping | null {
+function remembered(db: Db, header: Row | undefined): Mapping | null {
   const row = db
     .prepare<[string], { mapping: string }>(
       'SELECT mapping FROM import_mappings WHERE signature = ?',
@@ -110,7 +104,7 @@ function remembered(db: Db, header: Row | undefined): RememberedMapping | null {
     .get(signatureOf(header))
   if (!row) return null
   try {
-    const parsed = rememberedMapping.safeParse(JSON.parse(row.mapping))
+    const parsed = mappingSchema.safeParse(JSON.parse(row.mapping))
     return parsed.success ? parsed.data : null
   } catch {
     return null
@@ -122,35 +116,20 @@ const sameColumns = (a: Mapping, { dateOrder, skip, ...b }: Mapping) =>
   JSON.stringify(mappingSchema.parse({ ...b, dateOrder, skip }))
 
 /**
- * Remembers for a file with a header what the next file with that header
- * opens with: the columns the user changed, where choosing the detected ones
- * forgets, and the date order, if the dates prove it or it answers their
- * question or the user changed it. Dates that read alike in every order that
- * fits, as with month names, leave the order remembered as it was (D072).
+ * Remembers columns the user changed for a file with a header, so the next
+ * file with that header opens with them; choosing the detected ones forgets.
+ * The order of day and month in it is not used again (D072).
  */
 function rememberMapping(
   db: Db,
   { table, layout }: { table: Table; layout: Layout | null },
   mapping: Mapping,
-  opened: DateOrder,
 ): void {
   if (!mapping.header) return
-  const [header] = below(table.rows, mapping.skip)
-  const signature = signatureOf(header)
-  const dates = datesOf(table.rows, mapping)
-  const fitting = fittingOrders(dates)
-  // Dates with the year first are never in question, so need no memory.
-  const proved = fitting.length === 1 && fitting[0] !== 'ymd'
-  const told =
-    proved || mapping.dateOrder !== opened || dateQuestion(dates) !== null
-  const dateOrder = told ? mapping.dateOrder : remembered(db, header)?.dateOrder
   // The lines above the table are the file's own.
-  const { dateOrder: _, skip: _lines, ...columns } = mapping
-  const kept = {
-    ...(!(layout && sameColumns(mapping, layout.mapping)) && columns),
-    ...(dateOrder && { dateOrder }),
-  }
-  if (Object.keys(kept).length === 0) {
+  const { skip, ...kept } = mapping
+  const signature = signatureOf(below(table.rows, skip)[0])
+  if (layout && sameColumns(mapping, layout.mapping)) {
     db.prepare('DELETE FROM import_mappings WHERE signature = ?').run(signature)
     return
   }
@@ -337,8 +316,7 @@ export class ImportSession {
       fileName,
       bytes,
       source,
-      dateOrder: 'dmy',
-      orderKnown: true,
+      dayFirst: false,
       previewed: null,
     }
     if (source.kind === 'ofx') {
@@ -368,18 +346,16 @@ export class ImportSession {
     const header = table.rows
       .slice(0, HEAD_ROWS)
       .find((row) => remembered(db, row) !== null)
-    const kept = remembered(db, header)
     const skip = header ? header.line - 1 : layout?.mapping.skip
-    const found = kept && 'date' in kept ? kept : layout?.mapping
-    const columns = found && { ...found, ...(skip && { skip }) }
-    const fitting = columns ? fittingOrders(datesOf(table.rows, columns)) : []
-    // The file's own dates go before the order remembered.
-    const order = fitting.find((each) => each === kept?.dateOrder)
-    const dateOrder = order ?? fitting[0] ?? 'dmy'
-    const mapping = columns ? { ...columns, dateOrder } : null
-    this.#pending.dateOrder = dateOrder
-    this.#pending.orderKnown =
-      order !== undefined || (layout !== null && writesDayFirst(layout))
+    const columns = remembered(db, header) ?? layout?.mapping
+    const found = columns && { ...columns, ...(skip && { skip }) }
+    const mapping = found
+      ? {
+          ...found,
+          dateOrder: fittingOrders(datesOf(table.rows, found))[0] ?? 'dmy',
+        }
+      : null
+    this.#pending.dayFirst = layout !== null && writesDayFirst(layout)
     return {
       ok: true,
       file: {
@@ -579,7 +555,7 @@ export class ImportSession {
         unmatched,
         balanceSign,
         dateQuestion:
-          source.kind === 'ofx' || pending.orderKnown
+          source.kind === 'ofx' || pending.dayFirst
             ? null
             : dateQuestion(datesOf(source.table.rows, request.mapping)),
       },
@@ -589,7 +565,7 @@ export class ImportSession {
   /**
    * Imports the selected rows in one transaction, never one already in the
    * ledger, with the opening balances chosen from those offered, and
-   * remembers columns the user changed and the date order for files with this header. Compares
+   * remembers columns the user changed for files with this header. Compares
    * the balance the file states at its end with the ledger's, and keeps it
    * when they match. Asks before it ends the match of a balance kept before
    * (D066), unless the balance the file states for the account on a later
@@ -703,7 +679,7 @@ export class ImportSession {
           skipMatch.run(batchId, row.match.id)
       })
       if (pending.source.kind === 'csv') {
-        rememberMapping(db, pending.source, request.mapping, pending.dateOrder)
+        rememberMapping(db, pending.source, request.mapping)
       }
       const paired = pairTransfers(db, batchId)
       // A transfer needs no category; one a rule gave on import goes.

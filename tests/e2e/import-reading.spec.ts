@@ -29,7 +29,7 @@ const importButton = (home: Page) =>
   home.getByRole('button', { name: /^Import \d+ Transaction/ })
 
 ledgerTest(
-  'asks which is the month, and reads the next file of the header by the answer',
+  'asks which is the month, for each file whose dates leave it open',
   async ({ app, home }, testInfo) => {
     await open(app, home, testInfo, 'june.csv', [
       'Date,Description,Amount',
@@ -51,10 +51,19 @@ ledgerTest(
     await open(app, home, testInfo, 'july.csv', [
       'Date,Description,Amount',
       '07/04/2031,Fake Order Fuel,-60.00',
+      '07/28/2031,Fake Order Books,-20.00',
     ])
     await expect(table).toContainText('4 July 2031')
-    await expect(question).toHaveCount(0)
     await expect(importButton(home)).toBeEnabled()
+
+    await open(app, home, testInfo, 'august.csv', [
+      'Date,Description,Amount',
+      '08/04/2031,Fake Order Fuel,-60.00',
+    ])
+    await expect(
+      home.getByRole('group', { name: '08/04/2031: 8 April or 4 August?' }),
+    ).toBeVisible()
+    await expect(importButton(home)).toBeDisabled()
   },
 )
 
