@@ -74,7 +74,7 @@ export function ImportView({
   const [mapping, setMapping] = useState<Mapping>(
     file.mapping ?? fallbackMapping(file.columns),
   )
-  // Opens when the columns are unknown.
+  // Opens when the columns are unknown, or no row reads through them.
   const [editingColumns, setEditingColumns] = useState(
     file.format === 'csv' && file.mapping === null,
   )
@@ -142,6 +142,14 @@ export function ImportView({
           ),
         )
         setOpenings(new Set())
+        // With no row read, the columns are wrong, or the file is.
+        if (
+          file.format === 'csv' &&
+          result.preview.rows.length === 0 &&
+          result.preview.errors.length > 0
+        ) {
+          setEditingColumns(true)
+        }
       },
       () => {
         if (current === generation.current) {
@@ -149,7 +157,7 @@ export function ImportView({
         }
       },
     )
-  }, [request, anyTarget])
+  }, [request, anyTarget, file.format])
 
   const shown = useMemo(
     () => preview?.rows.filter((row) => row.status !== 'duplicate') ?? [],

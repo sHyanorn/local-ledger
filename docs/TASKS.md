@@ -103,6 +103,7 @@ Changes since 0.4.1. D numbers name entries of [DECISIONS.md](https://github.com
 - [x] Linux x64 packages: a deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces, and an AppImage for other distributions (D062, D063)
 
 ### Changed and fixed
+- [x] In a CSV file of another bank, the amount and description columns are found by their names first, where an account number could be read as the amount; tried on made-up files in the layouts of 19 other banks and card issuers (D075)
 - [x] A CSV file with separate columns for money out and in whose debits are written below zero, such as -24.00, is read, where each such row was unreadable; and the message after an import says how many rows could not be read and were left out (D074)
 - [x] A CSV file that writes amounts without a sign and debit or credit in another column is read by those words, where every purchase was read as money in; the column can be changed under Columns…, and the import page says when a file's rows are all or mostly money in (D073)
 - [x] A CSV file whose dates fit two orders of day and month asks which is right before it can be imported, where a file of an unknown bank was read day first without a word; the order that dates prove or you choose is remembered for the next file with the same header (D072)

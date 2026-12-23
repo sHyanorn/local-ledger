@@ -30,8 +30,10 @@ const MONTHS = new Map<string, number>([
   ['sept', 9],
 ])
 
-// A time after the date, as some exports add: "29/05/2026 14:03" or "2:03 PM".
-const TIME = /\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?$/i
+// A time beside the date, as some exports add: "29/05/2026 14:03" or
+// "2:03 PM", "2026-05-29T14:03:11+10:00", or before it, "14:03 29-05-26".
+const TIME =
+  /(?:\s+|T)\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m|Z|[+-]\d{2}:?\d{2})?$|^\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?\s+/i
 
 /**
  * A two-digit year is this century's unless that is past next year, as in
