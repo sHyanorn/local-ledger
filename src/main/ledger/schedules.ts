@@ -47,18 +47,23 @@ export function listSchedules(db: Db): Schedule[] {
 
 /**
  * Handles each schedule's dates after the last it handled, through `today`,
- * all of them in date order, so an earlier date takes its transaction
- * before a later date of another schedule can. A transaction is taken when
+ * all of them together: the nearest transactions are taken first, then in
+ * date order, and the dates left add theirs. A transaction is taken when
  * it is in the account with the exact amount, within TAKE_DAYS of the date,
  * taken for no other date, no side of a transfer, and in the schedule's
  * category, a subcategory of it or its parent, or with no category on
- * either side, where a split one goes by its lines with a category; the
- * nearest is taken, then the one entered first. An archived account's
+ * either side, where a split one goes by its lines with a category; of two
+ * as near, the one entered first is taken. An archived account's
  * dates are handled with nothing added.
  */
 function post(db: Db, today: string): Posted {
-  const take = db.prepare<Record<string, unknown>, { id: number }>(
-    `SELECT t.id FROM transactions t
+  const nearest = db.prepare<
+    Record<string, unknown>,
+    { id: number; days: number }
+  >(
+    `SELECT t.id,
+       CAST(abs(julianday(t.date) - julianday(@date)) AS INTEGER) AS days
+     FROM transactions t
      WHERE t.account_id = @accountId AND t.amount_cents = @amountCents
        AND t.date BETWEEN @from AND @to
        AND NOT EXISTS (
@@ -102,25 +107,39 @@ function post(db: Db, today: string): Posted {
           ? -1
           : 1,
     )
-  const posted = { added: 0, taken: 0 }
-  for (const { schedule, date } of due) {
-    let transactionId: number | null = null
-    if (schedule.archived === 0) {
-      const values = {
+    .map(({ schedule, date }) => ({
+      schedule,
+      date,
+      values: {
         ...row(schedule),
         date,
         from: shiftDays(date, -TAKE_DAYS),
         to: shiftDays(date, TAKE_DAYS),
-      }
-      transactionId = take.get(values)?.id ?? null
-      if (transactionId !== null) {
-        posted.taken++
-      } else {
-        transactionId = Number(add.run(values).lastInsertRowid)
-        posted.added++
-      }
+      },
+    }))
+  const posted = { added: 0, taken: 0 }
+  // The nearest are taken first over all dates, so a date never takes the
+  // transaction of another date's own day (D075).
+  const taken = new Set<(typeof due)[number]>()
+  let waiting = due.filter(({ schedule }) => schedule.archived === 0)
+  for (let days = 0; days <= TAKE_DAYS && waiting.length > 0; days++) {
+    waiting = waiting.filter((item) => {
+      const found = nearest.get(item.values)
+      if (found?.days !== days) return found !== undefined
+      record.run(item.schedule.id, item.date, found.id)
+      taken.add(item)
+      posted.taken++
+      return false
+    })
+  }
+  for (const item of due) {
+    if (taken.has(item)) continue
+    let transactionId: number | null = null
+    if (item.schedule.archived === 0) {
+      transactionId = Number(add.run(item.values).lastInsertRowid)
+      posted.added++
     }
-    record.run(schedule.id, date, transactionId)
+    record.run(item.schedule.id, item.date, transactionId)
   }
   return posted
 }

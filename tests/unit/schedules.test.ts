@@ -459,6 +459,16 @@ describe('a transaction already in the ledger', () => {
     expect(handled(other)[0]!.transactionId).toBe(before)
   })
 
+  it('is taken for its own day before a date some days off', () => {
+    const row = addTransaction('2026-02-03', -200_000)
+    const id = schedule({ unit: 'day', every: 3 })
+    expect(postSchedules(db, '2026-02-03')).toEqual({ added: 1, taken: 1 })
+    expect(handled(id)).toEqual([
+      { date: '2026-01-31', transactionId: row + 1 },
+      { date: '2026-02-03', transactionId: row },
+    ])
+  })
+
   it('is taken once, so the next date or schedule adds its own', () => {
     const row = addTransaction('2026-01-31', -200_000)
     const first = schedule({ unit: 'day' })
