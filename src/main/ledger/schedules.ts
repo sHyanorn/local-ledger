@@ -12,6 +12,7 @@ import {
   type Posted,
   type Schedule,
   type ScheduleFields,
+  type Waiting,
 } from '../../shared/schedules'
 import type { Db } from '../vault/database'
 import { found, orNotFound } from './errors'
@@ -19,6 +20,8 @@ import { IN_TRANSFER } from './transfers'
 
 /** How many days from a date a transaction may be and still be taken for it. */
 const TAKE_DAYS = 4
+/** How many dates of one schedule are handled at once without asking. */
+const UNASKED_MAX = 3
 
 type Row = Omit<Schedule, 'archived'> & { archived: 0 | 1 }
 
@@ -55,8 +58,18 @@ export function listSchedules(db: Db): Schedule[] {
  * either side, where a split one goes by its lines with a category; of two
  * as near, the one entered first is taken. An archived account's
  * dates are handled with nothing added.
+ *
+ * A schedule with more than UNASKED_MAX dates due, or one more than a year
+ * after the newest transaction, waits with all of them, since the computer's
+ * clock may be ahead (D083); but not the one just saved, whose dialog said
+ * how many are due, nor any once the user has confirmed.
  */
-function post(db: Db, today: string): Posted {
+function post(
+  db: Db,
+  today: string,
+  confirmed: boolean,
+  saved?: number,
+): Posted & { waiting?: Waiting } {
   const nearest = db.prepare<
     Record<string, unknown>,
     { id: number; days: number }
@@ -92,14 +105,30 @@ function post(db: Db, today: string): Posted {
     `INSERT INTO schedule_occurrences (schedule_id, date, transaction_id)
      VALUES (?, ?, ?)`,
   )
-  const schedules = db.prepare(SELECT).all() as Row[]
-  const due = schedules
-    .flatMap((schedule) =>
-      datesThrough(schedule, schedule.lastDate, today).map((date) => ({
-        schedule,
-        date,
-      })),
-    )
+  const newest = db
+    .prepare('SELECT max(date) FROM transactions')
+    .pluck()
+    .get() as string | null
+  // 29 February gives a date that does not exist but sorts in its place.
+  const yearAfter =
+    newest && `${Number(newest.slice(0, 4)) + 1}${newest.slice(4)}`
+  const asking: string[] = []
+  const due = (db.prepare(SELECT).all() as Row[])
+    .flatMap((schedule) => {
+      const dates = datesThrough(schedule, schedule.lastDate, today)
+      const last = dates.at(-1)
+      if (
+        !confirmed &&
+        schedule.id !== saved &&
+        schedule.archived === 0 &&
+        last !== undefined &&
+        (dates.length > UNASKED_MAX || (yearAfter !== null && last > yearAfter))
+      ) {
+        asking.push(...dates)
+        return []
+      }
+      return dates.map((date) => ({ schedule, date }))
+    })
     .sort((a, b) =>
       a.date === b.date
         ? a.schedule.id - b.schedule.id
@@ -141,15 +170,30 @@ function post(db: Db, today: string): Posted {
     }
     record.run(item.schedule.id, item.date, transactionId)
   }
-  return posted
+  asking.sort()
+  const [from] = asking
+  const to = asking.at(-1)
+  return from === undefined || to === undefined
+    ? posted
+    : { ...posted, waiting: { count: asking.length, from, to } }
 }
 
-/** Handles every schedule's dates due by `today`, all or none. */
-export function postSchedules(db: Db, today: string): Posted {
-  return db.transaction(() => post(db, today))()
+/**
+ * Handles every schedule's dates due by `today` in one SQLite transaction,
+ * but those that wait for the user to confirm.
+ */
+export function postSchedules(
+  db: Db,
+  today: string,
+  confirmed = false,
+): Posted & { waiting?: Waiting } {
+  return db.transaction(() => post(db, today, confirmed))()
 }
 
-/** Saves a schedule and handles every schedule's dates due by `today`. */
+/**
+ * Saves a schedule and handles every schedule's dates due by `today`, but
+ * those of others that wait for the user to confirm.
+ */
 export function createSchedule(
   db: Db,
   fields: ScheduleFields,
@@ -166,14 +210,15 @@ export function createSchedule(
         )
         .run(row(fields))
       const id = Number(lastInsertRowid)
-      return { ok: true as const, id, ...post(db, today) }
+      return { ok: true as const, id, ...post(db, today, false, id) }
     })(),
   )
 }
 
 /**
  * Saves a schedule's new fields, which reach only the dates after the last
- * it handled, and handles every schedule's dates due by `today`.
+ * it handled, and handles every schedule's dates due by `today`, but those
+ * of others that wait for the user to confirm.
  */
 export function updateSchedule(
   db: Db,
@@ -193,7 +238,7 @@ export function updateSchedule(
         )
         .run({ id, ...row(fields) })
       if (changes === 0) return { ok: false, reason: 'not-found' }
-      return { ok: true, ...post(db, today) }
+      return { ok: true, ...post(db, today, false, id) }
     })(),
   )
 }

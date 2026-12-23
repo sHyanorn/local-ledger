@@ -17,7 +17,7 @@ import {
   type ImportPreview,
 } from './imports'
 import type { Rule, RuleReach, RuleSuggestion } from './rules'
-import type { Posted, Schedule } from './schedules'
+import type { Posted, Schedule, Waiting } from './schedules'
 import type { PossibleTransfer, TransferSide } from './transfers'
 import type { MonthBudgets } from './budgets'
 import type { PossibleInReport, ReportData, TrendPoint } from './reports'
@@ -135,7 +135,7 @@ export const channels = {
   'schedules:create': schemas.scheduleCreate,
   'schedules:update': schemas.scheduleUpdate,
   'schedules:delete': schemas.id,
-  'schedules:post': z.undefined(),
+  'schedules:post': schemas.schedulePost,
   'budgets:month': schemas.budgetMonth,
   'budgets:set': schemas.budgetSet,
   'reports:month': schemas.report,
@@ -311,7 +311,7 @@ export interface Results {
     ({ ok: true } & Posted) | { ok: false; reason: 'not-found' } | Checked
   'schedules:delete': Outcome<'not-found'>
   /** With the bank's balances the transactions added end the match of. */
-  'schedules:post': Posted & { checks: AccountCheck[] }
+  'schedules:post': Posted & { waiting?: Waiting; checks: AccountCheck[] }
   'budgets:month': MonthBudgets & { possible: number }
   'budgets:set': Outcome<'not-found'>
   'reports:month': ReportData & { possible: PossibleInReport }

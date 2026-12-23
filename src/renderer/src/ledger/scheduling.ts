@@ -5,6 +5,7 @@ import {
   type Posted,
   type Recurrence,
   type Schedule,
+  type Waiting,
 } from '../../../shared/schedules'
 import type { AccountCheck } from '../../../shared/ledger'
 import { balanceText, count, formatDate } from './format'
@@ -31,6 +32,17 @@ export function postedText({
   if (taken > 0) return `${count(taken, 'scheduled transaction')} ${already}`
   return null
 }
+
+/** Asks before many scheduled transactions, or ones far ahead, are added (D083). */
+export const waitingText = ({ count: n, from, to }: Waiting) => ({
+  title: `Add ${count(n, 'scheduled transaction')}?`,
+  message: [
+    `${n === 1 ? 'It is' : 'They are'} dated ${from === to ? formatDate(from) : `${formatDate(from)} to ${formatDate(to)}`}.`,
+    'Any that the account already has is not added again.',
+    'If the dates look wrong, choose Cancel and check the clock of this computer.',
+    'After Cancel, the app asks again when the vault next opens.',
+  ].join(' '),
+})
 
 /** "Every month", "Every 2 weeks". */
 export const repeatsText = ({

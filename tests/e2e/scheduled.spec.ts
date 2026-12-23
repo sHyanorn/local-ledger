@@ -81,8 +81,26 @@ const scheduledTest = ledgerTest.extend({
 })
 
 scheduledTest(
-  'adds the transactions due when the vault opens, and none again on the next',
-  async ({ app, home }) => {
+  'asks when more than three are due as the vault opens, and adds none again on the next',
+  async ({ app, page }) => {
+    const asked = await unlock(app, page)
+    const question = (page: Page) =>
+      page.getByRole('alertdialog', {
+        name: 'Add 4 scheduled transactions?',
+      })
+    await expect(question(asked)).toContainText(
+      `They are dated ${formatDate(daysAgo(21))} to ${formatDate(daysAgo(0))}.`,
+    )
+    await question(asked).getByRole('button', { name: 'Cancel' }).click()
+    await expect(question(asked)).toBeHidden()
+    await findGym(asked)
+    await expect(gymRows(asked)).toHaveCount(0)
+
+    const waiting = await replacedBy(app, () =>
+      sidebar(asked).getByRole('button', { name: 'Lock' }).click(),
+    )
+    const home = await unlock(app, waiting)
+    await question(home).getByRole('button', { name: 'Add' }).click()
     await expect(notice(home)).toContainText('Added 4 scheduled transactions.')
     // Three of them fall by yesterday, which was checked (D066).
     await expect(notice(home)).toContainText(

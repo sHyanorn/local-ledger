@@ -6,6 +6,7 @@ import {
   nextText,
   postedText,
   repeatsText,
+  waitingText,
 } from '../../src/renderer/src/ledger/scheduling'
 import type { Schedule } from '../../src/shared/schedules'
 
@@ -25,6 +26,23 @@ const RENT: Schedule = {
   archived: false,
   lastDate: null,
 }
+
+it('asks before many are added, with their number and dates', () => {
+  const rest =
+    'Any that the account already has is not added again. If the dates look wrong, choose Cancel and check the clock of this computer. After Cancel, the app asks again when the vault next opens.'
+  expect(
+    waitingText({ count: 120, from: '2027-01-31', to: '2036-12-31' }),
+  ).toEqual({
+    title: 'Add 120 scheduled transactions?',
+    message: `They are dated 31 Jan 2027 to 31 Dec 2036. ${rest}`,
+  })
+  expect(
+    waitingText({ count: 1, from: '2036-12-31', to: '2036-12-31' }),
+  ).toEqual({
+    title: 'Add 1 scheduled transaction?',
+    message: `It is dated 31 Dec 2036. ${rest}`,
+  })
+})
 
 describe('the notice after posting', () => {
   it.each([

@@ -267,10 +267,13 @@ describe('posting a schedule', () => {
         WHEN (SELECT count(*) FROM schedule_occurrences) = 2
       BEGIN SELECT RAISE(ABORT, 'fake crash'); END
     `)
-    expect(() => postSchedules(db, '2026-04-30')).toThrow('fake crash')
+    expect(() => postSchedules(db, '2026-04-30', true)).toThrow('fake crash')
     expect(ledger()).toEqual([])
     db.exec('DROP TRIGGER crash')
-    expect(postSchedules(db, '2026-04-30')).toEqual({ added: 4, taken: 0 })
+    expect(postSchedules(db, '2026-04-30', true)).toEqual({
+      added: 4,
+      taken: 0,
+    })
     expect(ledger()).toEqual(
       rent('2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30'),
     )
@@ -317,6 +320,65 @@ describe('posting a schedule', () => {
     archiveAccount(db, account, false)
     expect(postSchedules(db, '2026-03-31')).toEqual({ added: 1, taken: 0 })
     expect(ledger()).toEqual(rent('2026-03-31'))
+  })
+})
+
+describe('dates that a clock ahead may have brought', () => {
+  it('wait while one schedule has more than three, the others going on', () => {
+    const lease = schedule()
+    schedule({ unit: 'year', description: 'Fake Fee' })
+    const asked = {
+      added: 1,
+      taken: 0,
+      waiting: { count: 4, from: '2026-01-31', to: '2026-04-30' },
+    }
+    expect(postSchedules(db, '2026-04-30')).toEqual(asked)
+    expect(handled(lease)).toEqual([])
+    // Asked again the next time, until confirmed.
+    expect(postSchedules(db, '2026-04-30')).toEqual({ ...asked, added: 0 })
+    expect(postSchedules(db, '2026-04-30', true)).toEqual({
+      added: 4,
+      taken: 0,
+    })
+    expect(ledger()).toHaveLength(5)
+    expect(postSchedules(db, '2026-05-31')).toEqual({ added: 1, taken: 0 })
+  })
+
+  it('wait when one is more than a year after the newest transaction', () => {
+    addTransaction('2026-03-01', -100)
+    schedule({ unit: 'year', firstDate: '2027-03-01' })
+    expect(postSchedules(db, '2027-03-01')).toEqual({ added: 1, taken: 0 })
+    schedule({ unit: 'year', firstDate: '2028-03-02' })
+    expect(postSchedules(db, '2028-03-02')).toEqual({
+      added: 1,
+      taken: 0,
+      waiting: { count: 1, from: '2028-03-02', to: '2028-03-02' },
+    })
+  })
+
+  it('wait too when another schedule is saved, whose own do not', () => {
+    const lease = schedule()
+    const saved = createSchedule(
+      db,
+      { ...RENT, accountId: account, description: 'Fake Bond' },
+      '2026-05-31',
+    )
+    expect(saved).toMatchObject({ ok: true, added: 5 })
+    expect(handled(lease)).toEqual([])
+    expect(
+      updateSchedule(
+        db,
+        { ...RENT, accountId: account, id: lease, amountCents: -1 },
+        '2026-05-31',
+      ),
+    ).toEqual({ ok: true, added: 5, taken: 0 })
+  })
+
+  it('are handled without a question in an archived account, which adds none', () => {
+    const lease = schedule()
+    archiveAccount(db, account, true)
+    expect(postSchedules(db, '2026-12-31')).toEqual({ added: 0, taken: 0 })
+    expect(handled(lease)).toHaveLength(12)
   })
 })
 
@@ -606,7 +668,10 @@ describe('a transaction already in the ledger', () => {
     const beside = addTransaction('2026-07-31', -200_000, utilities)
     const housing = schedule({ times: 1 })
     const rented = schedule({ categoryId: rentals, firstDate: '2026-04-30' })
-    expect(postSchedules(db, '2026-07-31')).toEqual({ added: 3, taken: 2 })
+    expect(postSchedules(db, '2026-07-31', true)).toEqual({
+      added: 3,
+      taken: 2,
+    })
     expect(handled(housing)[0]!.transactionId).toBe(sub)
     expect(handled(rented)[0]!.transactionId).toBe(parent)
     expect(handled(rented).map((r) => r.transactionId)).not.toContain(beside)

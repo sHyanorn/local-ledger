@@ -44,6 +44,13 @@ export interface Posted {
   taken: number
 }
 
+/** The dates left for the user to confirm: how many, the first and the last (D083). */
+export interface Waiting {
+  count: number
+  from: string
+  to: string
+}
+
 /** Dates run to the end of 2999, as everywhere in the ledger. */
 const LAST_DATE = '2999-12-31'
 const DAY = 86_400_000

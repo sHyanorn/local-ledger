@@ -292,8 +292,11 @@ export interface LedgerApi {
     ): Promise<Results['schedules:update']>
     /** The transactions it added stay in the ledger. */
     delete(id: number): Promise<Results['schedules:delete']>
-    /** Adds or takes every schedule's transactions due by today. */
-    post(): Promise<Results['schedules:post']>
+    /**
+     * Adds or takes the transactions due by today; more than a few of one
+     * schedule, or far ahead, are left `waiting` until `confirmed` (D083).
+     */
+    post(confirmed?: boolean): Promise<Results['schedules:post']>
   }
 }
 

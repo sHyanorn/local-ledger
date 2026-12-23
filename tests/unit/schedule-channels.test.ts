@@ -55,14 +55,14 @@ it('posts what is due by the local date', async () => {
       times: null,
     }),
   ).toEqual({ ok: true, id: expect.any(Number), added: 1, taken: 0 })
-  expect(await dispatch('schedules:post', undefined)).toEqual({
+  expect(await dispatch('schedules:post', {})).toEqual({
     added: 0,
     taken: 0,
     checks: [],
   })
   // 00:10 on 1 June in Sydney.
   vi.setSystemTime(new Date('2026-05-31T14:10:00Z'))
-  expect(await dispatch('schedules:post', undefined)).toEqual({
+  expect(await dispatch('schedules:post', {})).toEqual({
     added: 1,
     taken: 0,
     checks: [],

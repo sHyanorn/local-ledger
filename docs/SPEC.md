@@ -32,7 +32,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
   - When the user changes a category manually, offer to create a new rule
 - The category of many transactions set at once: picked in the list, or all that match the filter; it can be undone until the next such change (D071)
 - Split transactions: an amount divided into 2 to 20 lines, each with its own category and note, counted by line in reports, budgets, the category filter and exports (D061)
-- Scheduled transactions: one account's transaction repeated every 1 to 99 days, weeks, months or years, added when due each time the vault opens, unless the account already has it within 4 days (D064)
+- Scheduled transactions: one account's transaction repeated every 1 to 99 days, weeks, months or years, added when due each time the vault opens, unless the account already has it within 4 days (D064); many at once, or far ahead, only after a question (D083)
 - Budgets: monthly budgets per category, with overspending alerts
 - Charts: monthly income and expenses, category breakdown, trends
 - Search and filtering
