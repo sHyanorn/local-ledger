@@ -1,7 +1,7 @@
 // The schemas the vault host checks every payload from the page against.
 import { z } from 'zod'
 import { isIsoDate } from './dates'
-import { DATE_ORDERS, ENCODINGS, MAX_COLUMNS } from './imports'
+import { DATE_ORDERS, ENCODINGS, MAX_COLUMNS, SKIP_MAX } from './imports'
 import { PATTERN_MAX, RULE_MATCHES } from './rules'
 import {
   ACCOUNT_TYPES,
@@ -170,6 +170,8 @@ export const mapping = z.strictObject({
   amount: amountColumns,
   /** Amounts are written 1.250,00, and may carry € or £. */
   decimalComma: z.boolean().optional(),
+  /** Lines above the table, such as the account's name, left out (D077). */
+  skip: z.number().int().min(0).max(SKIP_MAX).optional(),
   /** The balance after each row, or null for none; left out, the one detected (D076). */
   balance: column.nullable().optional(),
 })

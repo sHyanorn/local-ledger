@@ -1,6 +1,7 @@
 import {
   DATE_ORDERS,
   ENCODINGS,
+  SKIP_MAX,
   type Encoding,
   type ImportFile,
   type Mapping,
@@ -20,8 +21,10 @@ export function ColumnEditor({
   onMapping: (mapping: Mapping) => void
   onEncoding: (encoding: Encoding) => void
 }) {
-  const first = file.sample[0] ?? []
-  const example = file.sample[mapping.header ? 1 : 0] ?? []
+  const { skip = 0 } = mapping
+  const table = file.sample.filter(({ line }) => line > skip)
+  const first = table[0]?.cells ?? []
+  const example = table[mapping.header ? 1 : 0]?.cells ?? []
   const label = (index: number) => {
     const name = mapping.header ? first[index]?.trim() : ''
     const value = example[index]?.trim()
@@ -217,6 +220,22 @@ export function ColumnEditor({
             )
           },
         )}
+        <label>
+          Lines to skip
+          <input
+            type="number"
+            min={0}
+            max={SKIP_MAX}
+            value={skip}
+            onChange={(event) => {
+              const lines = Math.trunc(event.target.valueAsNumber) || 0
+              const { skip: _none, ...rest } = mapping
+              onMapping(
+                lines > 0 ? { ...rest, skip: Math.min(lines, SKIP_MAX) } : rest,
+              )
+            }}
+          />
+        </label>
         <label className="check">
           <input
             type="checkbox"

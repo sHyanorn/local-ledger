@@ -4,7 +4,7 @@
 // read: the ledger's categories are the user's.
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
 import { balanceSign } from './balance'
-import type { Row } from './csv'
+import { below, type Row } from './csv'
 import { applyMapping } from './mapping'
 import {
   dateOrders,
@@ -78,9 +78,10 @@ const width = (cells: readonly string[]) => {
 /** The cells of the date column that hold something. */
 export const datesOf = (
   rows: readonly Row[],
-  { header, date }: Pick<Mapping, 'header' | 'date'>,
+  { header, date, skip }: Pick<Mapping, 'header' | 'date' | 'skip'>,
 ): string[] =>
-  (header ? rows.slice(1) : rows)
+  below(rows, skip)
+    .slice(header ? 1 : 0)
     .map((row) => row.cells[date] ?? '')
     .filter((cell) => cell.trim() !== '')
 
@@ -325,7 +326,42 @@ export const writesDayFirst = ({ template, mapping }: Layout): boolean =>
   template === 'westpac' ||
   (template !== null && !mapping.header)
 
+/** Rows looked through for the start of the table. */
+export const HEAD_ROWS = 20
+
+/**
+ * How many lines stand above the table, such as an account's name and a
+ * period (D077). The table starts at the first row with a date and an
+ * amount, or at the names above it, and is wider than any line before it.
+ */
+function linesAbove(rows: readonly Row[]): number {
+  const isDate = (cell: string) => dateOrders([cell]).length > 0
+  const first = rows
+    .slice(0, HEAD_ROWS)
+    .findIndex(
+      ({ cells }) =>
+        cells.some(isDate) &&
+        cells.some((cell) => isAmount(cell) && !isDate(cell)),
+    )
+  const named = rows[first - 1]?.cells ?? []
+  const start =
+    width(named) > 1 && !named.some((cell) => isDate(cell) || isAmount(cell))
+      ? first - 1
+      : first
+  const table = rows[start]
+  return table !== undefined &&
+    start > 0 &&
+    rows.slice(0, start).every((row) => width(row.cells) < width(table.cells))
+    ? table.line - 1
+    : 0
+}
+
 /** The bank layout the rows are in, else a guess, else null. */
-export function detectLayout(rows: readonly Row[]): Layout | null {
-  return bankLayout(rows) ?? guessLayout(rows)
+export function detectLayout(file: readonly Row[]): Layout | null {
+  const skip = linesAbove(file)
+  const rows = below(file, skip)
+  const found = bankLayout(rows) ?? guessLayout(rows)
+  return found && skip > 0
+    ? { ...found, mapping: { ...found.mapping, skip } }
+    : found
 }

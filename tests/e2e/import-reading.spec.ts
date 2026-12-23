@@ -119,23 +119,27 @@ ledgerTest(
 )
 
 ledgerTest(
-  'opens the column settings when no row reads, as under a summary above the header',
+  'finds the table below an account’s name and a period, and says how much it skips',
   async ({ app, home }, testInfo) => {
-    await open(app, home, testInfo, 'summary.csv', [
-      'Description,,Summary Amt.',
-      'Total debits,,"-750.00"',
+    await open(app, home, testInfo, 'named.csv', [
+      'Account,Fake Everyday',
+      'Period,01/04/2031 to 30/04/2031',
       '',
-      'Date,Description,Amount,Running Bal.',
-      ...Array.from(
-        { length: 60 },
-        (_, at) => `04/28/2031,Fake Summary Cafe ${at},-12.50,987.50`,
-      ),
+      'Date,Description,Amount',
+      '13/04/2031,Fake Named Cafe,-12.50',
+      '14/04/2031,Fake Named Books,-20.00',
     ])
-    await home.getByLabel('First row names the columns').uncheck()
     await expect(
-      home.getByText('60 new transactions · 3 rows not readable'),
+      home.getByText('2 new transactions · 3 lines skipped'),
     ).toBeVisible()
-    await expect(importButton(home)).toBeEnabled()
+    await home.getByRole('button', { name: 'Columns…' }).click()
+    const skip = home.getByRole('spinbutton', { name: 'Lines to skip' })
+    await expect(skip).toHaveValue('3')
+    await home.getByLabel('First row names the columns').uncheck()
+    await skip.fill('5')
+    await expect(
+      home.getByText('1 new transaction · 5 lines skipped'),
+    ).toBeVisible()
   },
 )
 
