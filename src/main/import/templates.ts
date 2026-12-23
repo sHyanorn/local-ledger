@@ -229,12 +229,18 @@ function guessLayout(rows: readonly Row[]): Layout | null {
   if (debit !== undefined && credit !== undefined && debit !== credit) {
     amount = { kind: 'split', debit, credit }
   } else {
-    const column = indexes.find(
+    const amounts = indexes.filter(
       (index) =>
         index !== date &&
         !/balance/i.test(names[index] ?? '') &&
         fits(index, isAmount),
     )
+    // An account number can read as an amount too, so the names go first; a
+    // total takes in the fees beside the amount.
+    const column =
+      amounts.find((index) => /^total/.test(names[index] ?? '')) ??
+      amounts.find((index) => /amount/.test(names[index] ?? '')) ??
+      amounts[0]
     if (column !== undefined) amount = { kind: 'signed', column, negate: false }
   }
   if (amount === undefined) return null
@@ -254,16 +260,20 @@ function guessLayout(rows: readonly Row[]): Layout | null {
       const cell = row.cells[index] ?? ''
       return isAmount(cell) || isDate(cell) ? sum : sum + cell.trim().length
     }, 0)
-  const description = indexes
-    .filter((index) => !used.has(index))
-    .sort((a, b) => textLength(b) - textLength(a))[0]
-  if (description === undefined || textLength(description) === 0) return null
-
-  return layout(
-    null,
-    { header, date, description: [description], amount },
-    rows,
+  // The columns named for it, else the one with the most text.
+  const texts = indexes.filter(
+    (index) => !used.has(index) && textLength(index) > 0,
   )
+  const described = texts.filter((index) =>
+    /descri|narrat|payee|^name$/.test(names[index] ?? ''),
+  )
+  const description =
+    described.length > 0
+      ? described.slice(0, 3)
+      : texts.sort((a, b) => textLength(b) - textLength(a)).slice(0, 1)
+  if (description.length === 0) return null
+
+  return layout(null, { header, date, description, amount }, rows)
 }
 
 /**
