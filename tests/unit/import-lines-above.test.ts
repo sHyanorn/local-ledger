@@ -39,14 +39,13 @@ function read(lines: string[], change: Partial<Mapping> = {}) {
   }
   const shown = session.preview(temp.db, request)
   if (!shown.ok) throw new Error(shown.reason)
-  const { rows, errors, dateQuestion } = shown.preview
+  const { rows, errors } = shown.preview
   return {
     template: opened.file.template,
     skip: mapping.skip,
     description: mapping.description,
     dates: rows.map((row) => row.date),
     unread: errors.map((error) => error.line),
-    asks: dateQuestion !== null,
     import: () => {
       const done = previewAndCommit(temp.db, session, {
         ...request,
@@ -104,16 +103,15 @@ describe('lines above the table', () => {
       description: [2],
     }).import()
     expect(
-      read(['Account,Fake', 'Period,June', ...table('06/04/2026')]),
+      read(['Account,Fake', 'Period,June', ...table('06/28/2026')]),
     ).toMatchObject({
       skip: 2,
       description: [2],
-      dates: ['2026-06-04'],
-      asks: false,
+      dates: ['2026-06-28'],
     })
-    expect(read(table('06/05/2026'))).toMatchObject({
+    expect(read(table('06/29/2026'))).toMatchObject({
       skip: undefined,
-      dates: ['2026-06-05'],
+      dates: ['2026-06-29'],
     })
   })
 })

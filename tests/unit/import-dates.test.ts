@@ -1,10 +1,11 @@
-// The order of day and month in a CSV file: what its dates prove, what is
-// remembered for its header, and when the page asks (D072).
+// The order of day and month in a CSV file: what its dates prove, and when
+// the page asks (D072).
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
 import type { Db } from '../../src/main/vault/database'
-import type { DateOrder, Mapping } from '../../src/shared/imports'
+import type { Mapping } from '../../src/shared/imports'
+import type { Currency } from '../../src/shared/money'
 import { dateQuestionText } from '../../src/renderer/src/ledger/importing'
 import { previewAndCommit } from '../support/import'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
@@ -12,17 +13,20 @@ import { tempDatabase, type TempDatabase } from '../support/temp-database'
 let temp: TempDatabase
 let db: Db
 let accountId: number
-beforeEach(() => {
-  temp = tempDatabase('ledger-dates-')
-  db = temp.db
+const account = (name: string, currency: Currency) => {
   const made = createAccount(db, {
-    name: 'Fake Everyday',
+    name,
     type: 'bank',
-    currency: 'AUD',
+    currency,
     openingBalanceCents: 0,
   })
   if (!made.ok) throw new Error('no account')
-  accountId = made.id
+  return made.id
+}
+beforeEach(() => {
+  temp = tempDatabase('ledger-dates-')
+  db = temp.db
+  accountId = account('Fake Everyday', 'AUD')
 })
 afterEach(() => temp.dispose())
 
@@ -64,74 +68,54 @@ function open(text: string, change: Partial<Mapping> = {}) {
 const early = file(['06/04/2026', '06/05/2026'])
 
 describe('the order of day and month', () => {
-  it('reads the next file of a header in the order the first one’s dates proved', () => {
-    const first = open(file(['05/04/2026', '05/28/2026']))
-    expect(first).toMatchObject({ order: 'mdy', question: null })
-    first.import()
-    expect(open(early)).toMatchObject({
-      dates: ['2026-06-04', '2026-06-05'],
+  it('goes by the dates that prove one', () => {
+    expect(open(file(['05/04/2026', '05/28/2026']))).toMatchObject({
+      dates: ['2026-05-04', '2026-05-28'],
+      question: null,
+    })
+    expect(open(file(['04/06/2026', '28/06/2026']))).toMatchObject({
+      dates: ['2026-06-04', '2026-06-28'],
       question: null,
     })
   })
 
-  it('asks with a date in both readings when nothing is remembered', () => {
+  it('asks with the first date that reads as two days', () => {
     expect(open(early).question).toBe('06/04/2026: 6 April or 4 June?')
-    // The first date that differs, not the first date.
     expect(open(file(['05/05/2026', '04/06/2026'])).question).toBe(
       '04/06/2026: 4 June or 6 April?',
     )
   })
 
-  it.each<DateOrder>(['dmy', 'mdy'])('remembers the answer %s', (dateOrder) => {
-    open(early, { dateOrder }).import()
-    expect(open(file(['07/08/2026']))).toMatchObject({
-      order: dateOrder,
-      question: null,
-    })
-  })
-
-  it('goes by the dates of a file that prove another order than the one remembered, and remembers that', () => {
-    open(file(['05/28/2026'])).import()
-    const next = open(file(['04/06/2026', '28/06/2026']))
-    expect(next).toMatchObject({
-      dates: ['2026-06-04', '2026-06-28'],
-      question: null,
-    })
-    next.import()
-    expect(open(file(['04/07/2026'])).dates).toEqual(['2026-07-04'])
+  it('asks again after a file of the same header, which can be another bank’s', () => {
+    const everyday = accountId
+    accountId = account('Fake Checking', 'USD')
+    open(file(['11/28/2026', '12/03/2026'])).import()
+    open(early, { dateOrder: 'mdy' }).import()
+    accountId = everyday
+    expect(open(file(['03/12/2026'])).question).toBe(
+      '03/12/2026: 3 December or 12 March?',
+    )
   })
 
   it.each([
     ['equal day and month', ['05/05/2026']],
     ['month names', ['4 Jun 2026']],
-  ])('neither asks about %s nor learns an order from it', (_, dates) => {
-    const alike = open(file(dates))
-    expect(alike.question).toBeNull()
-    alike.import()
-    expect(open(early).question).not.toBeNull()
-    open(file(['05/28/2026'])).import()
-    open(file([...dates, ...dates])).import()
-    expect(open(early).order).toBe('mdy')
+  ])('does not ask about %s', (_, dates) => {
+    expect(open(file(dates)).question).toBeNull()
   })
 
-  it('remembers columns changed in such a file without an order', () => {
-    const swapped = open(file(['05/05/2026']), {
+  it('remembers columns changed without the order they were read in', () => {
+    open(early, {
+      dateOrder: 'mdy',
       amount: { kind: 'signed', column: 2, negate: true },
-    })
-    swapped.import()
+    }).import()
     const next = open(early)
     expect(next.mapping.amount).toMatchObject({ negate: true })
     expect(next.question).not.toBeNull()
-  })
-
-  it('keeps the order when the detected columns are chosen again', () => {
-    const { mapping } = open(file(['05/28/2026']))
-    open(file(['05/28/2026']), { description: [2] }).import()
-    open(file(['06/28/2026']), { description: mapping.description }).import()
-    expect(open(early)).toMatchObject({
-      mapping: { description: [1], dateOrder: 'mdy' },
-      question: null,
-    })
+    expect(open(file(['04/06/2026', '28/06/2026'])).dates).toEqual([
+      '2026-06-04',
+      '2026-06-28',
+    ])
   })
 
   it('asks for another date column whose dates are open', () => {
