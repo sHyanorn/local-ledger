@@ -19,7 +19,9 @@
 // there: one of the same amount in the same account within a few days. An
 // imported one counts only when the words of one payee (payeeOf) include
 // every word of the other, so a bus fare beside an imported coffee of the
-// same amount stays new while a row the bank reformatted is caught; one
+// same amount stays new while a row the bank reformatted is caught, or when
+// another cell of the row includes them all, since an earlier version may
+// have taken its description from that column; one
 // entered by hand counts by amount and date alone, since it is often typed in
 // other words, and so does one imported with a FITID, since CSV files and OFX
 // files word descriptions differently. A row with a FITID is never a likely
@@ -46,6 +48,10 @@ export interface IncomingRow {
   date: string
   cents: number
   description: string
+  /** The row's other cells, without its date and amount. */
+  texts?: readonly string[]
+  /** The amount before a fee was taken off it, as earlier versions imported it. */
+  beforeFee?: number
   /** The bank's ID of the transaction, given by an OFX file. */
   fitid?: string | null
 }
@@ -101,10 +107,9 @@ export function similarity(
   return shared / (left.size + right.size - shared)
 }
 
-/** Whether every word of one set is in the other. */
-const within = (left: ReadonlySet<string>, right: ReadonlySet<string>) => {
-  const [small, large] = left.size <= right.size ? [left, right] : [right, left]
-  for (const word of small) if (!large.has(word)) return false
+/** Whether every word of the first set is in the second. */
+const within = (some: ReadonlySet<string>, all: ReadonlySet<string>) => {
+  for (const word of some) if (!all.has(word)) return false
   return true
 }
 
@@ -201,17 +206,17 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   // every one with every other, and claiming as it goes means no row runs
   // short of candidates.
   const CANDIDATE = `FROM transactions
-     WHERE account_id = ? AND amount_cents = ?
+     WHERE account_id = ? AND amount_cents IN (?, ?)
        AND id NOT IN (SELECT id FROM temp.dedup_taken)
        AND (? = 0 OR hash IS NULL OR substr(hash, 1, 6) <> '${FITID}')`
   const distances = db
-    .prepare<[string, number, number, number, string, string], number>(
+    .prepare<[string, number, number, number, number, string, string], number>(
       `SELECT DISTINCT CAST(abs(julianday(date) - julianday(?)) AS INTEGER)
        ${CANDIDATE} AND date BETWEEN ? AND ?`,
     )
     .pluck()
   const near = db.prepare<
-    [number, number, number, string, string, number],
+    [number, number, number, number, string, string, number],
     ExistingMatch & { imported: number }
   >(
     `SELECT id, date, amount_cents AS amountCents, description,
@@ -221,6 +226,7 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   )
   /** The most alike of a row's first few candidates this many days away. */
   const mostAlike = (row: IncomingRow, days: number) => {
+    const texts = [row.description, ...(row.texts ?? [])].map(wordsOf)
     const payee = wordsOf(row.description)
     let best: { match: ExistingMatch; alike: number } | null = null
     let considered = 0
@@ -229,6 +235,7 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
       const page = near.all(
         row.accountId,
         row.cents,
+        row.beforeFee ?? row.cents,
         row.fitid ? 1 : 0,
         shiftDate(row.date, -days),
         shiftDate(row.date, days),
@@ -237,9 +244,11 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
       for (const { imported, ...match } of page) {
         if (considered === NEAREST) break
         const other = wordsOf(match.description)
-        if (imported && !row.fitid && !within(other, payee)) continue
+        const named =
+          within(payee, other) || texts.some((text) => within(other, text))
+        if (imported && !row.fitid && !named) continue
         considered++
-        const alike = similarity(other, payee)
+        const alike = Math.max(...texts.map((text) => similarity(other, text)))
         if (!best || alike > best.alike) best = { match, alike }
       }
       if (page.length < NEAREST) break
@@ -252,6 +261,7 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
       row.date,
       row.accountId,
       row.cents,
+      row.beforeFee ?? row.cents,
       row.fitid ? 1 : 0,
       shiftDate(row.date, -MATCH_DAYS),
       shiftDate(row.date, MATCH_DAYS),

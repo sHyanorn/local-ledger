@@ -83,6 +83,7 @@ function follow(
       ...row,
       // Some banks write a fee below zero.
       cents: row.cents - Math.abs(amountIn(row.line, fee) ?? 0),
+      beforeFee: row.cents,
     })),
   )
   // Both follow when only the earliest row has a fee.
