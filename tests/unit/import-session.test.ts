@@ -257,9 +257,9 @@ describe('classify', () => {
     expect(result.map((entry) => entry.match?.id)).toEqual([alike, reworded])
   })
 
-  it('looks at the nearest few candidates only, so many alike rows stay fast', () => {
+  it('matches 10,000 rows of one amount and day within three seconds', () => {
     const everyday = account()
-    const alike = 500
+    const alike = 10_000
     const insert = db.prepare(
       "INSERT INTO transactions (account_id, date, amount_cents, description) VALUES (?, '2026-05-03', -100, 'Fake Same')",
     )
@@ -273,35 +273,11 @@ describe('classify', () => {
       cents: -100,
       description: `Fake Same ${index}`,
     }))
-    // Counts the candidates the query of nearby transactions gives classify.
-    let candidates = 0
-    const counted = new Proxy(db, {
-      get(target, key) {
-        if (key !== 'prepare') {
-          const value: unknown = Reflect.get(target, key)
-          return typeof value === 'function' ? value.bind(target) : value
-        }
-        return (sql: string) => {
-          const statement = target.prepare(sql)
-          if (!sql.includes('OFFSET')) return statement
-          const all = statement.all.bind(statement)
-          statement.all = (...args: unknown[]) => {
-            const rows = all(...args)
-            candidates += rows.length
-            return rows
-          }
-          return statement
-        }
-      },
-    })
-    const result = classify(counted, incoming)
-    // Ten for each row; comparing every pair would be 125,000.
-    expect(candidates).toBeGreaterThan(0)
-    expect(candidates).toBeLessThanOrEqual(alike * 10)
-    expect(
-      result.filter((entry) => entry.status === 'possible').length,
-    ).toBeGreaterThan(0)
-  })
+    const start = performance.now()
+    const result = classify(db, incoming)
+    expect(performance.now() - start).toBeLessThan(3000)
+    expect(new Set(result.map(({ match }) => match?.id)).size).toBe(alike)
+  }, 60_000)
 
   it('finds a hand-entered match past ten rows matched exactly', () => {
     const everyday = account()

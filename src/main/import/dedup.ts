@@ -113,6 +113,73 @@ const within = (left: ReadonlySet<string>, right: ReadonlySet<string>) => {
   return true
 }
 
+/** A transaction that may be a row's, unless another row has claimed it. */
+interface Candidate extends ExistingMatch {
+  source: 'typed' | 'fitid' | 'imported'
+  claimed: boolean
+}
+
+/** Gives the first few unclaimed, and goes past each claimed one once. */
+function firstOf(candidates: readonly Candidate[]): () => Candidate[] {
+  let first: Candidate[] = []
+  let next = 0
+  return () => {
+    first = first.filter(({ claimed }) => !claimed)
+    while (first.length < NEAREST && next < candidates.length) {
+      const candidate = candidates[next++]!
+      if (!candidate.claimed) first.push(candidate)
+    }
+    return first
+  }
+}
+
+/**
+ * The candidates of one amount and day, in order of ID, as a function that
+ * gives each row the first few it may take. Those of one payee are grouped,
+ * so a payee is compared with another once for all their transactions.
+ */
+function candidatesOf(
+  all: readonly Candidate[],
+  wordsOf: (text: string) => ReadonlySet<string>,
+): (row: IncomingRow) => Candidate[] {
+  const from = (source: Candidate['source']) =>
+    all.filter((candidate) => candidate.source === source)
+  const [typed, fitid] = [firstOf(from('typed')), firstOf(from('fitid'))]
+  const imported = from('imported')
+  const anyImported = firstOf(imported)
+  const payees = [
+    ...Map.groupBy(imported, ({ description }) =>
+      [...wordsOf(description)].sort().join(' '),
+    ).values(),
+  ].map((own) => ({
+    own,
+    words: wordsOf(own[0]!.description),
+    first: firstOf(own),
+  }))
+  const matched = new Map<ReadonlySet<string>, (() => Candidate[])[]>()
+  const ofPayee = (payee: ReadonlySet<string>) => {
+    let found = matched.get(payee)
+    if (!found) {
+      const same = payees.filter(({ words }) => within(words, payee))
+      found =
+        same.length > NEAREST
+          ? [
+              firstOf(
+                same.flatMap(({ own }) => own).sort((a, b) => a.id - b.id),
+              ),
+            ]
+          : same.map(({ first }) => first)
+      matched.set(payee, found)
+    }
+    return found
+  }
+  return (row) =>
+    (row.fitid
+      ? [typed, anyImported]
+      : [typed, fitid, ...ofPayee(wordsOf(row.description))]
+    ).flatMap((first) => first())
+}
+
 export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   const prints = fingerprints(rows)
   const wordSets = new Map<string, Set<string>>()
@@ -239,77 +306,74 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   // Any other row goes by amount and date: first those with a transaction of
   // the same day, then a day away, and so on; among them first those worded
   // alike, then those that share a word. Each looks at a few unclaimed
-  // candidates, which keeps many alike rows on alike days from comparing
-  // every one with every other, and claiming as it goes means no row runs
-  // short of candidates.
-  const CANDIDATE = `FROM transactions
-     WHERE account_id = ? AND amount_cents = ?
-       AND id NOT IN (SELECT id FROM temp.dedup_taken)
-       AND (? = 0 OR hash IS NULL OR substr(hash, 1, 6) <> '${FITID}')`
-  const distances = db
-    .prepare<[string, number, number, number, string, string], number>(
-      `SELECT DISTINCT CAST(abs(julianday(date) - julianday(?)) AS INTEGER)
-       ${CANDIDATE} AND date BETWEEN ? AND ?`,
-    )
-    .pluck()
-  const near = db.prepare<
-    [number, number, number, string, string, number],
-    ExistingMatch & { imported: number }
+  // candidates, and claiming as it goes means no row runs short of them. The
+  // candidates of one amount and day are read together, so many alike rows
+  // do not each go through all of them (D075).
+  const dates = waiting.map(({ row }) => row.date).sort()
+  const amounts = new Set(waiting.map(({ row }) => row.cents))
+  const stored = db.prepare<
+    [number, string, string],
+    Omit<Candidate, 'claimed'>
   >(
     `SELECT id, date, amount_cents AS amountCents, description,
-       hash IS NOT NULL AND substr(hash, 1, 6) <> '${FITID}' AS imported
-     ${CANDIDATE} AND date IN (?, ?)
-     ORDER BY id LIMIT ${NEAREST} OFFSET ?`,
+       CASE WHEN hash IS NULL THEN 'typed'
+         WHEN substr(hash, 1, 6) = '${FITID}' THEN 'fitid'
+         ELSE 'imported' END AS source
+     FROM transactions
+     WHERE account_id = ? AND date BETWEEN ? AND ?
+       AND id NOT IN (SELECT id FROM temp.dedup_taken)
+     ORDER BY id`,
+  )
+  const dayKey = (accountId: number, cents: number, date: string) =>
+    `${accountId} ${cents} ${date}`
+  const byDay = new Map<string, Candidate[]>()
+  if (dates.length > 0)
+    for (const accountId of new Set(waiting.map(({ row }) => row.accountId)))
+      for (const found of stored.iterate(
+        accountId,
+        shiftDate(dates[0]!, -MATCH_DAYS),
+        shiftDate(dates.at(-1)!, MATCH_DAYS),
+      )) {
+        if (!amounts.has(found.amountCents)) continue
+        const key = dayKey(accountId, found.amountCents, found.date)
+        const day = byDay.get(key)
+        if (day) day.push({ ...found, claimed: false })
+        else byDay.set(key, [{ ...found, claimed: false }])
+      }
+  const candidates = new Map(
+    [...byDay].map(([key, found]) => [key, candidatesOf(found, wordsOf)]),
   )
   /** The most alike of a row's first few candidates this many days away. */
   const mostAlike = (row: IncomingRow, days: number) => {
     const payee = wordsOf(row.description)
-    let best: { match: ExistingMatch; alike: number } | null = null
-    let considered = 0
-    // Imported rows of other payees are passed over, a page at a time.
-    for (let offset = 0; considered < NEAREST; offset += NEAREST) {
-      const page = near.all(
-        row.accountId,
-        row.cents,
-        row.fitid ? 1 : 0,
-        shiftDate(row.date, -days),
-        shiftDate(row.date, days),
-        offset,
+    let best: { match: Candidate; alike: number } | null = null
+    const on = new Set([shiftDate(row.date, -days), shiftDate(row.date, days)])
+    const few = [...on]
+      .flatMap(
+        (date) =>
+          candidates.get(dayKey(row.accountId, row.cents, date))?.(row) ?? [],
       )
-      for (const { imported, ...match } of page) {
-        if (considered === NEAREST) break
-        const other = wordsOf(match.description)
-        if (imported && !row.fitid && !within(other, payee)) continue
-        considered++
-        const alike = similarity(other, payee)
-        if (!best || alike > best.alike) best = { match, alike }
-      }
-      if (page.length < NEAREST) break
+      .sort((a, b) => a.id - b.id)
+      .slice(0, NEAREST)
+    for (const match of few) {
+      const alike = similarity(wordsOf(match.description), payee)
+      if (!best || alike > best.alike) best = { match, alike }
     }
     return best
   }
-  const reach = waiting.flatMap(({ row, entry }) => {
-    if (entry.status !== 'new') return []
-    const days = distances.all(
-      row.date,
-      row.accountId,
-      row.cents,
-      row.fitid ? 1 : 0,
-      shiftDate(row.date, -MATCH_DAYS),
-      shiftDate(row.date, MATCH_DAYS),
-    )
-    return days.length > 0 ? [{ row, entry, days: new Set(days) }] : []
-  })
   for (let days = 0; days <= MATCH_DAYS; days++) {
     for (const enough of [
       (alike: number) => alike === 1,
       (alike: number) => alike > 0,
       () => true,
     ]) {
-      for (const { row, entry, days: found } of reach) {
-        if (entry.status !== 'new' || !found.has(days)) continue
+      for (const { row, entry } of waiting) {
+        if (entry.status !== 'new') continue
         const best = mostAlike(row, days)
-        if (best && enough(best.alike)) claim(entry, best.match)
+        if (!best || !enough(best.alike)) continue
+        const { id, date, amountCents, description } = best.match
+        best.match.claimed = true
+        claim(entry, { id, date, amountCents, description })
       }
     }
   }
