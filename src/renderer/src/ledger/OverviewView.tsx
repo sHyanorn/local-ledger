@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { budgetState } from '../../../shared/budgets'
 import { formatAmount, type Currency } from '../../../shared/money'
+import { AccountDialog } from './AccountDialog'
 import { BudgetBar } from './BudgetBar'
 import { budgetFigure, budgetShare } from './budget-figures'
 import { backupReminder, formatDate, formatMonth, monthOf } from './format'
@@ -13,6 +15,11 @@ export function OverviewView() {
   const categories = useLedger((store) => store.categories)
   const show = useLedger((store) => store.show)
   const home = useLedger((store) => store.settings.homeCurrency)
+  // The accounts are known once the budgets, loaded with them, are.
+  const empty = useLedger(
+    (store) => store.overBudget !== null && store.accounts.length === 0,
+  )
+  const [adding, setAdding] = useState(false)
   const month = monthOf()
   const currencies = [
     ...new Set(accounts.map((account) => account.currency)),
@@ -56,6 +63,18 @@ export function OverviewView() {
       <div className="scroll">
         <div className="overview">
           {failed && <p className="empty">The overview could not be loaded.</p>}
+          {empty && (
+            <div
+              className="card reminder"
+              role="region"
+              aria-label="First step"
+            >
+              <p>Add an account first, then import a bank file into it.</p>
+              <button type="button" onClick={() => setAdding(true)}>
+                Add Account…
+              </button>
+            </div>
+          )}
           {reminder && (
             <div
               className="card reminder"
@@ -158,6 +177,7 @@ export function OverviewView() {
           )}
         </div>
       </div>
+      {adding && <AccountDialog onClose={() => setAdding(false)} />}
     </div>
   )
 }
