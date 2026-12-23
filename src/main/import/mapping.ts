@@ -133,7 +133,7 @@ function columnsOf(rows: readonly Row[], header: boolean): number {
   return usualWidth(rows.map((row) => row.cells.length)).width
 }
 
-export const amountColumns = (amount: AmountColumns) =>
+const amountColumns = (amount: AmountColumns) =>
   amount.kind === 'signed' ? [amount.column] : [amount.debit, amount.credit]
 
 /** Names the amount in the account's currency, beside that of a purchase in another. */

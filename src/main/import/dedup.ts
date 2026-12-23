@@ -47,8 +47,8 @@ export interface IncomingRow {
   date: string
   cents: number
   description: string
-  /** The row's cells but its date and amount, in the order of the columns. */
-  texts?: readonly string[]
+  /** The row's cells in a CSV file. */
+  cells?: readonly string[]
   /** The amount before a fee was taken off it, as earlier versions imported it. */
   beforeFee?: number
   /** The bank's ID of the transaction, given by an OFX file. */
@@ -182,18 +182,21 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
      WHERE account_id = ? AND hash IS NOT NULL
        AND id NOT IN (SELECT id FROM temp.dedup_taken)`,
   )
-  const texts = Math.max(0, ...waiting.map(({ row }) => row.texts?.length ?? 0))
+  const columns = Math.max(
+    0,
+    ...waiting.map(({ row }) => row.cells?.length ?? 0),
+  )
   const unclaimed = new Map<string, ExistingMatch>()
-  if (texts > 0)
+  if (columns > 0)
     for (const id of new Set(waiting.map(({ row }) => row.accountId)))
       for (const { hash, ...match } of imported.all(id))
         unclaimed.set(`${id} ${hash}`, match)
-  for (let column = 0; column < texts && unclaimed.size > 0; column++) {
+  for (let column = 0; column < columns && unclaimed.size > 0; column++) {
     const earlier = fingerprints(
       rows.map((row) => ({
         ...row,
         cents: row.beforeFee ?? row.cents,
-        description: cleanText(row.texts?.[column] ?? ''),
+        description: cleanText(row.cells?.[column] ?? ''),
       })),
     )
     rows.forEach(({ accountId }, position) => {
