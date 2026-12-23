@@ -200,6 +200,7 @@ test('a change keeps the reader’s place, and focus goes back where it was', as
 
   // Escape closes a dialog, and focus goes back to what opened it.
   await description.click()
+  await expect(dialog).toBeVisible()
   await home.keyboard.press('Escape')
   await expect(description).toBeFocused()
 
@@ -463,6 +464,71 @@ test('a change answered after another account was opened leaves that account as 
   await expect(done).toContainText('set to Travel.')
   await expect(totals(home)).toContainText(
     `${n(count('Everyday'))} transactions`,
+  )
+})
+
+test('a transaction opens as it is stored, also while the list is behind', async ({
+  home,
+}) => {
+  const row = rows(home)
+    .filter({ has: home.getByRole('button', { name: /^Category of / }) })
+    .first()
+  await expect(row).toBeVisible()
+  // The list shows a change made here only once it loads again, as it does
+  // for a moment after the category of many is set.
+  const change = (lines: boolean) =>
+    home.evaluate(async (lines) => {
+      const { categories, transactions } = window.ledger
+      const travel = (await categories.list()).find(
+        ({ name }) => name === 'Travel',
+      )!.id
+      const page = await transactions.page({}, 200)
+      const { id, accountId, date, amountCents } = page.rows.find(
+        (found) => found.transferAccountId === null && !found.lines.length,
+      )!
+      await transactions.update({
+        id,
+        accountId,
+        date,
+        amountCents,
+        description: 'Fake Kiosk',
+        categoryId: lines ? null : travel,
+        notes: 'Fake receipt',
+        lines: lines
+          ? [
+              {
+                amountCents: amountCents + 1,
+                categoryId: travel,
+                note: 'Fake',
+              },
+              { amountCents: -1, categoryId: null, note: '' },
+            ]
+          : [],
+      })
+    }, lines)
+  const open = async () => {
+    await row.getByRole('button').first().click()
+    const dialog = home.getByRole('dialog', { name: 'Edit Transaction' })
+    await expect(dialog.getByLabel('Description')).toHaveValue('Fake Kiosk')
+    await expect(dialog.getByLabel('Notes')).toHaveValue('Fake receipt')
+    return dialog
+  }
+
+  await change(false)
+  await expect(row).not.toContainText('Fake Kiosk')
+  const dialog = await open()
+  await expect(
+    dialog.getByLabel('Category').locator('option:checked'),
+  ).toHaveText('Travel')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  await change(true)
+  await open()
+  await expect(dialog.getByLabel('Note, line 1')).toHaveValue('Fake')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(rows(home).filter({ hasText: 'Fake Kiosk' })).toContainText(
+    'Split · 2 lines',
   )
 })
 

@@ -277,6 +277,17 @@ export function Transactions({ accountId }: { accountId: number | null }) {
     }
   }
 
+  /** Opens a transaction as it is stored: the list can be behind a change. */
+  const edit = async ({ id }: Transaction) => {
+    try {
+      const { rows } = await window.ledger.transactions.page({ id }, 1)
+      if (rows[0]) return setEditing({ transaction: rows[0] })
+    } catch {
+      // The list says when transactions cannot be loaded.
+    }
+    void list.refresh()
+  }
+
   const recategorize = async (row: Transaction, value: string) => {
     const categoryId = value === '' ? null : Number(value)
     try {
@@ -411,7 +422,7 @@ export function Transactions({ accountId }: { accountId: number | null }) {
         failed={list.pageFailed}
         onMore={() => void list.loadMore()}
         onRetry={list.retry}
-        onEdit={(transaction) => setEditing({ transaction })}
+        onEdit={(row) => void edit(row)}
         onCategory={(row, value) => void recategorize(row, value)}
         selection={selection}
         whole={whole}

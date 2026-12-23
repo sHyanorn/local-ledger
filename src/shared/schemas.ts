@@ -114,6 +114,8 @@ const endsOnce = ({
   endDate === null || (times === null && endDate >= firstDate)
 
 export const transactionFilter = z.strictObject({
+  /** One transaction. */
+  id: id.optional(),
   accountId: id.optional(),
   /** A category with its subcategories, or 'none' for uncategorized. */
   category: z.union([id, z.literal('none')]).optional(),
