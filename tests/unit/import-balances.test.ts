@@ -39,7 +39,7 @@ function read(
     new TextEncoder().encode(lines.join('\n')),
   )
   if (!opened.ok) throw new Error(opened.reason)
-  const { id, encoding, balanceColumn } = opened.file
+  const { id, encoding, balanceColumn, template } = opened.file
   const mapping = { ...opened.file.mapping!, ...change }
   const shown = session.preview(temp.db, {
     id,
@@ -58,7 +58,7 @@ function read(
     cents: preview.rows.map((row) => row.amountCents),
     unposted: notPosted(preview.unposted),
     fees: preview.fees && feesText(preview.fees),
-    says: signQuestionText(preview, mapping, null, type),
+    says: signQuestionText(preview, mapping, template, type),
   }
 }
 
@@ -79,8 +79,8 @@ describe('the balance after each row', () => {
       sign: 1,
       bankCents: 2175144,
       openingCents: 1250000,
-      // Mostly money in, which the balance proves.
-      says: null,
+      // A card's file can move its balance so with purchases above zero.
+      says: '2 of 3 rows are money in.',
     })
   })
 
@@ -137,8 +137,41 @@ describe('a balance that moves against the amounts', () => {
       sign: 1,
       bankCents: 11750,
       openingCents: 10000,
-      says: null,
+      says: '2 of 3 rows are money out.',
     })
+  })
+
+  it('asks about a card in an account of the type Bank, though its balance follows', () => {
+    const owed = [
+      'Date,Description,Amount,Balance',
+      '13/05/2026,Fake Cafe,20.00,120.00',
+      '14/05/2026,Fake Shop,60.00,180.00',
+      '15/05/2026,Fake Books,30.00,210.00',
+      '16/05/2026,Fake Payment,-100.00,110.00',
+    ]
+    expect(read(owed, {}, 'bank')).toMatchObject({
+      sign: 1,
+      says: '3 of 4 rows are money in.',
+    })
+    temp.db.exec('DELETE FROM accounts')
+    expect(read(owed, signed(true), 'bank')).toMatchObject({
+      sign: -1,
+      bankCents: -11000,
+      says: 'The balance rises with money out, as an amount owed does.',
+    })
+  })
+
+  it('is no question in the file of a bank the app knows', () => {
+    expect(
+      read(
+        [
+          '14/05/2026,9500.00,Fake Transfer,22001.44',
+          '13/05/2026,1.44,Fake Interest,12501.44',
+        ],
+        {},
+        'savings',
+      ),
+    ).toMatchObject({ sign: 1, says: null })
   })
 
   it('is an amount owed on a card, which the ledger holds below zero', () => {

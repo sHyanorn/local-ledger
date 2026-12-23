@@ -180,14 +180,13 @@ ledgerTest(
     await expect(
       home.getByText('1 row left out, not posted: pending'),
     ).toBeVisible()
-    // The balance proves the signs, so nothing asks about them.
-    await expect(home.getByText('Every row is money in.')).toHaveCount(0)
+    // A card's balance can follow purchases above zero too.
+    await expect(home.getByText('Every row is money in.')).toBeVisible()
     await home.getByRole('button', { name: 'Columns…' }).click()
     const column = home.getByRole('combobox', { name: 'Balance' })
     await expect(column).toHaveValue('3')
     await column.selectOption('None')
     await expect(check).toHaveCount(0)
-    await expect(home.getByText('Every row is money in.')).toBeVisible()
     await column.selectOption('4 · Running Balance')
     await home
       .getByRole('checkbox', {
