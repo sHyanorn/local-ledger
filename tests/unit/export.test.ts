@@ -16,7 +16,7 @@ import { createAccount } from '../../src/main/ledger/accounts'
 import { setBudget } from '../../src/main/ledger/budgets'
 import { createCategory } from '../../src/main/ledger/categories'
 import { createTransaction } from '../../src/main/ledger/transactions'
-import { pairTransfers } from '../../src/main/ledger/transfers'
+import { linkTransfer, pairTransfers } from '../../src/main/ledger/transfers'
 import type { Db } from '../../src/main/vault/database'
 import { schemas } from '../../src/shared/schemas'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
@@ -305,6 +305,24 @@ describe('statement', () => {
       '=cmd|calc',
       '=Fake Savings',
     ])
+  })
+
+  it('says how many possible transfers its figures count, until paired', () => {
+    add('Fake Everyday', '2026-11-03', -10000, 'Fake move')
+    add('=Fake Savings', '2026-11-04', 10000, 'Fake credit')
+    const files = () => {
+      const november = statement(db, '2026-11', 'AUD')
+      return [
+        JSON.stringify(statementSheets(november)[0]),
+        statementPage(november),
+      ]
+    }
+    for (const file of files())
+      expect(file).toContain(
+        '1 possible transfer still counts as income and spending. Review under Transfers.',
+      )
+    expect(linkTransfer(db, 1, 2)).toEqual({ ok: true })
+    for (const file of files()) expect(file).not.toContain('possible')
   })
 
   it('prints as a page with no scripts, escaping every text', () => {

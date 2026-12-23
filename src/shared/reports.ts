@@ -32,6 +32,12 @@ export interface ReportData {
   months: MonthTotals[]
 }
 
+/** How many possible transfers have a side in the report's month, or its twelve, and count in them (D079). */
+export interface PossibleInReport {
+  month: number
+  months: number
+}
+
 /** A category's spending, subcategories included, net of refunds and never below zero. */
 export interface TrendPoint {
   month: string

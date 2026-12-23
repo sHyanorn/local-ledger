@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { isoDate } from '../../src/shared/dates'
 import { expect, ledgerTest, sidebar } from './fixtures'
 
 const list = (page: Page) => page.getByRole('table', { name: 'Transactions' })
@@ -85,5 +86,61 @@ ledgerTest(
     await pairs.getByRole('button', { name: /^Pair Fake Move Out/ }).click()
     await expect(home.getByText('No transfers to review')).toBeVisible()
     await expect(transfers.getByLabel(/to review/)).toHaveCount(0)
+  },
+)
+
+ledgerTest(
+  'the overview and the reports say which figures count possible transfers',
+  async ({ home }) => {
+    const open = (name: string) =>
+      sidebar(home).getByRole('button', { name }).click()
+    const line = home.getByText(/possible transfers? still count/)
+    await open('Overview')
+    await expect(home.getByText('Income', { exact: true })).toBeVisible()
+    await expect(line).toHaveCount(0)
+
+    await home.evaluate(async (date) => {
+      const { accounts, transactions } = window.ledger
+      const all = await accounts.list()
+      for (const cents of [4321, 8765])
+        for (const [name, amountCents] of [
+          ['Everyday', -cents],
+          ['Savings', cents],
+        ] as const)
+          await transactions.create({
+            accountId: all.find((account) => account.name === name)!.id,
+            date,
+            amountCents,
+            description: 'Fake Move',
+            categoryId: null,
+            notes: '',
+            lines: [],
+          })
+    }, isoDate(new Date()))
+    for (const page of ['Reports', 'Overview']) {
+      await open(page)
+      await expect(line).toHaveText(
+        '2 possible transfers still count as income and spending.',
+      )
+    }
+    await home.getByRole('button', { name: 'Review', exact: true }).click()
+    const pair = home.getByRole('button', { name: /^Pair Fake Move/ })
+    await expect(pair).toHaveCount(2)
+    await pair.first().click()
+    await expect(pair).toHaveCount(1)
+    await open('Overview')
+    await expect(line).toHaveText(
+      '1 possible transfer still counts as income and spending.',
+    )
+    await open('Transfers')
+    await pair.click()
+    await expect(home.getByText('No transfers to review')).toBeVisible()
+    for (const page of ['Reports', 'Overview']) {
+      await open(page)
+      await expect(
+        home.getByRole('heading', { name: /Spending$|^Recent/ }).first(),
+      ).toBeVisible()
+      await expect(line).toHaveCount(0)
+    }
   },
 )

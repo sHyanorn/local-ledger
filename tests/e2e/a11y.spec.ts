@@ -267,6 +267,24 @@ for (const scheme of ['light', 'dark'] as const) {
       await home.getByRole('button', { name: 'Unarchive Account' }).click()
       await expect(nav.getByRole('button', { name: 'Archived' })).toHaveCount(0)
 
+      // A possible transfer, which the overview and the reports then name.
+      await home.evaluate(async (date) => {
+        const { accounts, transactions } = window.ledger
+        const all = await accounts.list()
+        for (const [name, amountCents] of [
+          ['Everyday', -4321],
+          ['Savings', 4321],
+        ] as const)
+          await transactions.create({
+            accountId: all.find((account) => account.name === name)!.id,
+            date,
+            amountCents,
+            description: 'Fake Move',
+            categoryId: null,
+            notes: '',
+            lines: [],
+          })
+      }, isoDate(new Date()))
       for (const view of ['Overview', 'Budgets', 'Reports', 'Transfers']) {
         await nav.getByRole('button', { name: view }).first().click()
         await scan(home, view)

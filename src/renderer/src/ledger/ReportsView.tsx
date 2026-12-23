@@ -11,6 +11,7 @@ import {
 } from '../../../shared/chart-format'
 import { formatMonth, monthOf } from './format'
 import { MonthStepper } from './MonthStepper'
+import { PossibleTransfers } from './PossibleTransfers'
 import { categoryName, useLedger } from './store'
 import { useLoaded } from './useLoaded'
 
@@ -106,6 +107,7 @@ export function ReportsView() {
                 <span className="key income" /> Income
                 <span className="key spending" /> Spending
               </p>
+              <PossibleTransfers count={data.possible.months} />
             </section>
             <section aria-labelledby="categories-heading">
               <h2 id="categories-heading">

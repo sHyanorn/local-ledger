@@ -20,7 +20,7 @@ import type { Rule, RuleReach, RuleSuggestion } from './rules'
 import type { Posted, Schedule } from './schedules'
 import type { PossibleTransfer, TransferSide } from './transfers'
 import type { MonthBudgets } from './budgets'
-import type { ReportData, TrendPoint } from './reports'
+import type { PossibleInReport, ReportData, TrendPoint } from './reports'
 import type { AutoBackupState, BackupSummary } from './backup'
 import type { Settings } from './settings'
 import type {
@@ -311,7 +311,7 @@ export interface Results {
   'schedules:post': Posted & { checks: AccountCheck[] }
   'budgets:month': MonthBudgets
   'budgets:set': Outcome<'not-found'>
-  'reports:month': ReportData
+  'reports:month': ReportData & { possible: PossibleInReport }
   'reports:trend': TrendPoint[]
   'export:save': Outcome<
     'cancelled' | 'busy' | 'unwritable' | 'unwritable-kept'

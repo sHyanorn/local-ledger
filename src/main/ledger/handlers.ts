@@ -20,7 +20,7 @@ import {
   removeCheck,
   withBroken,
 } from './checks'
-import { categoryTrend, reportData } from './reports'
+import { categoryTrend, possibleInReport, reportData } from './reports'
 import { getSettings, updateSettings } from './settings'
 import {
   createCategory,
@@ -117,9 +117,10 @@ export function handleLedger(
     onSettings(settings)
     return settings
   })
-  handle('reports:month', ({ month, currency }) =>
-    reportData(db(), month, currency),
-  )
+  handle('reports:month', ({ month, currency }) => ({
+    ...reportData(db(), month, currency),
+    possible: possibleInReport(db(), month, currency),
+  }))
   handle('reports:trend', ({ categoryId, month, currency }) =>
     categoryTrend(db(), categoryId, month, currency),
   )

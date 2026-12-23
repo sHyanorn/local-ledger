@@ -3,6 +3,7 @@ import { formatAmount, type Currency } from '../../../shared/money'
 import { BudgetBar } from './BudgetBar'
 import { budgetFigure, budgetShare } from './budget-figures'
 import { backupReminder, formatDate, formatMonth, monthOf } from './format'
+import { PossibleTransfers } from './PossibleTransfers'
 import { categoryName, useLedger } from './store'
 import { useLoaded } from './useLoaded'
 
@@ -37,6 +38,12 @@ export function OverviewView() {
   const { value: backups } = useLoaded(() => window.ledger.backup.auto(), [])
   const reminder = backups && backupReminder(backups)
   const recent = page?.rows ?? []
+  const shown = reports.filter(
+    ({ report }) =>
+      report.currency === home ||
+      report.incomeCents !== 0 ||
+      report.spendingCents !== 0,
+  )
 
   const budgeted =
     budgets?.categories.filter((budget) => budget.budgetCents !== null) ?? []
@@ -66,29 +73,25 @@ export function OverviewView() {
             </div>
           )}
           <div className="cards">
-            {reports
-              .filter(
-                ({ report }) =>
-                  report.currency === home ||
-                  report.incomeCents !== 0 ||
-                  report.spendingCents !== 0,
-              )
-              .map(({ report }) => (
-                <div key={report.currency} className="card-group">
-                  <div className="card">
-                    <span className="muted">Income</span>
-                    <strong className="positive">
-                      {formatAmount(report.incomeCents, report.currency)}
-                    </strong>
-                  </div>
-                  <div className="card">
-                    <span className="muted">Spending</span>
-                    <strong>
-                      {formatAmount(report.spendingCents, report.currency)}
-                    </strong>
-                  </div>
+            {shown.map(({ report }) => (
+              <div key={report.currency} className="card-group">
+                <div className="card">
+                  <span className="muted">Income</span>
+                  <strong className="positive">
+                    {formatAmount(report.incomeCents, report.currency)}
+                  </strong>
                 </div>
-              ))}
+                <div className="card">
+                  <span className="muted">Spending</span>
+                  <strong>
+                    {formatAmount(report.spendingCents, report.currency)}
+                  </strong>
+                </div>
+              </div>
+            ))}
+            <PossibleTransfers
+              count={shown.reduce((n, { possible }) => n + possible.month, 0)}
+            />
           </div>
 
           {budgeted.length > 0 && (
