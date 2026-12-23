@@ -506,6 +506,16 @@ const CASES: Case[] = [
       'Amounts are read from Billing Amount; the file also has Transaction Amount and GST Amount.',
   },
   {
+    bank: 'another amount before the one named Amount',
+    lines: [
+      'Date,Description,Transaction Amount,Amount',
+      '28/05/2026,FAKE CAFE,-14.00,-12.50',
+    ],
+    rows: [['2026-05-28', -1250, 'FAKE CAFE']],
+    amounts:
+      'Amounts are read from Amount; the file also has Transaction Amount.',
+  },
+  {
     bank: 'the tax before the amount',
     lines: [
       'Date,GST Amount,Description,Amount',

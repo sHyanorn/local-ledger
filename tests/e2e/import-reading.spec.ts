@@ -201,3 +201,32 @@ ledgerTest(
     ).toBeVisible()
   },
 )
+
+ledgerTest(
+  'says which amounts it reads and which fees it does not, and leaves another currency out',
+  async ({ app, home }, testInfo) => {
+    await open(app, home, testInfo, 'abroad.csv', [
+      'Date,Description,Transaction Amount,Fee,Billing Amount',
+      '27/04/2031,Fake Abroad Hotel,"-15,000.00",3.00,-150.00',
+      '28/04/2031,Fake Abroad Cafe,-12.50,0.00,-12.50',
+      '29/04/2031,Fake Abroad Shop,-8.00,0.00,-€8.00',
+    ])
+    await expect(
+      home.getByText(
+        'Amounts are read from Billing Amount; the file also has Transaction Amount.',
+      ),
+    ).toBeVisible()
+    await expect(
+      home.getByText(
+        '1 row has a fee in the column Fee, which is not taken off.',
+      ),
+    ).toBeVisible()
+    await expect(
+      home.getByText('2 new transactions · 1 row not readable'),
+    ).toBeVisible()
+    await home.getByText('1 row not readable', { exact: true }).click()
+    await expect(
+      home.getByText('Line 4: “-€8.00” is not the account’s currency'),
+    ).toBeVisible()
+  },
+)
