@@ -94,6 +94,12 @@ export function signQuestionText(
 export const investmentsLeftOut = (n: number) =>
   `${count(n, 'investment transaction')} left out: only cash transactions are imported`
 
+/** The rows left out because the bank has not posted them, and what it says of them; null for none (D078). */
+export const notPosted = (states: readonly string[]) =>
+  states.length === 0
+    ? null
+    : `${count(states.length, 'row')} left out, not posted: ${[...new Set(states)].join(', ')}`
+
 /** How many transactions no row of the file matches, naming the account if given. */
 export const unmatchedText = (n: number, account = 'the ledger') =>
   `${count(n, 'transaction')} in ${account} ${n === 1 ? 'matches' : 'match'} no row of the file`

@@ -3,9 +3,9 @@
 // written against real exports (D024). A bank's own category column is never
 // read: the ledger's categories are the user's.
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
-import { balanceSign } from './balance'
+import { balanceSign, feeColumn, withBalances } from './balance'
 import { below, type Row } from './csv'
-import { applyMapping } from './mapping'
+import { applyMapping, posted } from './mapping'
 import {
   dateOrders,
   directionOf,
@@ -221,28 +221,25 @@ function balanceColumn(
   const data = mapping.header ? rows.slice(1) : rows
   if (data.length === 1)
     return columns.find((index) => /balance/.test(names[index] ?? '')) ?? null
-  const read = new Map(
-    applyMapping(rows, mapping, '').rows.map((row) => [row.line, row.cents]),
+  const read = applyMapping(rows, mapping, '').rows
+  const fee = feeColumn(names)
+  return (
+    columns.find(
+      (balance) => withBalances(data, read, { balance, fee }).sign !== null,
+    ) ?? null
   )
-  const moves = (column: number) =>
-    balanceSign(
-      data.map(({ line, cells }) => {
-        const cents = read.get(line)
-        return cents === undefined
-          ? null
-          : { cents, balance: parseBankAmount(cells[column] ?? '') }
-      }),
-    )
-  return columns.find((index) => moves(index) !== null) ?? null
 }
 
 /** The columns of a layout no template knows, as far as they can be told. */
-function guessLayout(rows: readonly Row[]): Layout | null {
+function guessLayout(table: readonly Row[]): Layout | null {
   const isDate = (cell: string | undefined) =>
     cell !== undefined && dateOrders([cell]).length > 0
-  const firstCells = rows[0]?.cells ?? []
+  const firstCells = table[0]?.cells ?? []
   const header = !firstCells.some(isDate) && !firstCells.some(isAmount)
   const names = header ? firstCells.map((cell) => cell.toLowerCase()) : []
+  // Rows not posted say little, unless there are no others.
+  const kept = posted(table, header).rows
+  const rows = kept.length > 1 ? kept : table
   const sample = rows.slice(header ? 1 : 0, SAMPLE + 1)
   if (sample.length === 0) return null
   const columns = Math.max(...sample.map((row) => row.cells.length))
@@ -267,12 +264,29 @@ function guessLayout(rows: readonly Row[]): Layout | null {
         !/balance/i.test(names[index] ?? '') &&
         fits(index, isAmount),
     )
-    // An account number can read as an amount too, so the names go first; a
-    // total takes in the fees beside the amount.
+    // An account number can read as an amount too, so the names go first. A
+    // total takes in what stands beside it, unless it runs from row to row.
+    const running = (total: number) =>
+      amounts.some(
+        (index) =>
+          index !== total &&
+          balanceSign(
+            sample.map(({ cells }) => ({
+              cents: parseBankAmount(cells[index] ?? '') ?? 0,
+              balance: parseBankAmount(cells[total] ?? ''),
+            })),
+          ) !== null,
+      )
+    const own = amounts.filter((index) => !/\bfees?\b/.test(names[index] ?? ''))
+    const call = (pattern: RegExp) =>
+      own.filter((index) => pattern.test(names[index] ?? ''))
     const column =
-      amounts.find((index) => /^total/.test(names[index] ?? '')) ??
-      amounts.find((index) => /amount/.test(names[index] ?? '')) ??
-      amounts[0]
+      call(/amount/).find(
+        (index) => !/foreign|original|local/.test(names[index] ?? ''),
+      ) ??
+      call(/^total/).find((index) => !running(index)) ??
+      call(/amount/)[0] ??
+      own[0]
     if (column !== undefined) amount = { kind: 'signed', column, negate: false }
   }
   if (amount === undefined) return null
@@ -292,18 +306,25 @@ function guessLayout(rows: readonly Row[]): Layout | null {
       const cell = row.cells[index] ?? ''
       return isAmount(cell) || isDate(cell) ? sum : sum + cell.trim().length
     }, 0)
-  // The columns named for it, else the one with the most text.
+  // The columns named for it, else the one with the most text; a reference
+  // stands in where these are empty.
   const texts = indexes.filter(
     (index) => !used.has(index) && textLength(index) > 0,
   )
-  const described = texts.filter((index) =>
-    /descri|narrat|payee|^name$/.test(names[index] ?? ''),
-  )
-  const description =
-    described.length > 0
-      ? described.slice(0, 3)
-      : texts.sort((a, b) => textLength(b) - textLength(a)).slice(0, 1)
-  if (description.length === 0) return null
+  const called = (pattern: RegExp) =>
+    texts.filter((index) => pattern.test(names[index] ?? ''))
+  const described = [
+    ...called(/descri|narrat|payee|^name$/),
+    ...called(/memo|details|^merchant( name)?$|counter ?party|partner name/),
+  ]
+  if (described.length === 0) {
+    const longest = texts.toSorted((a, b) => textLength(b) - textLength(a))[0]
+    if (longest === undefined) return null
+    described.push(longest)
+  }
+  const description = [
+    ...new Set([...described, ...called(/reference/)]),
+  ].slice(0, 3)
 
   const guess = layout(null, { header, date, description, amount }, rows)
   return {

@@ -20,7 +20,7 @@ A personal finance desktop app whose data stays on the local machine in a databa
 - Set a master password on first launch and save the recovery key shown; unlock on every launch after that, or set a new password with the recovery key
 - Account management: multiple bank or cash accounts
 - CSV, OFX and QFX import
-  - Built-in templates for common Australian bank formats (CommBank, NAB, ANZ, Westpac), plus a generic column-mapping wizard, which finds the columns of other layouts by their names and values (D078), below any lines above the table (D077)
+  - Built-in templates for common Australian bank formats (CommBank, NAB, ANZ, Westpac), plus a generic column-mapping wizard, which finds the columns of other layouts by their names and values (D078), below any lines above the table (D077), and leaves out rows the bank has not posted
   - OFX 1.x and 2.x statements and QFX files, one account per statement, with dates as the bank wrote them; a row in another currency than the account's is not imported (D058); of an investment statement only its cash rows (`INVBANKTRAN`), with a count of the investment transactions left out (D065)
   - Date and amount format detection, with a preview before import. When a file's dates fit two orders of day and month, and neither an earlier file of its header nor a known bank settles it, the page asks before the import (D072)
   - Money out and in by the sign of one column, by a column that says debit or credit, or by separate columns, also where one is written below zero (D074); the page says when a file it reads by the sign is all or mostly money in (D073)

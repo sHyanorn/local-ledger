@@ -74,7 +74,7 @@ On Linux, run the end-to-end tests as a non-root user under `xvfb-run`. If a ban
 - A vault made by version 0.3.0 or earlier has no recovery key until you create one in Settings.
 - **Exported files are not encrypted.** They, and the bank files you import, stay unencrypted wherever you keep them.
 - The CommBank, NAB, ANZ and Westpac layouts come from open-source parsers and their published sample files, since the banks do not document them. They have not been checked against real exports; a file the app does not recognize opens in the column wizard.
-- The CSV reader takes amounts written with a decimal point and at most a $, A$ or AUD sign. For amounts with a decimal comma, such as 12,50, tick Amounts use a decimal comma in the column wizard, which then also takes € and £; other currency signs are refused.
+- The CSV reader takes amounts written with a decimal point and at most a $, A$, AUD, € or £ sign. For amounts with a decimal comma, such as 12,50, tick Amounts use a decimal comma in the column wizard; other currency signs are refused.
 - Undoing an import keeps the transactions a later import also contained, provided that import added at least one new transaction. Imports made before version 0.2.0 kept no record of the rows they skipped as duplicates: undoing an earlier import still removes the transactions such an import also contained.
 - Budgets count one home currency; amounts in other currencies are listed, never converted.
 - There is no automatic update.

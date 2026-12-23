@@ -159,13 +159,8 @@ export function parseBankAmount(
     if (marked[2]?.toUpperCase() === 'DR') negate = !negate
   }
   // A sign may come before or after the currency: "-$5", "$-5", "AUD 5".
-  value = value.replace(
-    decimalComma
-      ? /^([+-]?)\s*(?:A?\$|AUD|€|£)\s*/i
-      : /^([+-]?)\s*(?:A?\$|AUD)\s*/i,
-    '$1',
-  )
-  if (decimalComma) value = value.replace(/\s*[€£]$/, '')
+  value = value.replace(/^([+-]?)\s*(?:A?\$|AUD|€|£)\s*/i, '$1')
+  value = value.replace(/\s*[€£]$/, '')
   // Parentheses, CR and DR already give the sign; another would contradict.
   if ((parenthesized || marked) && /^[+-]/.test(value)) return null
   const cents = parseAmount(

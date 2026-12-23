@@ -5,6 +5,7 @@ import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
 import {
   dateQuestionText,
+  notPosted,
   signQuestionText,
 } from '../../src/renderer/src/ledger/importing'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
@@ -24,6 +25,8 @@ interface Case {
   unread?: number[]
   /** The bank's balance after the last row, where the file carries one. */
   balance?: number
+  /** What the page says of the rows the bank has not posted. */
+  unposted?: string
   /** What the page asks about the dates, or says of the direction. */
   dates?: string
   direction?: string
@@ -333,11 +336,145 @@ const CASES: Case[] = [
       ['2026-05-27', 100000, 'FAKE PAY'],
     ],
   },
+  {
+    bank: 'Revolut, with fees and rows that were not posted',
+    balance: 81800,
+    unposted: '2 rows left out, not posted: reverted, pending',
+    lines: [
+      'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance',
+      'TOPUP,Current,2026-06-03 09:30:00,2026-06-03 09:30:01,Top-up by Fake Person,1000.00,0.00,GBP,COMPLETED,1000.00',
+      'CARD_PAYMENT,Current,2026-06-04 10:00:00,,Fake Hotel,-300.00,0.00,GBP,REVERTED,',
+      'ATM,Current,2026-06-04 14:03:11,2026-06-05 08:00:00,Cash at Fake Bank,-100.00,2.00,GBP,COMPLETED,898.00',
+      'CARD_PAYMENT,Current,2026-06-06 14:03:11,2026-06-07 08:00:00,Fake Shop,-80.00,0.00,GBP,COMPLETED,818.00',
+      'CARD_PAYMENT,Current,2026-06-08 14:03:11,,Fake Cafe,-12.50,0.00,GBP,PENDING,',
+    ],
+    rows: [
+      ['2026-06-03', 100000, 'Top-up by Fake Person'],
+      ['2026-06-04', -10200, 'Cash at Fake Bank'],
+      ['2026-06-06', -8000, 'Fake Shop'],
+    ],
+  },
+  {
+    bank: 'Wise, whose fees are in the amount',
+    balance: 97600,
+    lines: [
+      'TransferWise ID,Date,Amount,Currency,Description,Payment Reference,Running Balance,Exchange From,Exchange To,Exchange Rate,Payer Name,Payee Name,Payee Account Number,Merchant,Card Last Four Digits,Card Holder Full Name,Attachment,Note,Total fees',
+      'CARD-000000001,28-05-2026,-24.00,GBP,Card transaction issued by Fake Cafe,,976.00,,,,,,,Fake Cafe,0000,Fake Person,,,0.00',
+      'TRANSFER-000000002,27-05-2026,1000.00,GBP,Received money from Fake Employer,PAY,1000.00,,,,Fake Employer,,,,,,,,0.50',
+    ],
+    rows: [
+      ['2026-05-28', -2400, 'Card transaction issued by Fake Cafe'],
+      ['2026-05-27', 100000, 'Received money from Fake Employer'],
+    ],
+  },
+  {
+    bank: 'a running balance named Total',
+    balance: 98750,
+    lines: [
+      'Date,Description,Amount,Total',
+      '27/05/2026,FAKE PAY,1000.00,1000.00',
+      '28/05/2026,FAKE CAFE,-12.50,987.50',
+    ],
+    rows: [
+      ['2026-05-27', 100000, 'FAKE PAY'],
+      ['2026-05-28', -1250, 'FAKE CAFE'],
+    ],
+  },
+  {
+    bank: 'a running balance named Total beside an amount of another name',
+    balance: 98750,
+    lines: [
+      'Date,Description,Value,Total',
+      '27/05/2026,FAKE PAY,1000.00,1000.00',
+      '28/05/2026,FAKE CAFE,-12.50,987.50',
+    ],
+    rows: [
+      ['2026-05-27', 100000, 'FAKE PAY'],
+      ['2026-05-28', -1250, 'FAKE CAFE'],
+    ],
+  },
+  {
+    bank: 'a foreign amount before the account’s own',
+    lines: [
+      'Date,Description,Original Amount,Amount',
+      '28/05/2026,FAKE CAFE,-14.00,-12.50',
+    ],
+    rows: [['2026-05-28', -1250, 'FAKE CAFE']],
+  },
+  {
+    bank: 'Charles Schwab, bank account',
+    balance: 98750,
+    unposted: '1 row left out, not posted: pending',
+    lines: [
+      'Date,Status,Type,CheckNumber,Description,Withdrawal,Deposit,RunningBalance',
+      '05/29/2026,Pending,VISA,,FAKE SHOP,$8.00,,',
+      '05/28/2026,Posted,VISA,,FAKE CAFE,$12.50,,$987.50',
+      '05/27/2026,Posted,ACH,,FAKE PAY,,"$1,000.00","$1,000.00"',
+    ],
+    rows: [
+      ['2026-05-28', -1250, 'FAKE CAFE'],
+      ['2026-05-27', 100000, 'FAKE PAY'],
+    ],
+  },
+  {
+    bank: 'Nationwide (UK)',
+    balance: 97600,
+    lines: [
+      '"Account Name:","Fake FlexAccount ****00000"',
+      '"Account Balance:","£976.00"',
+      '"Available Balance:","£976.00"',
+      '',
+      '"Date","Transaction type","Description","Paid out","Paid in","Balance"',
+      '"27 May 2026","Bank credit","Fake Employer","","£1,000.00","£1,000.00"',
+      '"28 May 2026","Visa purchase","Fake Cafe","£24.00","","£976.00"',
+    ],
+    rows: [
+      ['2026-05-27', 100000, 'Fake Employer'],
+      ['2026-05-28', -2400, 'Fake Cafe'],
+    ],
+  },
+  {
+    bank: 'Barclays',
+    lines: [
+      'Number,Date,Account,Amount,Subcategory,Memo',
+      ' ,28/05/2026,00-00-00 00000000,-24.00,Debit,FAKE CAFE',
+      ' ,27/05/2026,00-00-00 00000000,1000.00,Counter Credit,FAKE PAY',
+    ],
+    rows: [
+      ['2026-05-28', -2400, 'FAKE CAFE'],
+      ['2026-05-27', 100000, 'FAKE PAY'],
+    ],
+  },
+  {
+    bank: 'Starling',
+    balance: 97600,
+    lines: [
+      'Date,Counter Party,Reference,Type,Amount (GBP),Balance (GBP),Spending Category,Notes',
+      '27/05/2026,Fake Employer,PAY,FASTER PAYMENT,1000.00,1000.00,INCOME,',
+      '28/05/2026,Fake Cafe,CAFE,CONTACTLESS,-24.00,976.00,EATING_OUT,',
+    ],
+    rows: [
+      ['2026-05-27', 100000, 'Fake Employer'],
+      ['2026-05-28', -2400, 'Fake Cafe'],
+    ],
+  },
+  {
+    bank: 'N26',
+    lines: [
+      '"Booking Date","Value Date","Partner Name","Partner Iban",Type,"Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"',
+      '2026-06-04,2026-06-04,"Fake Cafe",,Presentment,,"Main Account",-24.00,-26.00,USD,0.923',
+      '2026-06-03,2026-06-03,"Fake Employer",XX00000000000000000000,"Credit Transfer",Pay,"Main Account",1000.00,,,',
+    ],
+    rows: [
+      ['2026-06-04', -2400, 'Fake Cafe'],
+      ['2026-06-03', 100000, 'Fake Employer'],
+    ],
+  },
 ]
 
 it.each(CASES)(
   '$bank',
-  ({ lines, rows, unread = [], balance, dates, direction }) => {
+  ({ lines, rows, unread = [], balance, unposted, dates, direction }) => {
     const account = createAccount(temp.db, {
       name: 'Fake',
       type: 'bank',
@@ -370,12 +507,14 @@ it.each(CASES)(
       ]),
       unread: preview.errors.map((error) => error.line),
       balance: preview.balances[0]?.bankCents ?? null,
+      unposted: notPosted(preview.unposted),
       dates: preview.dateQuestion && dateQuestionText(preview.dateQuestion),
       direction: signQuestionText(preview, mapping, template, 'bank'),
     }).toEqual({
       rows,
       unread,
       balance: balance ?? null,
+      unposted: unposted ?? null,
       dates: dates ?? null,
       direction: direction ?? null,
     })
