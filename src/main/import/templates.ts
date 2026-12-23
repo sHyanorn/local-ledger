@@ -29,7 +29,7 @@ export interface Layout {
 const SAMPLE = 50
 
 /** Names a number of something, such as an account, a card or a receipt. */
-const NUMBER = /\b(number|no|id)\b|#/i
+const NUMBER = /\b(number|no|id|card|ref|reference)\b|#/i
 
 /**
  * Most rows pass: all but a tenth, or all but one in a short file, so a
@@ -165,7 +165,7 @@ function bankLayout(rows: readonly Row[]): Layout | null {
   // Another bank's, whose amount may stand in another column.
   const other =
     header &&
-    (NUMBER.test(first[1] ?? '') ||
+    (!/amount/i.test(first[1] ?? '') ||
       first.filter((name) => /amount/i.test(name)).length > 1)
   if (!dated || other) return null
   const mapping = {
@@ -296,10 +296,10 @@ function guessLayout(table: readonly Row[]): Layout | null {
     // Tax is a part of the amount, and a foreign one is in another currency.
     const other = call(own, /\b(tax|gst|vat)\b|foreign|original|local/)
     const main = own.filter((index) => !other.includes(index))
-    const numbers = [...call(main, NUMBER), ...call(main, /account|reference/)]
+    const numbers = [...call(main, NUMBER), ...call(main, /account/)]
     const [column] = [
-      ...call(main, /^amount$/),
       ...call(main, ACCOUNT_SIDE),
+      ...call(main, /^amount$/),
       ...call(main, /\bnet\b/),
       ...call(main, /amount/),
       ...call(main, /^total/).filter((index) => !running(index)),
