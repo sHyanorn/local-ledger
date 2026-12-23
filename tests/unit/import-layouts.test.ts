@@ -536,6 +536,27 @@ const CASES: Case[] = [
     ],
     rows: [['2026-05-28', -1250, 'FAKE CAFE']],
   },
+  ...['Card', 'Credit Card', 'Card ending', 'Reference', 'Cheque'].map(
+    (name): Case => ({
+      bank: `a number named ${name} before money out and in`,
+      lines: [
+        `Date,${name},Description,Debit,Credit`,
+        '28/05/2026,1188,FAKE CAFE,12.50,',
+        '27/05/2026,1188,FAKE SHOP,22.00,',
+        '26/05/2026,1188,FAKE PAYMENT,,80.00',
+      ],
+      rows: [
+        ['2026-05-28', -1250, 'FAKE CAFE'],
+        ['2026-05-27', -2200, 'FAKE SHOP'],
+        ['2026-05-26', 8000, 'FAKE PAYMENT'],
+      ],
+    }),
+  ),
+  {
+    bank: 'the number of a card before an amount of another name',
+    lines: ['Date,Card,Description,Value', '28/05/2026,1188,FAKE CAFE,-12.50'],
+    rows: [['2026-05-28', -1250, 'FAKE CAFE']],
+  },
   {
     bank: 'the number of a credit card before money out and in',
     lines: [

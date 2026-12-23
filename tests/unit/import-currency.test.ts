@@ -147,6 +147,43 @@ it('takes the code for that of a purchase abroad where the row has its amount to
   })
 })
 
+it.each([
+  ['Billing Amount', true],
+  ['Settlement Amount', true],
+  ['Converted Amount', true],
+  ['Amount (AUD)', false],
+  ['AUD Equivalent', false],
+])(
+  'never takes the amount abroad for one in dollars, beside %s',
+  (name, found) => {
+    expect(
+      read('AUD', [
+        `Date,Description,Amount,Currency,${name}`,
+        '15/11/2026,FAKE HOTEL TOKYO,-15000.00,JPY,-150.25',
+      ]),
+    ).toEqual(
+      found
+        ? { cents: [-15025], errors: [] }
+        : {
+            cents: [],
+            errors: ['2: “JPY” is not the account’s currency'],
+          },
+    )
+  },
+)
+
+it.each(['Original Amount', 'Foreign Amount', 'Transaction Amount'])(
+  'takes the amount in dollars beside %s',
+  (name) => {
+    expect(
+      read('AUD', [
+        `Date,Description,Amount,Currency,${name}`,
+        '15/11/2026,FAKE HOTEL TOKYO,-150.25,JPY,-15000.00',
+      ]),
+    ).toEqual({ cents: [-15025], errors: [] })
+  },
+)
+
 it('takes it for the amount’s own beside the currency of the purchase', () => {
   expect(
     read('AUD', [
@@ -174,15 +211,15 @@ it('goes by a balance that follows through rows of both codes', () => {
   expect(read('GBP', lines).cents).toEqual([])
 })
 
-it('passes over a word that is no code', () => {
-  expect(
-    read('CNY', [
-      'Date,Description,Amount,Currency',
-      '13/05/2026,Fake Noodles,-30.00,RMB',
-      '14/05/2026,Fake Hotel,-90.00,HKD',
-    ]),
-  ).toEqual({
-    cents: [-3000],
-    errors: ['3: “HKD” is not the account’s currency'],
+it('reads RMB as CNY, and passes over a word that is no code', () => {
+  const lines = [
+    'Date,Description,Amount,Currency',
+    '13/05/2026,Fake Noodles,-30.00,RMB',
+    '14/05/2026,Fake Tea,-8.00,Yuan',
+  ]
+  expect(read('CNY', lines)).toEqual({ cents: [-3000, -800], errors: [] })
+  expect(read('AUD', lines)).toEqual({
+    cents: [-800],
+    errors: ['2: “CNY” is not the account’s currency'],
   })
 })

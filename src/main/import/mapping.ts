@@ -138,7 +138,7 @@ const amountColumns = (amount: AmountColumns) =>
 
 /** Names the amount in the account's currency, beside that of a purchase in another. */
 export const ACCOUNT_SIDE =
-  /^(?=.*amount).*\b(bill(ed|ing)|settle(d|ment)|account)\b/i
+  /^(?=.*amount).*\b(bill(ed|ing)|settle(d|ment)|converted|account)\b/i
 
 const CODES = new Set(Intl.supportedValuesOf('currency'))
 
@@ -147,8 +147,8 @@ const CODES = new Set(Intl.supportedValuesOf('currency'))
  * account's; null for none (D078). It is the amount itself, by its sign, or
  * a code in a column named Currency. That column can be of a purchase
  * abroad, so its code counts for nothing where the amount's own name says it
- * is in the account's currency, where the row holds another amount than the
- * one read, or where a balance follows (`proved`) through rows of both codes.
+ * is in the account's currency, where the row holds the amount abroad too, or
+ * where a balance follows (`proved`) through rows of both codes.
  */
 export function foreignCell(
   table: readonly Row[],
@@ -167,13 +167,14 @@ export function foreignCell(
   ]
   // Beside another, such as Monzo's Local currency, it is the amount's own.
   const own = plain.length > 0 && called(/\bcurrency\b/i).length > 1
-  const others = called(/amount|foreign|original|local/i).filter(
+  // Any other amount may be the one in the account's currency.
+  const others = called(/foreign|original|local|transaction amount/i).filter(
     (index) =>
       !amounts.includes(index) &&
       !/balance|\b(fees?|tax|gst|vat|net|gross)\b/i.test(names[index] ?? ''),
   )
   const codeIn = (cells: readonly string[]) =>
-    cells[column]?.toUpperCase() ?? ''
+    cells[column]?.toUpperCase().replace('RMB', 'CNY') ?? ''
   const codes = new Set(table.map(({ cells }) => codeIn(cells)))
   const sizeIn = (cells: readonly string[], index: number) =>
     Math.abs(parseBankAmount(cells[index] ?? '', decimalComma) ?? 0)
