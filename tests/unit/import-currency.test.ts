@@ -1,0 +1,92 @@
+// Rows of a CSV file in another currency than the account's, which are
+// listed as unreadable and not taken as its money (D078).
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { ImportSession } from '../../src/main/import/session'
+import { createAccount } from '../../src/main/ledger/accounts'
+import { rowProblem } from '../../src/renderer/src/ledger/importing'
+import type { Currency } from '../../src/shared/money'
+import { tempDatabase, type TempDatabase } from '../support/temp-database'
+
+let temp: TempDatabase
+beforeEach(() => {
+  temp = tempDatabase('ledger-currency-')
+})
+afterEach(() => temp.dispose())
+
+/** The cents read into an account of the currency, and why others are not. */
+function read(currency: Currency, lines: string[]) {
+  const account = createAccount(temp.db, {
+    name: `Fake ${currency}`,
+    type: 'bank',
+    currency,
+    openingBalanceCents: 0,
+  })
+  if (!account.ok) throw new Error('no account')
+  const session = new ImportSession()
+  const opened = session.open(
+    temp.db,
+    'file.csv',
+    new TextEncoder().encode(lines.join('\n')),
+  )
+  if (!opened.ok) throw new Error(opened.reason)
+  const { id, encoding, mapping } = opened.file
+  const shown = session.preview(temp.db, {
+    id,
+    encoding,
+    mapping: mapping!,
+    targets: [{ key: '', accountId: account.id }],
+  })
+  if (!shown.ok) throw new Error(shown.reason)
+  return {
+    cents: shown.preview.rows.map((row) => row.amountCents),
+    errors: shown.preview.errors.map(
+      (error) => `${error.line}: ${rowProblem(error)}`,
+    ),
+  }
+}
+
+it('reads a marked amount only into an account of its currency', () => {
+  const lines = [
+    'Date,Description,Amount',
+    '13/05/2026,Fake Hotel,-€30.00',
+    '14/05/2026,Fake Rail,-£20.00',
+    '15/05/2026,Fake Cafe,-A$4.50',
+    '16/05/2026,Fake Shop,AUD 7.25',
+    '17/05/2026,Fake Gap,none',
+    '18/05/2026,Fake Kiosk,-$3.00',
+    '19/05/2026,Fake Bank,-2.00',
+  ]
+  const other = (line: number, value: string) =>
+    `${line}: “${value}” is not the account’s currency`
+  const gap = '6: “none” is not an amount'
+  expect(read('AUD', lines)).toEqual({
+    cents: [-450, 725, -300, -200],
+    errors: [other(2, '-€30.00'), other(3, '-£20.00'), gap],
+  })
+  expect(read('EUR', lines)).toEqual({
+    cents: [-3000, -300, -200],
+    errors: [
+      other(3, '-£20.00'),
+      other(4, '-A$4.50'),
+      other(5, 'AUD 7.25'),
+      gap,
+    ],
+  })
+})
+
+it('looks at the column of money out and that of money in', () => {
+  expect(
+    read('AUD', [
+      'Date,Description,Debit,Credit',
+      '13/05/2026,Fake Hotel,€30.00,',
+      '14/05/2026,Fake Refund,,€10.00',
+      '15/05/2026,Fake Pay,,1000.00',
+    ]),
+  ).toEqual({
+    cents: [100000],
+    errors: [
+      '2: “€30.00” is not the account’s currency',
+      '3: “€10.00” is not the account’s currency',
+    ],
+  })
+})

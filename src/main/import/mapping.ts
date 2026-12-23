@@ -2,9 +2,15 @@
 // checked here, so a row either becomes a transaction or names its problem.
 import type { AmountColumns, Mapping, RowError } from '../../shared/imports'
 import { DESCRIPTION_MAX } from '../../shared/ledger'
+import type { Currency } from '../../shared/money'
 import { cleanText } from '../clean-text'
 import { below, usualWidth, width, type Row } from './csv'
-import { directionOf, parseBankAmount, parseDate } from './values'
+import {
+  directionOf,
+  markedCurrency,
+  parseBankAmount,
+  parseDate,
+} from './values'
 
 export interface ParsedRow {
   line: number
@@ -124,6 +130,19 @@ function columnsOf(rows: readonly Row[], header: boolean): number {
 
 const amountColumns = (amount: AmountColumns) =>
   amount.kind === 'signed' ? [amount.column] : [amount.debit, amount.credit]
+
+/**
+ * The cell that says a row's amount is in another currency than the
+ * account's; null when none does.
+ */
+export const foreignCell = (
+  cells: readonly string[],
+  { amount }: Mapping,
+  currency: Currency,
+): string | null =>
+  amountColumns(amount)
+    .map((column) => cells[column] ?? '')
+    .find((text) => (markedCurrency(text) ?? currency) !== currency) ?? null
 
 /** The amount's cells and the cells the split added, as a comma-separated file wrote them. */
 function splitAmount(

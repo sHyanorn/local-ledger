@@ -692,7 +692,7 @@ ledgerTest(
     const path = testInfo.outputPath('decimal-comma.csv')
     writeFileSync(
       path,
-      '03/05/2026;-12,50;Fake Comma Bakery\n04/05/2026;1.250,00 €;Fake Comma Pay\n',
+      '03/05/2026;-12,50;Fake Comma Bakery\n04/05/2026;1.250,00;Fake Comma Pay\n',
     )
     await chooseFile(app, path)
     await home.getByRole('button', { name: 'Import…' }).click()

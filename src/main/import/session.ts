@@ -35,6 +35,7 @@ import {
 } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
+import { foreignCell } from './mapping'
 import { readOfx, readOfxRow, type OfxFile } from './ofx'
 import {
   datesOf,
@@ -138,11 +139,15 @@ function problemOf(error: unknown): FileProblem {
   throw error
 }
 
-/** The rows of a CSV file through the request's columns. */
+/**
+ * The rows of a CSV file through the request's columns. A row in another
+ * currency than its account's cannot be imported into it.
+ */
 function readCsv(
   { table: read, layout }: { table: Table; layout: Layout | null },
   mapping: Mapping,
   accountOf: (key: string) => number | null,
+  currencyOf: (accountId: number) => Currency,
 ): Read {
   const table = joinOverflow(
     below(read.rows, mapping.skip),
@@ -155,8 +160,9 @@ function readCsv(
       ? (layout?.balanceColumn ?? null)
       : mapping.balance
   const cellsByLine = new Map(table.map((row) => [row.line, row.cells]))
+  const cellsOf = (line: number) => cellsByLine.get(line) ?? []
   const keyOf = (line: number) =>
-    column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
+    column === null ? '' : cleanText(cellsOf(line)[column] ?? '')
 
   // A bank with several accounts in one file states what they hold.
   const {
@@ -175,13 +181,17 @@ function readCsv(
   rows.forEach((row, index) => {
     const accountId = accountOf(keyOf(row.line))
     if (accountId === null) return
-    incoming.push({ ...row, index, accountId })
+    const { line } = row
+    const value = foreignCell(cellsOf(line), mapping, currencyOf(accountId))
+    if (value === null) incoming.push({ ...row, index, accountId })
+    else errors.push({ line, problem: 'currency', value })
   })
+  errors.sort((a, b) => a.line - b.line)
   // An amount owed rises with money out; the ledger's balance is then below
   // zero.
   const balanceOf = (line: number) => {
     if (balanceColumn === null) return null
-    const text = cellsByLine.get(line)?.[balanceColumn] ?? ''
+    const text = cellsOf(line)[balanceColumn] ?? ''
     const balance = parseBankAmount(text, mapping.decimalComma)
     return sign === -1 && balance ? -balance : balance
   }
@@ -215,7 +225,7 @@ function readCsv(
 function readOfxRows(
   { rows, balances }: OfxFile,
   accountOf: (key: string) => number | null,
-  currencyOf: (accountId: number) => Currency | undefined,
+  currencyOf: (accountId: number) => Currency,
 ): Read {
   const incoming: Incoming[] = []
   const errors: RowError[] = []
@@ -223,7 +233,7 @@ function readOfxRows(
   for (const row of rows) {
     const accountId = accountOf(row.key)
     if (accountId === null) continue
-    const read = readOfxRow(row, currencyOf(accountId) ?? '')
+    const read = readOfxRow(row, currencyOf(accountId))
     if ('problem' in read) {
       errors.push(read)
       unreadable.add(accountId)
@@ -423,10 +433,11 @@ export class ImportSession {
 
     const accountOf = (key: string) => targets.get(key) ?? null
     const currencies = new Map(known.map(({ id, currency }) => [id, currency]))
+    const currencyOf = (id: number) => currencies.get(id)!
     const { incoming, errors, unreadable, stated, balanceSign, unposted } =
       source.kind === 'ofx'
-        ? readOfxRows(source, accountOf, (id) => currencies.get(id))
-        : readCsv(source, request.mapping, accountOf)
+        ? readOfxRows(source, accountOf, currencyOf)
+        : readCsv(source, request.mapping, accountOf, currencyOf)
     const classified = classify(db, incoming)
     const rules = listRules(db)
     // The bank's balance before the file may become the opening balance of
