@@ -35,7 +35,7 @@ import {
 } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
-import { amountChoice, foreignCell } from './mapping'
+import { amountChoice, amountColumns, foreignCell } from './mapping'
 import { readOfx, readOfxRow, type OfxFile } from './ofx'
 import {
   datesOf,
@@ -182,14 +182,20 @@ function readCsv(
   const errors = all.filter((error) => accountOf(keyOf(error.line)) !== null)
   const names = mapping.header ? (table[0]?.cells ?? []).map(cleanText) : []
   const foreign = foreignCell(names, mapping)
+  const numbers = new Set([mapping.date, ...amountColumns(mapping.amount)])
   const incoming: Incoming[] = []
   rows.forEach((row, index) => {
     const accountId = accountOf(keyOf(row.line))
     if (accountId === null) return
     const { line } = row
-    const value = foreign(cellsOf(line), currencyOf(accountId))
-    if (value === null) incoming.push({ ...row, index, accountId })
-    else errors.push({ line, problem: 'currency', value })
+    const cells = cellsOf(line)
+    const value = foreign(cells, currencyOf(accountId))
+    if (value !== null) {
+      errors.push({ line, problem: 'currency', value })
+      return
+    }
+    const texts = cells.filter((_, at) => !numbers.has(at))
+    incoming.push({ ...row, index, accountId, texts })
   })
   errors.sort((a, b) => a.line - b.line)
   const taken = incoming.map(({ line }) => ({ line, cells: cellsOf(line) }))

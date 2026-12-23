@@ -22,6 +22,8 @@ export interface ParsedRow {
   date: string
   cents: number
   description: string
+  /** The amount in the file, where a fee was taken off it (D076). */
+  beforeFee?: number
 }
 
 /** A cell that cannot be read, and why. */
@@ -133,7 +135,7 @@ function columnsOf(rows: readonly Row[], header: boolean): number {
   return usualWidth(rows.map((row) => row.cells.length)).width
 }
 
-const amountColumns = (amount: AmountColumns) =>
+export const amountColumns = (amount: AmountColumns) =>
   amount.kind === 'signed' ? [amount.column] : [amount.debit, amount.credit]
 
 /** Names the amount in the account's currency, beside that of a purchase in another. */
