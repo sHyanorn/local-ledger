@@ -537,6 +537,18 @@ const CASES: Case[] = [
     rows: [['2026-05-28', -1250, 'FAKE CAFE']],
   },
   {
+    bank: 'the number of a credit card before money out and in',
+    lines: [
+      'Date,Credit Card No,Description,Debit,Credit',
+      '28/05/2026,0001,FAKE CAFE,12.50,',
+      '27/05/2026,0001,FAKE PAYMENT,,80.00',
+    ],
+    rows: [
+      ['2026-05-28', -1250, 'FAKE CAFE'],
+      ['2026-05-27', 8000, 'FAKE PAYMENT'],
+    ],
+  },
+  {
     bank: 'an account number before a local amount',
     lines: [
       'Date,Description,Account Number,Local Amount',
