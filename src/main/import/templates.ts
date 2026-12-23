@@ -2,14 +2,9 @@
 // The banks do not publish their layouts; these follow open-source parsers
 // written against real exports (D024). A bank's own category column is never
 // read: the ledger's categories are the user's.
-import {
-  DATE_ORDERS,
-  type DateOrder,
-  type Mapping,
-  type TemplateId,
-} from '../../shared/imports'
+import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
 import type { Row } from './csv'
-import { dateOrders, parseBankAmount, parseDate } from './values'
+import { dateOrders, fittingOrders, parseBankAmount, parseDate } from './values'
 
 export interface Layout {
   /** The bank whose layout this is, or null for a guess. */
@@ -72,6 +67,15 @@ const width = (cells: readonly string[]) => {
   return end
 }
 
+/** The cells of the date column that hold something. */
+export const datesOf = (
+  rows: readonly Row[],
+  { header, date }: Pick<Mapping, 'header' | 'date'>,
+): string[] =>
+  (header ? rows.slice(1) : rows)
+    .map((row) => row.cells[date] ?? '')
+    .filter((cell) => cell.trim() !== '')
+
 /**
  * The layout, with the date order that reads the most of the file's dates.
  * When several read them all, as when no day is past the 12th, they are all
@@ -86,20 +90,8 @@ function layout(
     balanceColumn = null,
   }: Partial<Pick<Layout, 'accountColumn' | 'balanceColumn'>> = {},
 ): Layout {
-  const dates = (mapping.header ? rows.slice(1) : rows)
-    .map((row) => row.cells[mapping.date] ?? '')
-    .filter((date) => date.trim() !== '')
-  const read = DATE_ORDERS.map(
-    (order) =>
-      [
-        order,
-        dates.filter((date) => parseDate(date, order) !== null).length,
-      ] as const,
-  )
-  const most = Math.max(...read.map(([, count]) => count))
-  const fitting = read
-    .filter(([, count]) => count === most)
-    .map(([order]) => order)
+  const dates = datesOf(rows, mapping)
+  const fitting = fittingOrders(dates)
   // Orders that read every date alike, as a month name makes them, are one.
   const differ = (order: DateOrder) =>
     dates.some(
@@ -111,7 +103,7 @@ function layout(
     mapping: { ...mapping, dateOrder: best[0] ?? 'dmy' },
     accountColumn,
     balanceColumn,
-    dateOrders: most > 0 ? best : [],
+    dateOrders: best,
   }
 }
 
@@ -243,6 +235,15 @@ function guessLayout(rows: readonly Row[]): Layout | null {
     rows,
   )
 }
+
+/**
+ * The four banks write the day first. CommBank and ANZ write no header, so a
+ * file of their shape that has one may be another bank's.
+ */
+export const writesDayFirst = ({ template, mapping }: Layout): boolean =>
+  template === 'nab' ||
+  template === 'westpac' ||
+  (template !== null && !mapping.header)
 
 /** The bank layout the rows are in, else a guess, else null. */
 export function detectLayout(rows: readonly Row[]): Layout | null {

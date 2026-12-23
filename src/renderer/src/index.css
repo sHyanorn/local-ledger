@@ -843,6 +843,25 @@ select.inline:focus {
   color: var(--muted);
 }
 
+.import-question {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 6px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.import-question legend {
+  float: left;
+  padding: 0;
+}
+
+.import-question .segmented label {
+  padding-inline: 14px;
+}
+
 .import-balances {
   display: grid;
   gap: 4px;

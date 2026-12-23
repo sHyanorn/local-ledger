@@ -19,6 +19,8 @@ import { CheckedQuestion, type Question } from './CheckedQuestion'
 import { balanceText, count, formatDate } from './format'
 import {
   balancesAfter,
+  dateQuestionText,
+  dayAndMonth,
   FILE_PROBLEMS,
   investmentsLeftOut,
   rowProblem,
@@ -70,11 +72,12 @@ export function ImportView({
   const [mapping, setMapping] = useState<Mapping>(
     file.mapping ?? fallbackMapping(file.columns),
   )
-  // Opens when the columns are unknown, or the dates fit more than one order.
+  // Opens when the columns are unknown.
   const [editingColumns, setEditingColumns] = useState(
-    file.format === 'csv' &&
-      (file.mapping === null || file.dateOrders.length > 1),
+    file.format === 'csv' && file.mapping === null,
   )
+  // Whether the user chose the order of day and month, here or under Columns….
+  const [orderChosen, setOrderChosen] = useState(false)
   // The page's account is the target, unless it is archived.
   const [targets, setTargets] = useState<ImportTarget[]>(() =>
     file.groups
@@ -150,6 +153,8 @@ export function ImportView({
     () => preview?.rows.filter((row) => row.status !== 'duplicate') ?? [],
     [preview],
   )
+  const dateQuestion = preview?.dateQuestion ?? null
+  const unanswered = dateQuestion !== null && !orderChosen
   const duplicates = (preview?.rows.length ?? 0) - shown.length
   const possible = shown.filter((row) => row.status === 'possible').length
   const currencies = useMemo(
@@ -191,6 +196,11 @@ export function ImportView({
     selected.size > 0
       ? `Import ${count(selected.size, 'Transaction')}`
       : 'Import'
+
+  const changeMapping = (next: Mapping) => {
+    if (next.dateOrder !== mapping.dateOrder) setOrderChosen(true)
+    setMapping(next)
+  }
 
   const close = () => {
     void window.ledger.imports.discard(file.id)
@@ -271,7 +281,9 @@ export function ImportView({
           </button>
           <button
             type="button"
-            disabled={importing || !current || selected.size === 0}
+            disabled={
+              importing || !current || unanswered || selected.size === 0
+            }
             onClick={() =>
               leftOut.count > 0 ? setConfirming(true) : void commit()
             }
@@ -340,12 +352,34 @@ export function ImportView({
           file={file}
           mapping={mapping}
           encoding={encoding}
-          onMapping={setMapping}
+          onMapping={changeMapping}
           onEncoding={setEncoding}
         />
       )}
 
       <ErrorText message={problem} className="import-problem" />
+
+      {dateQuestion && (
+        <fieldset className="import-question">
+          <legend>{dateQuestionText(dateQuestion)}</legend>
+          <div className="segmented">
+            {dateQuestion.readings.map(({ order, date }) => (
+              <label key={order}>
+                <input
+                  type="radio"
+                  name="date-order"
+                  checked={orderChosen && mapping.dateOrder === order}
+                  onChange={() => {
+                    setOrderChosen(true)
+                    setMapping({ ...mapping, dateOrder: order })
+                  }}
+                />
+                {dayAndMonth(date)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
 
       {preview && (
         <p className="import-summary" aria-live="polite">

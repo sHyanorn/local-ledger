@@ -629,7 +629,7 @@ describe('ImportSession', () => {
     // Skipping the account leaves out the duplicate checks, which take
     // seconds for 50,000 rows on a busy machine, and not the row limit.
     const skipped = { ...request(file, everyday), targets: [] }
-    expect(session.preview(db, skipped)).toEqual({
+    expect(session.preview(db, skipped)).toMatchObject({
       ok: true,
       preview: { rows: [], errors: [], balances: [], unmatched: [] },
     })

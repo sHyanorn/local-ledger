@@ -63,8 +63,6 @@ export interface ImportFile {
   template: TemplateId | null
   /** The columns as detected, guessed or remembered; null if none could be. */
   mapping: Mapping | null
-  /** The date orders every date fits; more than one means the user chooses. */
-  dateOrders: DateOrder[]
   columns: number
   /** The first rows, to choose columns by. */
   sample: string[][]
@@ -72,6 +70,12 @@ export interface ImportFile {
   groups: { key: string; rows: number }[] | null
   /** Transactions of an OFX file's investment statements left out: only cash rows are read. */
   investments: number
+}
+
+/** A date of the file that its dates leave open, in each order they fit. */
+export interface DateQuestion {
+  text: string
+  readings: { order: DateOrder; date: string }[]
 }
 
 export interface RowError {
@@ -139,6 +143,8 @@ export interface ImportPreview {
   balances: PreviewBalance[]
   /** For the accounts the file states a balance for and whose rows all read, in date order. */
   unmatched: Unmatched[]
+  /** Set when the file's dates fit several orders and no earlier file or known bank settles it (D072). */
+  dateQuestion: DateQuestion | null
 }
 
 export interface ImportBatch {

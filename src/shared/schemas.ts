@@ -164,6 +164,15 @@ export const mapping = z.strictObject({
   decimalComma: z.boolean().optional(),
 })
 
+/**
+ * What is remembered for a file's header: the columns the user changed, the
+ * date order that its dates proved or the user chose, or both (D072).
+ */
+export const rememberedMapping = z.union([
+  mapping.partial({ dateOrder: true }),
+  mapping.pick({ dateOrder: true }),
+])
+
 /** The account for one group of a file's rows; null skips the group. */
 const importTarget = z.strictObject({
   /** The bank account the rows name, or '' for a file of one account. */
@@ -269,5 +278,6 @@ export type CategoryChange = z.infer<typeof categoryChange>
 export type TransactionCursor = z.infer<typeof transactionCursor>
 export type AmountColumns = z.infer<typeof amountColumns>
 export type Mapping = z.infer<typeof mapping>
+export type RememberedMapping = z.infer<typeof rememberedMapping>
 export type ImportTarget = z.infer<typeof importTarget>
 export type RuleFields = z.infer<typeof ruleFields>

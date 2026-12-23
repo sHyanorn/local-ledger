@@ -1,7 +1,11 @@
 // Dates and amounts as banks write them, read into the ledger's forms:
 // YYYY-MM-DD and integer cents.
 import { isIsoDate } from '../../shared/dates'
-import { DATE_ORDERS, type DateOrder } from '../../shared/imports'
+import {
+  DATE_ORDERS,
+  type DateOrder,
+  type DateQuestion,
+} from '../../shared/imports'
 import { parseAmount } from '../../shared/money'
 
 const MONTH_NAMES = [
@@ -92,6 +96,33 @@ export function dateOrders(values: readonly string[]): DateOrder[] {
   return DATE_ORDERS.filter((order) =>
     filled.every((value) => parseDate(value, order) !== null),
   )
+}
+
+/**
+ * The orders that read the most of the dates, day first first; none when no
+ * order reads any.
+ */
+export function fittingOrders(dates: readonly string[]): DateOrder[] {
+  const counts = DATE_ORDERS.map(
+    (order) => dates.filter((date) => parseDate(date, order) !== null).length,
+  )
+  const most = Math.max(...counts)
+  return most === 0 ? [] : DATE_ORDERS.filter((_, at) => counts[at] === most)
+}
+
+/** The first date that the orders fitting the dates read as different days. */
+export function dateQuestion(dates: readonly string[]): DateQuestion | null {
+  const fitting = fittingOrders(dates)
+  if (fitting.length < 2) return null
+  for (const text of dates) {
+    const readings = fitting.flatMap((order) => {
+      const date = parseDate(text, order)
+      return date === null ? [] : [{ order, date }]
+    })
+    if (readings.some(({ date }) => date !== readings[0]?.date))
+      return { text: text.trim(), readings }
+  }
+  return null
 }
 
 /**
