@@ -103,6 +103,7 @@ Changes since 0.4.1. D numbers name entries of [DECISIONS.md](https://github.com
 - [x] Linux x64 packages: a deb for Ubuntu and Debian, whose AppArmor profile lets the app start sandboxed where Ubuntu restricts user namespaces, and an AppImage for other distributions (D062, D063)
 
 ### Changed and fixed
+- [x] A CSV file whose dates fit two orders of day and month asks which is right before it can be imported, where a file of an unknown bank was read day first without a word; the order that dates prove or you choose is remembered for the next file with the same header (D072)
 - [x] In a narrow window the transaction list drops the account and then the category, where the description had no width and the amount lay outside the window (D018)
 - [x] A category set in the transaction list while a search or another account is still loading stays in the row, where the row went back to the category before until the list loaded again, though the new one was saved
 - [x] A CSV file of 50,000 rows and a header opens; the header no longer counts against the limit (D023)

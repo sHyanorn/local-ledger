@@ -1,6 +1,7 @@
 import {
   MAX_FILE_BYTES,
   type DateOrder,
+  type DateQuestion,
   type Encoding,
   type FileProblem,
   type ImportFile,
@@ -44,6 +45,20 @@ export const ENCODING_NAMES: Record<Encoding, string> = {
   'utf-16be': 'UTF-16 BE',
   'windows-1252': 'Windows (Western)',
 }
+
+const DAY_AND_MONTH = new Intl.DateTimeFormat('en-AU', {
+  day: 'numeric',
+  month: 'long',
+  timeZone: 'UTC',
+})
+
+/** "4 June". */
+export const dayAndMonth = (iso: string) =>
+  DAY_AND_MONTH.format(new Date(`${iso}T00:00:00Z`))
+
+/** "04/06/2026: 4 June or 6 April?" */
+export const dateQuestionText = ({ text, readings }: DateQuestion) =>
+  `${text}: ${readings.map(({ date }) => dayAndMonth(date)).join(' or ')}?`
 
 /** The transactions of an investment statement left out, and why. */
 export const investmentsLeftOut = (n: number) =>

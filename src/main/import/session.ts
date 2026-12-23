@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { ImportRequest } from '../../shared/api'
 import {
   SAMPLE_ROWS,
+  type DateOrder,
   type FileProblem,
   type ImportFile,
   type ImportPreview,
@@ -19,7 +20,11 @@ import { isoDate } from '../../shared/dates'
 import type { Checked } from '../../shared/ipc'
 import type { BalanceCheck } from '../../shared/ledger'
 import type { Currency } from '../../shared/money'
-import { mapping as mappingSchema } from '../../shared/schemas'
+import {
+  mapping as mappingSchema,
+  rememberedMapping,
+  type RememberedMapping,
+} from '../../shared/schemas'
 import { askFirst, balanceOn, keepCheck, matches } from '../ledger/checks'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
@@ -30,8 +35,8 @@ import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
 import { applyMapping } from './mapping'
 import { readOfx, readOfxRow, type OfxFile } from './ofx'
-import { detectLayout, type Layout } from './templates'
-import { parseBankAmount } from './values'
+import { datesOf, detectLayout, writesDayFirst, type Layout } from './templates'
+import { dateQuestion, fittingOrders, parseBankAmount } from './values'
 
 type Failure<Reason> = { ok: false; reason: Reason }
 
@@ -44,6 +49,9 @@ interface Pending {
   fileName: string
   bytes: Uint8Array
   source: Source
+  /** The date order the page opened with, and whether it needs no question. */
+  dateOrder: DateOrder
+  orderKnown: boolean
   /** The request last previewed: rows are chosen by index within it. */
   previewed: string | null
 }
@@ -74,7 +82,7 @@ const signatureOf = (table: Table) =>
     .map((cell) => cleanText(cell).toLowerCase())
     .join('\u001f')
 
-function rememberedMapping(db: Db, table: Table): Mapping | null {
+function remembered(db: Db, table: Table): RememberedMapping | null {
   const row = db
     .prepare<[string], { mapping: string }>(
       'SELECT mapping FROM import_mappings WHERE signature = ?',
@@ -82,36 +90,52 @@ function rememberedMapping(db: Db, table: Table): Mapping | null {
     .get(signatureOf(table))
   if (!row) return null
   try {
-    const parsed = mappingSchema.safeParse(JSON.parse(row.mapping))
-    return parsed.success && parsed.data.header ? parsed.data : null
+    const parsed = rememberedMapping.safeParse(JSON.parse(row.mapping))
+    return parsed.success ? parsed.data : null
   } catch {
     return null
   }
 }
 
-const sameMapping = (a: Mapping, b: Mapping) =>
-  JSON.stringify(mappingSchema.parse(a)) ===
+const sameColumns = (a: Mapping, b: Mapping) =>
+  JSON.stringify(mappingSchema.parse({ ...a, dateOrder: b.dateOrder })) ===
   JSON.stringify(mappingSchema.parse(b))
 
 /**
- * Remembers columns the user changed for a file with a header, so the next
- * file with that header opens with them; choosing the detected ones forgets.
+ * Remembers for a file with a header what the next file with that header
+ * opens with: the columns the user changed, where choosing the detected ones
+ * forgets, and the date order, if the dates prove it or it answers their
+ * question or the user changed it. Dates that read alike in every order that
+ * fits, as with month names, leave the order remembered as it was (D072).
  */
 function rememberMapping(
   db: Db,
   { table, layout }: { table: Table; layout: Layout | null },
   mapping: Mapping,
+  opened: DateOrder,
 ): void {
   if (!mapping.header) return
   const signature = signatureOf(table)
-  if (layout && sameMapping(mapping, layout.mapping)) {
+  const dates = datesOf(table.rows, mapping)
+  const fitting = fittingOrders(dates)
+  // Dates with the year first are never in question, so need no memory.
+  const proved = fitting.length === 1 && fitting[0] !== 'ymd'
+  const told =
+    proved || mapping.dateOrder !== opened || dateQuestion(dates) !== null
+  const dateOrder = told ? mapping.dateOrder : remembered(db, table)?.dateOrder
+  const { dateOrder: _, ...columns } = mapping
+  const kept = {
+    ...(!(layout && sameColumns(mapping, layout.mapping)) && columns),
+    ...(dateOrder && { dateOrder }),
+  }
+  if (Object.keys(kept).length === 0) {
     db.prepare('DELETE FROM import_mappings WHERE signature = ?').run(signature)
     return
   }
   db.prepare(
     `INSERT INTO import_mappings (signature, mapping) VALUES (?, ?)
      ON CONFLICT (signature) DO UPDATE SET mapping = excluded.mapping`,
-  ).run(signature, JSON.stringify(mapping))
+  ).run(signature, JSON.stringify(kept))
 }
 
 function problemOf(error: unknown): FileProblem {
@@ -256,7 +280,15 @@ export class ImportSession {
       return { ok: false, reason: problemOf(error) }
     }
     const id = randomUUID()
-    this.#pending = { id, fileName, bytes, source, previewed: null }
+    this.#pending = {
+      id,
+      fileName,
+      bytes,
+      source,
+      dateOrder: 'dmy',
+      orderKnown: true,
+      previewed: null,
+    }
     if (source.kind === 'ofx') {
       const { encoding, rows, investments } = source
       return {
@@ -268,7 +300,6 @@ export class ImportSession {
           encoding,
           template: null,
           mapping: null,
-          dateOrders: [],
           columns: 0,
           sample: [],
           // Rows of one account have no key (readOfx).
@@ -280,7 +311,16 @@ export class ImportSession {
       }
     }
     const { table, layout } = source
-    const mapping = rememberedMapping(db, table) ?? layout?.mapping ?? null
+    const kept = remembered(db, table)
+    const columns = kept && 'date' in kept ? kept : layout?.mapping
+    const fitting = columns ? fittingOrders(datesOf(table.rows, columns)) : []
+    // The file's own dates go before the order remembered.
+    const order = fitting.find((each) => each === kept?.dateOrder)
+    const dateOrder = order ?? fitting[0] ?? 'dmy'
+    const mapping = columns ? { ...columns, dateOrder } : null
+    this.#pending.dateOrder = dateOrder
+    this.#pending.orderKnown =
+      order !== undefined || (layout !== null && writesDayFirst(layout))
     return {
       ok: true,
       file: {
@@ -290,7 +330,6 @@ export class ImportSession {
         encoding: table.encoding,
         template: layout?.template ?? null,
         mapping,
-        dateOrders: layout?.dateOrders ?? [],
         columns: Math.max(...table.rows.map((row) => row.cells.length)),
         sample: table.rows.slice(0, SAMPLE_ROWS).map((row) => row.cells),
         groups: csvGroups(table, layout),
@@ -475,6 +514,10 @@ export class ImportSession {
         errors,
         balances,
         unmatched,
+        dateQuestion:
+          source.kind === 'ofx' || pending.orderKnown
+            ? null
+            : dateQuestion(datesOf(source.table.rows, request.mapping)),
       },
     }
   }
@@ -482,7 +525,7 @@ export class ImportSession {
   /**
    * Imports the selected rows in one transaction, never one already in the
    * ledger, with the opening balances chosen from those offered, and
-   * remembers columns the user changed for files with this header. Compares
+   * remembers columns the user changed and the date order for files with this header. Compares
    * the balance the file states at its end with the ledger's, and keeps it
    * when they match. Asks before it ends the match of a balance kept before
    * (D066), unless the balance the file states for the account on a later
@@ -596,7 +639,7 @@ export class ImportSession {
           skipMatch.run(batchId, row.match.id)
       })
       if (pending.source.kind === 'csv') {
-        rememberMapping(db, pending.source, request.mapping)
+        rememberMapping(db, pending.source, request.mapping, pending.dateOrder)
       }
       const paired = pairTransfers(db, batchId)
       // A transfer needs no category; one a rule gave on import goes.
