@@ -81,6 +81,10 @@ export function matching(
 ): { sql: string; params: unknown[] } {
   const clauses: string[] = []
   const params: unknown[] = []
+  if (filter.id !== undefined) {
+    clauses.push('t.id = ?')
+    params.push(filter.id)
+  }
   if (filter.accountId !== undefined) {
     clauses.push('t.account_id = ?')
     params.push(filter.accountId)
