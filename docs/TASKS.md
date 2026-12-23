@@ -121,6 +121,10 @@ Changes since 0.5.0. D numbers name entries of [DECISIONS.md](https://github.com
 - [x] A CSV file of any bank that states the balance after each row is compared with the ledger and can set the opening balance, as those of CommBank, NAB and Westpac are; the import page says when the balance moves against the amounts, and Columns… shows the balance column. A fee in a column of its own is taken off the amount where the balance proves it (D076)
 - [x] Lines above the table of a CSV file, such as an account's name and a period, are found and left out, where no row of such a file could be read; the import page says how many, and Columns… can change it (D077)
 - [x] In a CSV file of another bank, the amount and description columns are found by their names first, where an account number could be read as the amount; tried on made-up files in the layouts of 25 other banks and card issuers. Rows the bank gives as pending or reverted are left out and counted, and € and £ are read with a decimal point too (D078)
+- [x] The overview, the reports and a month's Excel and PDF statement say how many possible transfers still count as income and spending (D079)
+- [x] The overview of a vault with no account says to add one first, and has the button for it (D080)
+- [x] An import that finds the drive full says so, where it only said that the rows could not be imported (D081)
+- [x] The sidebar no longer scrolls sideways; a long account name is shortened and its balance stays whole
 
 ## Nice to have
 - [ ] Open an exported workbook in Excel and Numbers, which have not been tried (D030); and see the sidebar vibrancy on a real Mac (D037)
