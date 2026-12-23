@@ -198,7 +198,7 @@ const api: LedgerApi = {
     update: (fields, confirmed) =>
       invoke('schedules:update', { ...fields, confirmed }),
     delete: (id) => invoke('schedules:delete', { id }),
-    post: () => invoke('schedules:post', undefined),
+    post: (confirmed) => invoke('schedules:post', { confirmed }),
   },
 }
 

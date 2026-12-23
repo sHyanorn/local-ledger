@@ -506,3 +506,10 @@
 - With a column of currencies as well, D078 refused the rows abroad of such a file; they are now read in the account's currency
 - Limits: the columns are found before the account is chosen, so the column is read by itself only while all accounts that are not archived have one currency. With several, the page says the sentence and Columns… changes the amount. A row that an earlier version imported with the amount abroad is not found as a duplicate, as in D078
 - Alternative: choosing the column again when the account is chosen. The page would change columns the user may have set, and would remember them for the next file
+
+## D083 Scheduled transactions that wait for a yes
+- Date: 2026-12-23
+- Decision: with the computer's clock years ahead, opening the vault added every date of every schedule up to then, and said so only afterwards, `Added 120 scheduled transactions.` With the clock right again they stayed, and the schedules added nothing until that day. When the vault opens, a schedule with more than three dates due, or with one more than a year after the newest transaction in the ledger, now waits with all its dates, and a question gives their number, the first date and the last. Other schedules go on as before (D064). Add handles the dates that wait; after Cancel nothing is recorded, and the question comes back when the vault next opens
+- Saving a schedule asks nothing more, since its dialog already says how many of its dates fall on or before today. It leaves the dates of other schedules that wait
+- The number is that of the dates due, as in the dialog, so a transaction the account already has is counted in it and not added again
+- Limit: a clock a few months ahead still adds up to three dates of a monthly schedule without a question

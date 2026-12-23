@@ -144,10 +144,10 @@ export function handleLedger(
     askFirst(db(), confirmed, () => updateSchedule(db(), fields, today())),
   )
   handle('schedules:delete', ({ id }) => deleteSchedule(db(), id))
-  // Runs with nobody to ask, so it says what it changed.
-  handle('schedules:post', () => {
+  // Runs as the vault opens, so it says what it changed, and what waits.
+  handle('schedules:post', ({ confirmed }) => {
     const { result, broken } = withBroken(db(), () =>
-      postSchedules(db(), today()),
+      postSchedules(db(), today(), confirmed),
     )
     return { ...result, checks: latestOfEach(broken) }
   })

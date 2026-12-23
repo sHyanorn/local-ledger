@@ -131,7 +131,7 @@ const payloads: { [C in Refusing]: Payload<C> } = {
   'schedules:create': schedule,
   'schedules:update': { ...schedule, id: 1 },
   'schedules:delete': { id: 1 },
-  'schedules:post': undefined,
+  'schedules:post': {},
   'budgets:month': { month: '2026-05' },
   'budgets:set': { categoryId: 1, month: '2026-05', amountCents: 100 },
   'reports:month': { month: '2026-05', currency: 'AUD' },

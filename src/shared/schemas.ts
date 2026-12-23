@@ -264,6 +264,7 @@ export const schemas = {
   }),
   transferReject: z.strictObject({ outId: id, inId: id }),
   scheduleCreate: scheduleObject.extend({ confirmed }).refine(endsOnce),
+  schedulePost: z.strictObject({ confirmed }),
   scheduleUpdate: scheduleObject.extend({ id, confirmed }).refine(endsOnce),
   transactionPage: z.strictObject({
     filter: transactionFilter,

@@ -49,7 +49,7 @@ const OWN_FILE = 'changes only the file waiting to be imported'
 /** Why each other channel does not ask. */
 const DOES_NOT_ASK: Record<Exclude<Channel, (typeof ASKS)[number]>, string> = {
   'schedules:post':
-    'adds transactions when the vault opens, with nobody to ask; its notice gives the difference',
+    'adds transactions when the vault opens; its notice gives the difference',
   'accounts:create': 'a new account has no checks',
   'accounts:delete': 'refuses an account with transactions; its checks go too',
   'accounts:check': 'keeps a balance the ledger matches',
@@ -657,7 +657,7 @@ describe('schedules that add when the vault opens', () => {
       date: '2026-07-22',
       bankCents: 0,
     })
-    expect(await call('schedules:post', undefined)).toEqual({
+    expect(await call('schedules:post', {})).toEqual({
       added: 1,
       taken: 0,
       checks: [
@@ -671,7 +671,7 @@ describe('schedules that add when the vault opens', () => {
         },
       ],
     })
-    expect(await call('schedules:post', undefined)).toEqual({
+    expect(await call('schedules:post', {})).toEqual({
       added: 0,
       taken: 0,
       checks: [],

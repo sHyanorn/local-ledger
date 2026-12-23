@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { Confirm } from '../components/Dialog'
 import { DismissButton, NoticeBar } from '../components/NoticeBar'
+import type { Waiting } from '../../../shared/schedules'
 import { lastBackupText } from './format'
 import { dropImportFile } from './importing'
 import { BudgetsView } from './BudgetsView'
 import { OverviewView } from './OverviewView'
 import { ReportsView } from './ReportsView'
 import { ScheduledView } from './ScheduledView'
-import { postedText } from './scheduling'
+import { postedText, waitingText } from './scheduling'
 import { ImportView } from './ImportView'
 import { Settings } from './Settings'
 import { Sidebar } from './Sidebar'
@@ -76,16 +78,23 @@ export function Ledger() {
   // The vault has just opened: add the scheduled transactions due (D064).
   // Run twice, as React does while developing, the second call finds none,
   // so only an answer with something to say replaces the notice.
-  useEffect(() => {
-    window.ledger.schedules.post().then(
-      (posted) => {
-        const text = postedText(posted)
-        if (text) setScheduleNotice(text)
-        if (posted.added > 0) void refresh()
-      },
-      () => setScheduleNotice('The scheduled transactions could not be added.'),
-    )
-  }, [refresh, setScheduleNotice])
+  const [waiting, setWaiting] = useState<Waiting | null>(null)
+  const post = useCallback(
+    (confirmed: boolean) => {
+      window.ledger.schedules.post(confirmed).then(
+        (posted) => {
+          const text = postedText(posted)
+          if (text) setScheduleNotice(text)
+          if (posted.added > 0) void refresh()
+          setWaiting(posted.waiting ?? null)
+        },
+        () =>
+          setScheduleNotice('The scheduled transactions could not be added.'),
+      )
+    },
+    [refresh, setScheduleNotice],
+  )
+  useEffect(() => post(false), [post])
 
   const [passwordChanged, setPasswordChanged] = useState(false)
   const [recordDamaged, setRecordDamaged] = useState(false)
@@ -226,6 +235,17 @@ export function Ledger() {
           />
         </div>
       </main>
+      {waiting && (
+        <Confirm
+          {...waitingText(waiting)}
+          action="Add"
+          onConfirm={() => {
+            setWaiting(null)
+            post(true)
+          }}
+          onCancel={() => setWaiting(null)}
+        />
+      )}
       {dragging && (
         <div className="drop-target" aria-hidden="true">
           <p>Drop a bank file to import it</p>
