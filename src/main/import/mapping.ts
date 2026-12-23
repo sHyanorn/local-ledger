@@ -140,6 +140,18 @@ const amountColumns = (amount: AmountColumns) =>
 export const ACCOUNT_SIDE =
   /^(?=.*amount).*\b(bill(ed|ing)|settle(d|ment)|converted|account)\b/i
 
+/**
+ * Whether the name gives the amounts of a column in this currency, as "AUD
+ * Equivalent" and "Amount (AUD)" do (D082).
+ */
+export const inCurrency = (name: string, currency: Currency): boolean =>
+  (new RegExp(`\\(${currency}\\)`, 'i').test(name) ||
+    new RegExp(
+      `^(?=.*\\b${currency}\\b).*\\b(equiv(alent)?|amount|value|converted)\\b`,
+      'i',
+    ).test(name)) &&
+  !/balance|\b(fees?|tax|gst|vat)\b|foreign|original|local/i.test(name)
+
 const CODES = new Set(Intl.supportedValuesOf('currency'))
 
 /**
@@ -203,21 +215,25 @@ export function foreignCell(
 }
 
 /**
- * The column read as the amount and the others named as one that hold
- * another in some row; null when there are none.
+ * The column read as the amount and the others named as one, or as in the
+ * account's currency, that hold another in some row; null when there are none.
  */
 export function amountChoice(
   names: readonly string[],
   rows: readonly Row[],
   { amount, decimalComma }: Mapping,
+  currency: Currency | null,
 ): ImportPreview['amounts'] {
   if (amount.kind === 'split') return null
+  const read = names[amount.column] ?? ''
+  const unsaid = currency !== null && !inCurrency(read, currency)
   const amountIn = ({ cells }: Row, column: number) =>
     parseBankAmount(cells[column] ?? '', decimalComma)
   const others = names.filter(
     (name, index) =>
       index !== amount.column &&
-      /amount|\bnet\b/i.test(name) &&
+      (/amount|\bnet\b/i.test(name) ||
+        (unsaid && inCurrency(name, currency))) &&
       !/balance|\bfees?\b/i.test(name) &&
       rows.some((row) => {
         const other = amountIn(row, index)
@@ -228,7 +244,7 @@ export function amountChoice(
         )
       }),
   )
-  return others.length > 0 ? { read: names[amount.column] ?? '', others } : null
+  return others.length > 0 ? { read, others } : null
 }
 
 /** The amount's cells and the cells the split added, as a comma-separated file wrote them. */

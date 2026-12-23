@@ -3,7 +3,10 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
-import { rowProblem } from '../../src/renderer/src/ledger/importing'
+import {
+  amountsText,
+  rowProblem,
+} from '../../src/renderer/src/ledger/importing'
 import type { Currency } from '../../src/shared/money'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
@@ -13,8 +16,8 @@ beforeEach(() => {
 })
 afterEach(() => temp.dispose())
 
-/** The cents read into an account of the currency, and why others are not. */
-function read(currency: Currency, lines: string[]) {
+/** The cents read into an account of the currency, why others are not, and which amounts these are. */
+function reads(currency: Currency, lines: string[]) {
   const account = createAccount(temp.db, {
     name: `Fake ${currency}`,
     type: 'bank',
@@ -37,12 +40,20 @@ function read(currency: Currency, lines: string[]) {
     targets: [{ key: '', accountId: account.id }],
   })
   if (!shown.ok) throw new Error(shown.reason)
+  const { amounts } = shown.preview
   return {
+    says: amounts && amountsText(amounts),
     cents: shown.preview.rows.map((row) => row.amountCents),
     errors: shown.preview.errors.map(
       (error) => `${error.line}: ${rowProblem(error)}`,
     ),
   }
+}
+
+/** The same without which amounts these are. */
+const read = (currency: Currency, lines: string[]) => {
+  const { cents, errors } = reads(currency, lines)
+  return { cents, errors }
 }
 
 it('reads a marked amount only into an account of its currency', () => {
@@ -151,8 +162,10 @@ it.each([
   ['Billing Amount', true],
   ['Settlement Amount', true],
   ['Converted Amount', true],
-  ['Amount (AUD)', false],
-  ['AUD Equivalent', false],
+  ['Amount (AUD)', true],
+  ['AUD Equivalent', true],
+  ['Fee (AUD)', false],
+  ['Payment', false],
 ])(
   'never takes the amount abroad for one in dollars, beside %s',
   (name, found) => {
@@ -163,7 +176,10 @@ it.each([
       ]),
     ).toEqual(
       found
-        ? { cents: [-15025], errors: [] }
+        ? {
+            cents: [-15025],
+            errors: [],
+          }
         : {
             cents: [],
             errors: ['2: “JPY” is not the account’s currency'],
@@ -222,4 +238,83 @@ it('reads RMB as CNY, and passes over a word that is no code', () => {
     cents: [-800],
     errors: ['2: “CNY” is not the account’s currency'],
   })
+})
+
+const abroad = (name: string, second: string) => [
+  `Date,Description,Amount,${name}`,
+  '15/11/2026,FAKE HOTEL TOKYO,-15000.00,-150.25',
+  `16/11/2026,FAKE NOODLES TOKYO,-900.00,${second}`,
+  '17/11/2026,FAKE REFUND TOKYO,2000.00,20.10',
+]
+
+it.each(['AUD Equivalent', 'Equivalent in AUD', 'Amount (AUD)', '(aud)'])(
+  'reads the amount named in the account’s currency where every row has it: %s',
+  (name) => {
+    expect(reads('AUD', abroad(name, '-9.02'))).toEqual({
+      says: `Amounts are read from ${name}; the file also has Amount.`,
+      cents: [-15025, -902, 2010],
+      errors: [],
+    })
+  },
+)
+
+it.each([
+  ['has none', ''],
+  ['has a zero', '0.00'],
+  ['has it without the sign', '9.02'],
+])(
+  'says that there is an amount in the account’s currency where a row %s',
+  (_, second) => {
+    expect(reads('AUD', abroad('AUD Equivalent', second))).toEqual({
+      says: 'Amounts are read from Amount; the file also has AUD Equivalent.',
+      cents: [-1500000, -90000, 200000],
+      errors: [],
+    })
+  },
+)
+
+it('goes by the account’s currency, which an account of another leaves open', () => {
+  const lines = abroad('AUD Equivalent', '-9.02')
+  const cents = [-1500000, -90000, 200000]
+  // A column in another currency says nothing of the account's.
+  expect(reads('USD', lines)).toEqual({ says: null, cents, errors: [] })
+  expect(reads('AUD', lines)).toEqual({
+    says: 'Amounts are read from Amount; the file also has AUD Equivalent.',
+    cents,
+    errors: [],
+  })
+})
+
+it('finds it in the columns of a file like CommBank’s', () => {
+  expect(
+    reads('AUD', [
+      'Date,Amount,Description,AUD Equivalent',
+      '15/11/2026,-15000.00,FAKE HOTEL TOKYO,-150.25',
+      '16/11/2026,-4.50,FAKE CAFE,-4.50',
+    ]),
+  ).toEqual({
+    says: 'Amounts are read from AUD Equivalent; the file also has Amount.',
+    cents: [-15025, -450],
+    errors: [],
+  })
+})
+
+it('keeps the amount that a balance follows', () => {
+  expect(
+    reads('AUD', [
+      'Date,Description,Amount,AUD Equivalent,Balance',
+      '15/11/2026,FAKE PAY,1000.00,1500.00,1000.00',
+      '16/11/2026,FAKE HOTEL,-150.00,-225.00,850.00',
+    ]),
+  ).toEqual({ says: null, cents: [100000, -15000], errors: [] })
+})
+
+it('takes no other amount for that in the account’s currency, as in Up’s file', () => {
+  expect(
+    reads('AUD', [
+      'Date,Payee,Subtotal (AUD),Fee (AUD),Round Up (AUD),Total (AUD)',
+      '15/11/2026,Fake Cafe,-4.50,0.00,-0.50,-5.00',
+      '16/11/2026,Fake Shop,-7.00,-1.00,0.00,-8.00',
+    ]),
+  ).toEqual({ says: null, cents: [-500, -800], errors: [] })
 })
