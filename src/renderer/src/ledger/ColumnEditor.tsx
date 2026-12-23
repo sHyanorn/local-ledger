@@ -138,19 +138,48 @@ export function ColumnEditor({
             {columnSelect('Amount', amount.column, (column) =>
               onMapping({ ...mapping, amount: { ...amount, column } }),
             )}
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={amount.negate}
-                onChange={(event) =>
+            <label>
+              Debit or credit
+              <select
+                value={amount.direction ?? ''}
+                onChange={(event) => {
+                  const { direction: _none, ...rest } = amount
                   onMapping({
                     ...mapping,
-                    amount: { ...amount, negate: event.target.checked },
+                    amount:
+                      event.target.value === ''
+                        ? rest
+                        : {
+                            ...rest,
+                            negate: false,
+                            direction: Number(event.target.value),
+                          },
                   })
-                }
-              />
-              Money out is positive
+                }}
+              >
+                <option value="">By the sign</option>
+                {columns.map((index) => (
+                  <option key={index} value={index}>
+                    {label(index)}
+                  </option>
+                ))}
+              </select>
             </label>
+            {amount.direction === undefined && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={amount.negate}
+                  onChange={(event) =>
+                    onMapping({
+                      ...mapping,
+                      amount: { ...amount, negate: event.target.checked },
+                    })
+                  }
+                />
+                Money out is positive
+              </label>
+            )}
           </>
         ) : (
           <>

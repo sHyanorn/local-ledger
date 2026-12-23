@@ -23,6 +23,7 @@ import {
   dayAndMonth,
   FILE_PROBLEMS,
   investmentsLeftOut,
+  moneyInText,
   rowProblem,
   TEMPLATE_NAMES,
   unmatchedAfter,
@@ -153,6 +154,10 @@ export function ImportView({
     () => preview?.rows.filter((row) => row.status !== 'duplicate') ?? [],
     [preview],
   )
+  const moneyIn =
+    preview && file.format === 'csv'
+      ? moneyInText(preview, mapping, file.template)
+      : null
   const dateQuestion = preview?.dateQuestion ?? null
   const unanswered = dateQuestion !== null && !orderChosen
   const duplicates = (preview?.rows.length ?? 0) - shown.length
@@ -395,6 +400,8 @@ export function ImportView({
             .join(' · ')}
         </p>
       )}
+
+      {moneyIn && <p className="import-summary">{moneyIn}</p>}
 
       {file.investments > 0 && (
         <p className="import-summary">{investmentsLeftOut(file.investments)}</p>

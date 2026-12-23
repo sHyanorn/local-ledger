@@ -125,6 +125,16 @@ export function dateQuestion(dates: readonly string[]): DateQuestion | null {
   return null
 }
 
+const OUT_WORDS = /^(debits?|dr|withdrawals?|(money|paid) out|out)$/
+const IN_WORDS = /^(credits?|cr|deposits?|(money|paid) in|in)$/
+
+/** Whether the cell is a word for money out or for money in; null for any other. */
+export function directionOf(text = ''): 'out' | 'in' | null {
+  const word = text.trim().toLowerCase()
+  if (OUT_WORDS.test(word)) return 'out'
+  return IN_WORDS.test(word) ? 'in' : null
+}
+
 /**
  * Cents from an amount as a bank writes it: "-15.26", "+2,000.00", "$5",
  * "(12.50)", "12.50 CR", with a Unicode minus; with a decimal comma,

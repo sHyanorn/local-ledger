@@ -57,3 +57,40 @@ ledgerTest(
     await expect(importButton(home)).toBeEnabled()
   },
 )
+
+ledgerTest(
+  'takes money out from a column that says debit or credit, and lets the user drop it',
+  async ({ app, home }, testInfo) => {
+    await open(app, home, testInfo, 'typed.csv', [
+      'Date,Description,Type,Amount',
+      '13/04/2031,Fake Typed Cafe,Debit,12.50',
+      '14/04/2031,Fake Typed Rent,Debit,900.00',
+      '15/04/2031,Fake Typed Pay,Credit,2000.00',
+    ])
+    const table = home.getByRole('table', { name: 'Rows to import' })
+    await expect(table).toContainText('-$12.50')
+    await expect(table).toContainText('-$900.00')
+    await home.getByRole('button', { name: 'Columns…' }).click()
+    const direction = home.getByLabel('Debit or credit')
+    await expect(direction).toHaveValue('2')
+    await expect(home.getByLabel('Money out is positive')).toHaveCount(0)
+    const line = home.getByText(
+      'Every row is money in. If that is wrong, tick Money out is positive under Columns…',
+    )
+    await expect(line).toHaveCount(0)
+
+    await direction.selectOption('By the sign')
+    await expect(line).toBeVisible()
+    await expect(table).not.toContainText('-$')
+    await home.getByLabel('Money out is positive').check()
+    await expect(line).toHaveCount(0)
+    await expect(table).toContainText('-$2,000.00')
+
+    await direction.selectOption('3 · Type')
+    await expect(table).toContainText('-$12.50')
+    await importButton(home).click()
+    await expect(home.getByText('Imported 3 transactions.')).toBeVisible()
+    await home.getByRole('searchbox', { name: 'Search' }).fill('Fake Typed')
+    await expect(home.getByText('$1,087.50')).toBeVisible()
+  },
+)
