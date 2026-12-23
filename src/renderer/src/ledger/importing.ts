@@ -64,23 +64,23 @@ export const dateQuestionText = ({ text, readings }: DateQuestion) =>
 /**
  * Says that the rows of an amount column that is read by its sign are all
  * money in, or for a bank the app does not know mostly money in, as a card's
- * statement that writes purchases positive is; null otherwise (D073).
+ * statement that writes purchases positive is; null otherwise (D073). With
+ * Money out is positive ticked, the same rows are money out.
  */
 export function moneyInText(
   { rows }: ImportPreview,
   { amount }: Mapping,
   template: TemplateId | null,
 ): string | null {
-  if (amount.kind === 'split' || amount.negate) return null
-  if (amount.direction !== undefined) return null
-  const moneyIn = rows.filter((row) => row.amountCents > 0).length
-  const moneyOut = rows.filter((row) => row.amountCents < 0).length
-  if (moneyIn <= moneyOut || (template !== null && moneyOut > 0)) return null
-  const rowsIn =
-    moneyOut === 0
-      ? 'Every row is money in.'
-      : `${moneyIn.toLocaleString('en-AU')} of ${count(rows.length, 'row')} are money in.`
-  return `${rowsIn} If that is wrong, tick Money out is positive under Columns…`
+  if (amount.kind === 'split' || amount.direction !== undefined) return null
+  const up = rows.filter((row) => row.amountCents > 0).length
+  const down = rows.filter((row) => row.amountCents < 0).length
+  const [most, others] = amount.negate ? [down, up] : [up, down]
+  if (most <= others || (template !== null && others > 0)) return null
+  const side = amount.negate ? 'money out' : 'money in'
+  return others === 0
+    ? `Every row is ${side}.`
+    : `${most.toLocaleString('en-AU')} of ${count(rows.length, 'row')} are ${side}.`
 }
 
 /** The transactions of an investment statement left out, and why. */

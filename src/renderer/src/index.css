@@ -867,6 +867,7 @@ select.inline:focus {
   gap: 4px;
 }
 
+.import-question .check,
 .import-balances .check {
   display: flex;
   align-items: center;

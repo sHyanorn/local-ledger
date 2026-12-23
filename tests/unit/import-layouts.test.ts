@@ -30,10 +30,8 @@ interface Case {
   direction?: string
 }
 
-const every =
-  'Every row is money in. If that is wrong, tick Money out is positive under Columns…'
-const most = (n: number, of: number) =>
-  `${n} of ${of} rows are money in. If that is wrong, tick Money out is positive under Columns…`
+const every = 'Every row is money in.'
+const most = (n: number, of: number) => `${n} of ${of} rows are money in.`
 
 const CASES: Case[] = [
   {
