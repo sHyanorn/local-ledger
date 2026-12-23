@@ -22,6 +22,7 @@ import {
   balancesAfter,
   dateQuestionText,
   dayAndMonth,
+  feesText,
   FILE_PROBLEMS,
   investmentsLeftOut,
   leftUnread,
@@ -441,6 +442,10 @@ export function ImportView({
       )}
 
       {unposted && <p className="import-summary">{unposted}</p>}
+
+      {preview?.fees && (
+        <p className="import-summary">{feesText(preview.fees)}</p>
+      )}
 
       {file.investments > 0 && (
         <p className="import-summary">{investmentsLeftOut(file.investments)}</p>

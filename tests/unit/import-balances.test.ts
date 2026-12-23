@@ -6,6 +6,7 @@ import { balanceSign } from '../../src/main/import/balance'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
 import {
+  feesText,
   notPosted,
   signQuestionText,
 } from '../../src/renderer/src/ledger/importing'
@@ -56,6 +57,7 @@ function read(
     openingCents,
     cents: preview.rows.map((row) => row.amountCents),
     unposted: notPosted(preview.unposted),
+    fees: preview.fees && feesText(preview.fees),
     says: signQuestionText(preview, mapping, null, type),
   }
 }
@@ -158,6 +160,70 @@ describe('a balance that moves against the amounts', () => {
       openingCents: -10000,
       says: '2 of 3 rows are money out.',
     })
+  })
+})
+
+describe('a fee in a column of its own', () => {
+  const charged = (...rows: string[]) =>
+    ['Date,Description,Amount,Fee,Balance', ...rows].map((row, at) =>
+      at === 0 ? row : `${String(at + 12)}/05/2026,Fake Row ${at},${row}`,
+    )
+
+  it.each(['2.00', '-2.00'])(
+    'is taken off by its size where the balance proves it: %s',
+    (fee) => {
+      expect(
+        read(
+          charged(
+            '-50.00,0.00,950.00',
+            `-100.00,${fee},848.00`,
+            '-80.00,0.00,768.00',
+          ),
+        ),
+      ).toMatchObject({
+        cents: [-5000, -10200, -8000],
+        bankCents: 76800,
+        fees: null,
+      })
+    },
+  )
+
+  it('is named where no balance proves it', () => {
+    // The balance breaks in one place.
+    expect(
+      read(
+        charged(
+          '-50.00,1.00,949.00',
+          '-100.00,-2.00,847.00',
+          '-80.00,3.00,700.00',
+        ),
+      ),
+    ).toMatchObject({
+      cents: [-5000, -10000, -8000],
+      fees: '3 rows have a fee in the column Fee, which is not taken off.',
+    })
+    temp.db.exec('DELETE FROM accounts')
+    const one = '1 row has a fee in the column Fee, which is not taken off.'
+    expect(read(charged('-50.00,1.00,', '-80.00,0.00,')).fees).toBe(one)
+    temp.db.exec('DELETE FROM accounts')
+    // No balance stands before the earliest row.
+    expect(
+      read(charged('-50.00,1.00,949.00', '-80.00,0.00,869.00')),
+    ).toMatchObject({ cents: [-5000, -8000], sign: 1, fees: one })
+  })
+
+  it.each([
+    ['none is charged', charged('-50.00,0.00,', '-80.00,,')],
+    [
+      'the amount is net of it',
+      ['Date,Description,Fee,Net', '13/05/2026,Fake Buyer,-3.20,96.80'],
+    ],
+    [
+      'the amounts have it in them already',
+      charged('-52.00,2.00,948.00', '-101.00,1.00,847.00'),
+    ],
+  ])('is not named where %s', (_, lines) => {
+    expect(read(lines).fees).toBeNull()
   })
 })
 
