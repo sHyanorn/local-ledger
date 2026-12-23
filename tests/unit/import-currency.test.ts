@@ -116,3 +116,73 @@ it.each(['Billing Amount', 'Amount in account currency', 'Total (AUD)'])(
     ).toEqual({ cents: [-4910, -450], errors: [] })
   },
 )
+
+it.each(['Currency', 'Ccy', 'Currency Code', 'Transaction Currency'])(
+  'takes the code for that of the amount where the row has no other: %s',
+  (name) => {
+    expect(
+      read('AUD', [
+        `Date,Description,Transaction Amount,${name}`,
+        '13/05/2026,Fake Hotel,"-15,000.00",JPY',
+        '14/05/2026,Fake Cafe,-4.50,AUD',
+      ]),
+    ).toEqual({
+      cents: [-450],
+      errors: ['2: “JPY” is not the account’s currency'],
+    })
+  },
+)
+
+it('takes the code for that of a purchase abroad where the row has its amount too', () => {
+  expect(
+    read('AUD', [
+      'Date,Description,Amount,Original Amount,GST Amount,Currency',
+      '15/11/2026,FAKE STORE US,-46.10,-30.00,0.00,USD',
+      '16/11/2026,FAKE STORE UK,-8.00,8.00,-0.73,GBP',
+    ]),
+  ).toEqual({
+    cents: [-4610],
+    // The same amount twice, so nothing was changed into dollars.
+    errors: ['3: “GBP” is not the account’s currency'],
+  })
+})
+
+it('takes it for the amount’s own beside the currency of the purchase', () => {
+  expect(
+    read('AUD', [
+      'Date,Description,Amount,Currency,Local amount,Local currency',
+      '13/05/2026,Fake Hotel,-12.50,GBP,-14.90,EUR',
+    ]),
+  ).toEqual({
+    cents: [],
+    errors: ['2: “GBP” is not the account’s currency'],
+  })
+})
+
+it('goes by a balance that follows through rows of both codes', () => {
+  const lines = [
+    'Date,Description,Amount,Currency,Balance',
+    '13/05/2026,Fake Pay,1000.00,AUD,1000.00',
+    '14/05/2026,Fake Store US,-46.10,USD,953.90',
+    '15/05/2026,Fake Cafe,-4.50,AUD,949.40',
+  ]
+  expect(read('AUD', lines)).toEqual({
+    cents: [100000, -4610, -450],
+    errors: [],
+  })
+  // A balance in another currency follows as well when every row is in it.
+  expect(read('GBP', lines).cents).toEqual([])
+})
+
+it('passes over a word that is no code', () => {
+  expect(
+    read('CNY', [
+      'Date,Description,Amount,Currency',
+      '13/05/2026,Fake Noodles,-30.00,RMB',
+      '14/05/2026,Fake Hotel,-90.00,HKD',
+    ]),
+  ).toEqual({
+    cents: [-3000],
+    errors: ['3: “HKD” is not the account’s currency'],
+  })
+})
