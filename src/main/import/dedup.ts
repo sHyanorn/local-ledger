@@ -35,8 +35,8 @@ import type { Db } from '../vault/database'
 
 /** Days apart that a reworded or hand-entered transaction may be. */
 const MATCH_DAYS = 4
-/** Unclaimed candidates considered for each incoming row, nearest first. */
-const NEAREST = 10
+/** Unclaimed candidates of one distance considered for each incoming row. */
+const NEAREST = 5
 /** Marks the fingerprint of a row with a FITID. */
 const FITID = 'fitid:'
 
@@ -148,29 +148,25 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
   )
   for (const id of taken) take.run(id)
 
-  // Each new row, in file order, takes the best of its nearest unclaimed
-  // candidates and claims it. Looking at a few each keeps
-  // many alike rows on alike days from comparing every one with every other,
-  // and claiming as it goes means no row runs short of candidates.
-  const near = db.prepare<
-    [number, number, string, string, number, string, number],
-    {
-      id: number
-      date: string
-      amountCents: number
-      description: string
-      imported: number
-    }
-  >(
-    `SELECT id, date, amount_cents AS amountCents, description,
-       hash IS NOT NULL AND substr(hash, 1, 6) <> '${FITID}' AS imported
-     FROM transactions
-     WHERE account_id = ? AND amount_cents = ? AND date BETWEEN ? AND ?
-       AND id NOT IN (SELECT id FROM temp.dedup_taken)
-       AND (? = 0 OR hash IS NULL OR substr(hash, 1, 6) <> '${FITID}')
-     ORDER BY abs(julianday(date) - julianday(?)), id
-     LIMIT ${NEAREST} OFFSET ?`,
-  )
+  // The nearest pairs are claimed first over the whole file (D075): a row
+  // never takes a transaction that answers better for another row, whatever
+  // the order of the file. Rows alike in every way are interchangeable.
+  const waiting = rows
+    .map((row, position) => ({
+      row,
+      entry: result[position]!,
+      key: [row.date, matchKey(row.description), row.fitid ?? ''].join(
+        '\u001f',
+      ),
+    }))
+    .filter(({ entry }) => entry.status === 'new')
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  const claim = (entry: Classified, match: ExistingMatch) => {
+    take.run(match.id)
+    entry.status = 'possible'
+    entry.match = match
+  }
+
   const sameFitid = db.prepare<[number, string, string, number], ExistingMatch>(
     `SELECT id, date, amount_cents AS amountCents, description
      FROM transactions
@@ -179,31 +175,63 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
      ORDER BY abs(julianday(date) - julianday(?)), abs(amount_cents - ?), id
      LIMIT 1`,
   )
-  rows.forEach((row, position) => {
-    const entry = result[position]
-    if (entry?.status !== 'new') return
-    const held = row.fitid
+  const byFitid = (row: IncomingRow) =>
+    row.fitid
       ? sameFitid.get(row.accountId, row.fitid, row.date, row.cents)
       : undefined
-    if (held) {
-      take.run(held.id)
-      entry.status = 'possible'
-      entry.match = held
-      return
-    }
+  const daysApart = (match: ExistingMatch, row: IncomingRow) =>
+    Math.abs(dayNumber(match.date) - dayNumber(row.date))
+  waiting
+    .flatMap(({ row, entry }) => {
+      const match = byFitid(row)
+      if (!match) return []
+      const off = Math.abs(match.amountCents - row.cents)
+      return [{ row, entry, days: daysApart(match, row), off }]
+    })
+    .sort((a, b) => a.days - b.days || a.off - b.off)
+    .forEach(({ row, entry }) => {
+      const match = byFitid(row)
+      if (match) claim(entry, match)
+    })
+
+  // Any other row goes by amount and date: first those with a transaction of
+  // the same day, then a day away, and so on; among them first those worded
+  // alike, then those that share a word. Each looks at a few unclaimed
+  // candidates, which keeps many alike rows on alike days from comparing
+  // every one with every other, and claiming as it goes means no row runs
+  // short of candidates.
+  const CANDIDATE = `FROM transactions
+     WHERE account_id = ? AND amount_cents = ?
+       AND id NOT IN (SELECT id FROM temp.dedup_taken)
+       AND (? = 0 OR hash IS NULL OR substr(hash, 1, 6) <> '${FITID}')`
+  const distances = db
+    .prepare<[string, number, number, number, string, string], number>(
+      `SELECT DISTINCT CAST(abs(julianday(date) - julianday(?)) AS INTEGER)
+       ${CANDIDATE} AND date BETWEEN ? AND ?`,
+    )
+    .pluck()
+  const near = db.prepare<
+    [number, number, number, string, string, number],
+    ExistingMatch & { imported: number }
+  >(
+    `SELECT id, date, amount_cents AS amountCents, description,
+       hash IS NOT NULL AND substr(hash, 1, 6) <> '${FITID}' AS imported
+     ${CANDIDATE} AND date IN (?, ?)
+     ORDER BY id LIMIT ${NEAREST} OFFSET ?`,
+  )
+  /** The most alike of a row's first few candidates this many days away. */
+  const mostAlike = (row: IncomingRow, days: number) => {
     const payee = wordsOf(row.description)
-    let best: { match: ExistingMatch; days: number; alike: number } | null =
-      null
+    let best: { match: ExistingMatch; alike: number } | null = null
     let considered = 0
     // Imported rows of other payees are passed over, a page at a time.
     for (let offset = 0; considered < NEAREST; offset += NEAREST) {
       const page = near.all(
         row.accountId,
         row.cents,
-        shiftDate(row.date, -MATCH_DAYS),
-        shiftDate(row.date, MATCH_DAYS),
         row.fitid ? 1 : 0,
-        row.date,
+        shiftDate(row.date, -days),
+        shiftDate(row.date, days),
         offset,
       )
       for (const { imported, ...match } of page) {
@@ -211,23 +239,37 @@ export function classify(db: Db, rows: readonly IncomingRow[]): Classified[] {
         const other = wordsOf(match.description)
         if (imported && !row.fitid && !within(other, payee)) continue
         considered++
-        const days = Math.abs(dayNumber(match.date) - dayNumber(row.date))
         const alike = similarity(other, payee)
-        // Nearest date first, then the most alike; the query gives ties by id.
-        if (
-          !best ||
-          days < best.days ||
-          (days === best.days && alike > best.alike)
-        ) {
-          best = { match, days, alike }
-        }
+        if (!best || alike > best.alike) best = { match, alike }
       }
       if (page.length < NEAREST) break
     }
-    if (!best) return
-    take.run(best.match.id)
-    entry.status = 'possible'
-    entry.match = best.match
+    return best
+  }
+  const reach = waiting.flatMap(({ row, entry }) => {
+    if (entry.status !== 'new') return []
+    const days = distances.all(
+      row.date,
+      row.accountId,
+      row.cents,
+      row.fitid ? 1 : 0,
+      shiftDate(row.date, -MATCH_DAYS),
+      shiftDate(row.date, MATCH_DAYS),
+    )
+    return days.length > 0 ? [{ row, entry, days: new Set(days) }] : []
   })
+  for (let days = 0; days <= MATCH_DAYS; days++) {
+    for (const enough of [
+      (alike: number) => alike === 1,
+      (alike: number) => alike > 0,
+      () => true,
+    ]) {
+      for (const { row, entry, days: found } of reach) {
+        if (entry.status !== 'new' || !found.has(days)) continue
+        const best = mostAlike(row, days)
+        if (best && enough(best.alike)) claim(entry, best.match)
+      }
+    }
+  }
   return result
 }

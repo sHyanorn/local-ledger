@@ -490,9 +490,9 @@ describe('duplicates by FITID', () => {
   )
 
   it.each([
-    ['one row matches it exactly', '20260501', 'duplicate'],
-    ['both rows have another date', '20260503', 'possible'],
-  ])('gives a held FITID to one row of a file when %s', (_, posted, first) => {
+    ['one row matches it exactly', '20260501', ['duplicate', 'new']],
+    ['the other row is nearer', '20260503', ['new', 'possible']],
+  ])('gives a held FITID to one row of a file when %s', (_, posted, given) => {
     const everyday = account('Fake Everyday')
     importAsProposed(bytes(statement([row('20260501', '-40.00', 'SAME')])), {
       '': everyday,
@@ -503,7 +503,7 @@ describe('duplicates by FITID', () => {
     ])
     expect(
       preview(bytes(again), { '': everyday }).rows.map((cells) => cells[3]),
-    ).toEqual([first, 'new'])
+    ).toEqual(given)
   })
 
   it('drops the FITID of a transaction moved to another account', () => {
