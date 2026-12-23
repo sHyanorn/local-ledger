@@ -23,7 +23,7 @@ import { askFirst, balanceOn, keepCheck, matches } from '../ledger/checks'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
-import { bankBalances, readRows, type StatedBalance } from './balance'
+import { bankBalances, feesLeft, readRows, type StatedBalance } from './balance'
 import {
   below,
   FileError,
@@ -76,6 +76,7 @@ interface Read {
   balanceSign: ImportPreview['balanceSign']
   unposted: string[]
   amounts: ImportPreview['amounts']
+  fees: ImportPreview['fees']
 }
 
 /** The settings that decide which row has which index, and its status. */
@@ -171,6 +172,7 @@ function readCsv(
     errors: all,
     left,
     sign,
+    feesProved,
   } = readRows(
     table,
     mapping,
@@ -190,6 +192,7 @@ function readCsv(
     else errors.push({ line, problem: 'currency', value })
   })
   errors.sort((a, b) => a.line - b.line)
+  const taken = incoming.map(({ line }) => ({ line, cells: cellsOf(line) }))
   // An amount owed rises with money out; the ledger's balance is then below
   // zero.
   const balanceOf = (line: number) => {
@@ -205,14 +208,9 @@ function readCsv(
     unposted: left
       .filter(({ line }) => accountOf(keyOf(line)) !== null)
       .map(({ state }) => state),
-    amounts:
-      sign === null
-        ? amountChoice(
-            names,
-            incoming.map(({ line }) => ({ line, cells: cellsOf(line) })),
-            mapping,
-          )
-        : null,
+    // What a balance would prove.
+    amounts: sign === null ? amountChoice(names, taken, mapping) : null,
+    fees: feesProved ? null : feesLeft(names, taken, mapping),
     unreadable: new Set(errors.map((error) => accountOf(keyOf(error.line))!)),
     stated:
       balanceColumn === null
@@ -256,6 +254,7 @@ function readOfxRows(
     balanceSign: null,
     unposted: [],
     amounts: null,
+    fees: null,
     unreadable,
     stated: [...balances].flatMap(
       ([key, { date, cents, currency }]): StatedBalance[] => {
@@ -454,6 +453,7 @@ export class ImportSession {
       balanceSign,
       unposted,
       amounts,
+      fees,
     } =
       source.kind === 'ofx'
         ? readOfxRows(source, accountOf, currencyOf)
@@ -574,6 +574,7 @@ export class ImportSession {
         unmatched,
         balanceSign,
         amounts,
+        fees,
         dateQuestion:
           source.kind === 'ofx' || pending.dayFirst
             ? null

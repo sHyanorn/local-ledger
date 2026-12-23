@@ -109,6 +109,13 @@ export const amountsText = ({
 }: NonNullable<ImportPreview['amounts']>) =>
   `Amounts are read from ${read}; the file also has ${LIST.format(others)}.`
 
+/** Says that a file's fees are not in the amounts read (D076). */
+export const feesText = ({
+  column,
+  rows,
+}: NonNullable<ImportPreview['fees']>) =>
+  `${count(rows, 'row')} ${rows === 1 ? 'has' : 'have'} a fee in the column ${column}, which is not taken off.`
+
 /** How many transactions no row of the file matches, naming the account if given. */
 export const unmatchedText = (n: number, account = 'the ledger') =>
   `${count(n, 'transaction')} in ${account} ${n === 1 ? 'matches' : 'match'} no row of the file`

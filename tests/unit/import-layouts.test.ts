@@ -6,6 +6,7 @@ import { createAccount } from '../../src/main/ledger/accounts'
 import {
   amountsText,
   dateQuestionText,
+  feesText,
   notPosted,
   signQuestionText,
 } from '../../src/renderer/src/ledger/importing'
@@ -36,6 +37,8 @@ interface Case {
   direction?: string
   /** What the page says of other columns named as amounts. */
   amounts?: string
+  /** What it says of fees that are not in the amounts. */
+  fees?: string
 }
 
 const every = 'Every row is money in.'
@@ -366,6 +369,8 @@ const CASES: Case[] = [
   {
     bank: 'Wise, whose fees are in the amount',
     currency: 'GBP',
+    // Only the earliest row has one, which no balance before it shows.
+    fees: '1 row has a fee in the column Total fees, which is not taken off.',
     balance: 97600,
     lines: [
       'TransferWise ID,Date,Amount,Currency,Description,Payment Reference,Running Balance,Exchange From,Exchange To,Exchange Rate,Payer Name,Payee Name,Payee Account Number,Merchant,Card Last Four Digits,Card Holder Full Name,Attachment,Note,Total fees',
@@ -560,6 +565,7 @@ it.each(CASES)(
     dates,
     direction,
     amounts,
+    fees,
   }) => {
     const account = createAccount(temp.db, {
       name: 'Fake',
@@ -597,6 +603,7 @@ it.each(CASES)(
       dates: preview.dateQuestion && dateQuestionText(preview.dateQuestion),
       direction: signQuestionText(preview, mapping, template, 'bank'),
       amounts: preview.amounts && amountsText(preview.amounts),
+      fees: preview.fees && feesText(preview.fees),
     }).toEqual({
       rows,
       unread,
@@ -605,6 +612,7 @@ it.each(CASES)(
       dates: dates ?? null,
       direction: direction ?? null,
       amounts: amounts ?? null,
+      fees: fees ?? null,
     })
   },
 )

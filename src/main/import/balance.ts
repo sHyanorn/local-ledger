@@ -1,6 +1,6 @@
 // The balance a bank file states for each account at the end of its last
 // day, to compare with the ledger's after an import (D054).
-import type { Mapping, RowError } from '../../shared/imports'
+import type { ImportPreview, Mapping, RowError } from '../../shared/imports'
 import type { BalanceCheck } from '../../shared/ledger'
 import type { Row } from './csv'
 import { applyMapping, posted, type ParsedRow } from './mapping'
@@ -77,14 +77,19 @@ function follow(
   }
   const plain = through(rows)
   const fee = mapping.header ? feeColumn(table[0]?.cells ?? []) : -1
-  if (plain.run !== null || fee === -1) return plain
+  if (fee === -1) return { ...plain, feesProved: false }
   const less = through(
     rows.map((row) => ({
       ...row,
-      cents: row.cents - (amountIn(row.line, fee) ?? 0),
+      // Some banks write a fee below zero.
+      cents: row.cents - Math.abs(amountIn(row.line, fee) ?? 0),
     })),
   )
-  return less.run?.sign === 1 ? less : plain
+  // Both follow when only the earliest row has a fee.
+  const lessFollows = less.run?.sign === 1
+  return plain.run === null && lessFollows
+    ? { ...less, feesProved: true }
+    : { ...plain, feesProved: plain.run !== null && !lessFollows }
 }
 
 /**
@@ -102,10 +107,17 @@ export function readRows(
   errors: RowError[]
   left: { line: number; state: string }[]
   sign: 1 | -1 | null
+  /** Whether the balance shows that a fee beside the amounts is in them or not. */
+  feesProved: boolean
 } {
   const { rows: sure, left } = posted(table, mapping.header)
   if (balance === null)
-    return { ...applyMapping(sure, mapping, delimiter), left, sign: null }
+    return {
+      ...applyMapping(sure, mapping, delimiter),
+      left,
+      sign: null,
+      feesProved: false,
+    }
   if (left.length > 0) {
     const lines = new Set(left.map(({ line }) => line))
     const stated = table.filter(
@@ -113,7 +125,7 @@ export function readRows(
         !lines.has(line) ||
         parseBankAmount(cells[balance] ?? '', mapping.decimalComma) !== null,
     )
-    const { rows, errors, steps, run } = follow(
+    const { rows, errors, steps, run, feesProved } = follow(
       stated,
       mapping,
       delimiter,
@@ -134,16 +146,42 @@ export function readRows(
         errors: errors.filter(kept),
         left: left.filter((row) => !kept(row)),
         sign: run.sign,
+        feesProved,
       }
     }
   }
-  const { rows, errors, run } = follow(sure, mapping, delimiter, balance)
-  return { rows, errors, left, sign: run?.sign ?? null }
+  const { rows, errors, run, feesProved } = follow(
+    sure,
+    mapping,
+    delimiter,
+    balance,
+  )
+  return { rows, errors, left, sign: run?.sign ?? null, feesProved }
 }
 
 /** The column of fees by its name, or -1. */
 const feeColumn = (names: readonly string[]) =>
   names.findIndex((name) => /\bfees?\b/i.test(name))
+
+/**
+ * The column of fees and how many rows have one, for amounts that no
+ * balance proves; null for none, and for a net amount or a total, which has
+ * the fee in it.
+ */
+export function feesLeft(
+  names: readonly string[],
+  rows: readonly Row[],
+  { amount, decimalComma }: Mapping,
+): ImportPreview['fees'] {
+  const fee = feeColumn(names)
+  const read = amount.kind === 'signed' ? amount.column : -1
+  if (fee === -1 || fee === read || /\bnet\b|^total/i.test(names[read] ?? ''))
+    return null
+  const count = rows.filter(({ cells }) =>
+    parseBankAmount(cells[fee] ?? '', decimalComma),
+  ).length
+  return count > 0 ? { column: names[fee] ?? '', rows: count } : null
+}
 
 /**
  * Whether the rows run from the latest: by their dates, or within one day

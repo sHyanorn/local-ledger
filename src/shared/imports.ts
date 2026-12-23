@@ -158,6 +158,11 @@ export interface ImportPreview {
    */
   amounts: { read: string; others: string[] } | null
   /**
+   * How many rows have a fee in a column of its own that is not taken off
+   * the amount, since no balance proves that it should be; null for none (D076).
+   */
+  fees: { column: string; rows: number } | null
+  /**
    * 1 when the balance after each row moves by its amount, -1 when it moves
    * against it, as an amount owed does; null when it does neither all along,
    * or the file states none (D076).
