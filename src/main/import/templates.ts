@@ -3,9 +3,10 @@
 // written against real exports (D024). A bank's own category column is never
 // read: the ledger's categories are the user's.
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
+import type { Currency } from '../../shared/money'
 import { balanceSign, readRows } from './balance'
 import { below, type Row } from './csv'
-import { ACCOUNT_SIDE, statesOf } from './mapping'
+import { ACCOUNT_SIDE, inCurrency, statesOf } from './mapping'
 import {
   dateOrders,
   directionOf,
@@ -119,7 +120,10 @@ function layout(
   }
 }
 
-function bankLayout(rows: readonly Row[]): Layout | null {
+function bankLayout(
+  rows: readonly Row[],
+  currency: Currency | null,
+): Layout | null {
   const first = rows[0]?.cells ?? []
   const data = (header: boolean) => rows.slice(header ? 1 : 0, SAMPLE + 1)
 
@@ -166,7 +170,11 @@ function bankLayout(rows: readonly Row[]): Layout | null {
   const other =
     header &&
     (!/amount/i.test(first[1] ?? '') ||
-      first.filter((name) => /amount/i.test(name)).length > 1)
+      first.filter((name) => /amount/i.test(name)).length > 1 ||
+      first.some(
+        (name, index) =>
+          index !== 1 && currency !== null && inCurrency(name, currency),
+      ))
   if (!dated || other) return null
   const mapping = {
     header,
@@ -238,7 +246,10 @@ function balanceColumn(
 }
 
 /** The columns of a layout no template knows, as far as they can be told. */
-function guessLayout(table: readonly Row[]): Layout | null {
+function guessLayout(
+  table: readonly Row[],
+  currency: Currency | null,
+): Layout | null {
   const isDate = (cell: string | undefined) =>
     cell !== undefined && dateOrders([cell]).length > 0
   const firstCells = table[0]?.cells ?? []
@@ -279,17 +290,16 @@ function guessLayout(table: readonly Row[]): Layout | null {
     )
     // An account number can read as an amount too, so the names go first. A
     // total takes in what stands beside it, unless it runs from row to row.
+    const follows = (balance: number, index: number) =>
+      index !== balance &&
+      balanceSign(
+        sample.map(({ cells }) => ({
+          cents: parseBankAmount(cells[index] ?? '') ?? 0,
+          balance: parseBankAmount(cells[balance] ?? ''),
+        })),
+      ) !== null
     const running = (total: number) =>
-      amounts.some(
-        (index) =>
-          index !== total &&
-          balanceSign(
-            sample.map(({ cells }) => ({
-              cents: parseBankAmount(cells[index] ?? '') ?? 0,
-              balance: parseBankAmount(cells[total] ?? ''),
-            })),
-          ) !== null,
-      )
+      amounts.some((index) => follows(total, index))
     const call = (from: readonly number[], pattern: RegExp) =>
       from.filter((index) => pattern.test(names[index] ?? ''))
     const own = amounts.filter((index) => !/\bfees?\b/.test(names[index] ?? ''))
@@ -297,6 +307,32 @@ function guessLayout(table: readonly Row[]): Layout | null {
     const other = call(own, /\b(tax|gst|vat)\b|foreign|original|local/)
     const main = own.filter((index) => !other.includes(index))
     const numbers = [...call(main, NUMBER), ...call(main, /account/)]
+    // Beside a column in the account's currency by its name, one that says
+    // none can hold the amounts abroad. It is read in its place when it has
+    // each of them, with the sign, and no balance follows the other (D082).
+    const inAccountCurrency = (column: number) => {
+      const name = names[column] ?? ''
+      if (
+        currency === null ||
+        ACCOUNT_SIDE.test(name) ||
+        inCurrency(name, currency) ||
+        indexes.some((balance) => follows(balance, column))
+      )
+        return undefined
+      const sign = (cells: readonly string[], index: number) =>
+        Math.sign(parseBankAmount(cells[index] ?? '') ?? 0)
+      return main.find(
+        (index) =>
+          inCurrency(names[index] ?? '', currency) &&
+          rows
+            .slice(1)
+            .every(
+              ({ cells }) =>
+                sign(cells, column) === 0 ||
+                sign(cells, column) === sign(cells, index),
+            ),
+      )
+    }
     const [column] = [
       ...call(main, ACCOUNT_SIDE),
       ...call(main, /^amount$/),
@@ -307,7 +343,12 @@ function guessLayout(table: readonly Row[]): Layout | null {
       ...call(other, /amount/),
       ...own,
     ]
-    if (column !== undefined) amount = { kind: 'signed', column, negate: false }
+    if (column !== undefined)
+      amount = {
+        kind: 'signed',
+        column: inAccountCurrency(column) ?? column,
+        negate: false,
+      }
   }
   if (amount === undefined) return null
 
@@ -398,11 +439,17 @@ function linesAbove(rows: readonly Row[]): number {
     : 0
 }
 
-/** The bank layout the rows are in, else a guess, else null. */
-export function detectLayout(file: readonly Row[]): Layout | null {
+/**
+ * The bank layout the rows are in, else a guess, else null; `currency` is
+ * that of the account they are for, where it is known.
+ */
+export function detectLayout(
+  file: readonly Row[],
+  currency: Currency | null = null,
+): Layout | null {
   const skip = linesAbove(file)
   const rows = below(file, skip)
-  const found = bankLayout(rows) ?? guessLayout(rows)
+  const found = bankLayout(rows, currency) ?? guessLayout(rows, currency)
   return found && skip > 0
     ? { ...found, mapping: { ...found.mapping, skip } }
     : found

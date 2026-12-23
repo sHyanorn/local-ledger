@@ -499,3 +499,10 @@
 - Date: 2026-12-23
 - Decision: an import that found the drive full said only that the rows could not be imported. SQLite undoes the whole import and reports `SQLITE_FULL`; the import page now says that the drive that holds the vault is full, in the words of a failed automatic backup (D057). The file stays open, so Import works again once there is room. Tried on a small drive with 0, 8, 40 and 200 KB free: each time nothing was imported, and the same file went in after space was freed
 - Limits: a quota that is used up is another error to SQLite (`SQLITE_IOERR_WRITE`) and keeps the general message, as do other changes on a full drive, such as adding a transaction
+
+## D082 An amount in the account's currency by its name
+- Date: 2026-12-23
+- Decision: a file with `Amount` and `AUD Equivalent`, and no column of currencies, had 15,000 yen imported as 15,000 dollars without a word. A column is now taken as in the account's currency when its name has that currency's code in brackets, as in `Amount (AUD)`, or beside equivalent, amount, value or converted. It is read in place of a column whose name says nothing of the account when it has every amount of that column, with the same sign, and no balance follows that column. Otherwise the page says which is read, as in D078: `Amounts are read from Amount; the file also has AUD Equivalent.` A column of fees, tax or a balance is not such a column, nor is one of a foreign, original or local amount
+- With a column of currencies as well, D078 refused the rows abroad of such a file; they are now read in the account's currency
+- Limits: the columns are found before the account is chosen, so the column is read by itself only while all accounts that are not archived have one currency. With several, the page says the sentence and Columns… changes the amount. A row that an earlier version imported with the amount abroad is not found as a duplicate, as in D078
+- Alternative: choosing the column again when the account is chosen. The page would change columns the user may have set, and would remember them for the next file

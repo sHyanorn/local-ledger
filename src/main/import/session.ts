@@ -136,6 +136,17 @@ function rememberMapping(
   ).run(signature, JSON.stringify(kept))
 }
 
+/** The currency of every account a file can go into, or null when they differ. */
+function onlyCurrency(db: Db): Currency | null {
+  const [currency, another] = db
+    .prepare<[], Currency>(
+      'SELECT DISTINCT currency FROM accounts WHERE archived = 0',
+    )
+    .pluck()
+    .all()
+  return another === undefined ? (currency ?? null) : null
+}
+
 function problemOf(error: unknown): FileProblem {
   if (error instanceof FileError) return error.code
   throw error
@@ -182,6 +193,8 @@ function readCsv(
   const errors = all.filter((error) => accountOf(keyOf(error.line)) !== null)
   const names = mapping.header ? (table[0]?.cells ?? []).map(cleanText) : []
   const foreign = foreignCell(table, names, mapping, sign !== null)
+  // A file of several accounts can be for several currencies.
+  const only = column === null ? accountOf('') : null
   const incoming: Incoming[] = []
   rows.forEach((row, index) => {
     const accountId = accountOf(keyOf(row.line))
@@ -213,7 +226,15 @@ function readCsv(
       .filter(({ line }) => accountOf(keyOf(line)) !== null)
       .map(({ state }) => state),
     // What a balance would prove.
-    amounts: sign === null ? amountChoice(names, taken, mapping) : null,
+    amounts:
+      sign === null
+        ? amountChoice(
+            names,
+            taken,
+            mapping,
+            only === null ? null : currencyOf(only),
+          )
+        : null,
     fees: feesProved ? null : feesLeft(names, taken, mapping),
     unreadable: new Set(errors.map((error) => accountOf(keyOf(error.line))!)),
     stated:
@@ -317,7 +338,11 @@ export class ImportSession {
       if (ofx) source = { kind: 'ofx', ...ofx }
       else {
         const table = readTable(bytes)
-        source = { kind: 'csv', table, layout: detectLayout(table.rows) }
+        source = {
+          kind: 'csv',
+          table,
+          layout: detectLayout(table.rows, onlyCurrency(db)),
+        }
       }
     } catch (error) {
       bytes.fill(0)
