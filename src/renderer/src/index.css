@@ -249,6 +249,8 @@ textarea:focus {
 
 .sidebar ul {
   display: grid;
+  /* No wider than the sidebar: a long name gives way to its balance. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;

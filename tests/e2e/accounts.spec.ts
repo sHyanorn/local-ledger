@@ -376,3 +376,40 @@ emptyTest(
     await expect(firstStep).toHaveCount(0)
   },
 )
+
+test('the sidebar shows every balance whole beside a long account name', async ({
+  home,
+}) => {
+  await home.evaluate(async () => {
+    for (const [name, openingBalanceCents] of [
+      ['Fake Joint Holiday Savings 123', 999_999_999],
+      ['Fake Household Credit Card 456', -999_999_999],
+    ] as const)
+      await window.ledger.accounts.create({
+        name,
+        type: 'bank',
+        currency: 'AUD',
+        openingBalanceCents,
+      })
+  })
+  // Loads the accounts again.
+  await home.reload()
+  await expect(accountButton(home, 'Fake Joint')).toContainText('$9,999,999.99')
+  for (const width of [1100, 640]) {
+    await home.setViewportSize({ width, height: 480 })
+    const { scrolls, cut } = await sidebar(home).evaluate((nav) => {
+      const right = nav.getBoundingClientRect().left + nav.clientWidth
+      return {
+        scrolls: nav.scrollWidth > nav.clientWidth,
+        cut: [...nav.querySelectorAll('.amount')]
+          .filter(
+            (amount) =>
+              amount.getBoundingClientRect().right > right ||
+              amount.scrollWidth > amount.clientWidth,
+          )
+          .map((amount) => amount.textContent),
+      }
+    })
+    expect({ scrolls, cut }).toEqual({ scrolls: false, cut: [] })
+  }
+})
