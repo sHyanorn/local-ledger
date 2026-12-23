@@ -397,6 +397,7 @@ button.icon:hover {
 
 .section-heading {
   display: flex;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
   justify-self: stretch;

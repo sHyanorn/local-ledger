@@ -10,6 +10,7 @@
 // decisions leave, waits for the user. A pair the user splits or turns down
 // is remembered and not offered again.
 import type { Outcome } from '../../shared/ipc'
+import type { Currency } from '../../shared/money'
 import {
   TRANSFER_DAYS,
   type PossibleTransfer,
@@ -25,6 +26,9 @@ const SPLIT = 'SELECT transaction_id FROM split_lines'
 interface Candidate {
   outId: number
   inId: number
+  outDate: string
+  inDate: string
+  currency: Currency
   days: number
   outBatch: number | null
   inBatch: number | null
@@ -38,6 +42,7 @@ function candidates(db: Db): Candidate[] {
   return db
     .prepare(
       `SELECT o.id AS outId, i.id AS inId,
+         o.date AS outDate, i.date AS inDate, ao.currency,
          abs(julianday(i.date) - julianday(o.date)) AS days,
          o.import_batch_id AS outBatch, i.import_batch_id AS inBatch,
          o.description AS outText, i.description AS inText,
@@ -191,6 +196,27 @@ export function countPossibleTransfers(db: Db): number {
 
 const SIDE = `id, account_id AS accountId, date, amount_cents AS amountCents,
   description`
+
+/**
+ * How many of those pairs have a side in the months from `first` to `last`,
+ * whose figures in this currency count it.
+ */
+export function countPossibleIn(
+  db: Db,
+  currency: Currency,
+  first: string,
+  last: string,
+): number {
+  const within = (date: string) => {
+    const month = date.slice(0, 7)
+    return month >= first && month <= last
+  }
+  return candidates(db).filter(
+    (pair) =>
+      pair.currency === currency &&
+      (within(pair.outDate) || within(pair.inDate)),
+  ).length
+}
 
 /** Every pair that could be a transfer and is not decided, for the user. */
 export function possibleTransfers(db: Db): PossibleTransfer[] {

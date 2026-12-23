@@ -16,3 +16,9 @@ export interface PossibleTransfer {
   out: TransferSide
   in: TransferSide
 }
+
+/** What figures that count possible transfers say (D079), or null for none. */
+export const possibleTransfersText = (n: number): string | null =>
+  n === 0
+    ? null
+    : `${n.toLocaleString('en-AU')} possible ${n === 1 ? 'transfer still counts' : 'transfers still count'} as income and spending.`

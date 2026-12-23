@@ -30,7 +30,7 @@ const day = (date: string) => DATE.format(new Date(`${date}T00:00:00Z`))
 const STATE = { none: '', under: '', close: 'Close', over: 'Over' } as const
 
 export function statementPage(statement: Statement): string {
-  const { report, currency, month } = statement
+  const { report, currency, month, transfersNote } = statement
   const money = (cents: number) => escapeHtml(formatAmount(cents, currency))
   const name = (id: number | null) =>
     id === null ? 'Uncategorized' : (statement.names.get(id) ?? '')
@@ -40,7 +40,7 @@ export function statementPage(statement: Statement): string {
 <div><span class="muted">Income</span><strong>${money(report.incomeCents)}</strong></div>
 <div><span class="muted">Spending</span><strong>${money(report.spendingCents)}</strong></div>
 <div><span class="muted">Net</span><strong>${money(report.incomeCents - report.spendingCents)}</strong></div>
-</div>`
+</div>${transfersNote ? `\n<p class="muted">${escapeHtml(transfersNote)}</p>` : ''}`
 
   const months = chartMarkup(
     groupedBars({

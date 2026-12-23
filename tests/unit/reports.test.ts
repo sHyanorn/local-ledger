@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAccount } from '../../src/main/ledger/accounts'
 import { createCategory } from '../../src/main/ledger/categories'
-import { categoryTrend, reportData } from '../../src/main/ledger/reports'
+import {
+  categoryTrend,
+  possibleInReport,
+  reportData,
+} from '../../src/main/ledger/reports'
 import { shiftMonth } from '../../src/shared/months'
 import { createTransaction } from '../../src/main/ledger/transactions'
-import { pairTransfers } from '../../src/main/ledger/transfers'
+import {
+  pairTransfers,
+  possibleTransfers,
+  rejectTransfer,
+} from '../../src/main/ledger/transfers'
 import type { Db } from '../../src/main/vault/database'
 import { schemas } from '../../src/shared/schemas'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
@@ -123,6 +131,29 @@ describe('reports', () => {
       incomeCents: 300000,
       spendingCents: 100000,
     })
+  })
+
+  it('count the possible transfers their figures hold, until decided', () => {
+    // One within October, one from October into November.
+    add('everyday', '2026-10-05', -9100, null, 'Fake Move')
+    add('savings', '2026-10-06', 9100, null, 'Fake Credit')
+    add('everyday', '2026-10-30', -9200, null, 'Fake Move')
+    add('savings', '2026-11-02', 9200, null, 'Fake Credit')
+    const counts = (month: string, currency: 'AUD' | 'CNY' = 'AUD') => {
+      const possible = possibleInReport(db, month, currency)
+      return [possible.month, possible.months]
+    }
+    expect(counts('2026-10')).toEqual([2, 2])
+    expect(counts('2026-11')).toEqual([1, 2])
+    expect(counts('2026-12')).toEqual([0, 2])
+    expect(counts('2026-09')).toEqual([0, 0])
+    expect(counts('2027-10')).toEqual([0, 1])
+    expect(counts('2026-11', 'CNY')).toEqual([0, 0])
+    expect(reportData(db, '2026-11', 'AUD').report.incomeCents).toBe(9200)
+
+    for (const pair of possibleTransfers(db))
+      rejectTransfer(db, pair.out.id, pair.in.id)
+    expect(counts('2026-11')).toEqual([0, 0])
   })
 
   it('trace a category with its subcategories over twelve months', () => {

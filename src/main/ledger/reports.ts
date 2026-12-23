@@ -5,10 +5,12 @@ import { shiftMonth } from '../../shared/months'
 import type {
   MonthReport,
   MonthTotals,
+  PossibleInReport,
   ReportData,
   TrendPoint,
 } from '../../shared/reports'
 import type { Db } from '../vault/database'
+import { countPossibleIn } from './transfers'
 
 const MONTHS = 12
 
@@ -92,6 +94,19 @@ export function reportData(
     return totals(each, byMonth.get(each))
   })
   return { report, months }
+}
+
+/** The possible transfers that `reportData` counts. */
+export function possibleInReport(
+  db: Db,
+  month: string,
+  currency: Currency,
+): PossibleInReport {
+  const first = shiftMonth(month, -(MONTHS - 1))
+  return {
+    month: countPossibleIn(db, currency, month, month),
+    months: countPossibleIn(db, currency, first, month),
+  }
 }
 
 /** A category's spending in each of the twelve months to this one. */

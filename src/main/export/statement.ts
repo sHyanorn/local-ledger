@@ -6,7 +6,8 @@ import { budgetState, type CategoryBudget } from '../../shared/budgets'
 import type { Currency } from '../../shared/money'
 import { formatMonth, shiftMonth } from '../../shared/months'
 import type { MonthReport, MonthTotals } from '../../shared/reports'
-import { reportData } from '../ledger/reports'
+import { possibleTransfersText } from '../../shared/transfers'
+import { possibleInReport, reportData } from '../ledger/reports'
 import { TRANSFER_JOIN } from '../ledger/transactions'
 import { monthBudgets } from '../ledger/budgets'
 import { getSettings } from '../ledger/settings'
@@ -36,6 +37,8 @@ export interface Statement {
   /** Categories with a budget this month, for the home currency only. */
   budgets: (CategoryBudget & { name: string })[]
   rows: StatementRow[]
+  /** What it says of possible transfers its figures count, or null (D079). */
+  transfersNote: string | null
 }
 
 export function statement(
@@ -101,6 +104,9 @@ export function statement(
           .sort((a, b) => a.name.localeCompare(b.name))
       : []
   const { report, months } = reportData(db, month, currency)
+  const note = possibleTransfersText(
+    possibleInReport(db, month, currency).month,
+  )
   return {
     month,
     currency,
@@ -109,6 +115,7 @@ export function statement(
     names: new Map(categories.map((category) => [category.id, category.name])),
     budgets,
     rows,
+    transfersNote: note && `${note} Review under Transfers.`,
   }
 }
 
@@ -121,7 +128,7 @@ const STATE = {
 
 /** The statement as workbook sheets: summary, budgets if any, transactions. */
 export function statementSheets(statement: Statement): Sheet[] {
-  const { report, currency } = statement
+  const { report, currency, transfersNote } = statement
   const categoryName = (id: number | null) =>
     id === null ? 'Uncategorized' : (statement.names.get(id) ?? '')
   const summary: Sheet = {
@@ -137,6 +144,7 @@ export function statementSheets(statement: Statement): Sheet[] {
         cells: ['Net', { cents: report.incomeCents - report.spendingCents }],
         bold: true,
       },
+      ...(transfersNote ? [{ cells: [transfersNote] }] : []),
       { cells: [] },
       { cells: ['Category', `Net (${currency})`], bold: true },
       ...report.categories.map((entry) => ({
