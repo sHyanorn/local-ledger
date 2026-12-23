@@ -102,6 +102,10 @@ for (const scheme of ['light', 'dark'] as const) {
       const scan = async (on: Page, screen: string) => {
         found.push(...(await violations(on, screen)))
       }
+      await expect(
+        home.getByRole('region', { name: 'First step' }),
+      ).toBeVisible()
+      await scan(home, 'Overview with no account')
       await sidebar(home).getByRole('button', { name: 'Settings' }).click()
       const newKey = home.getByRole('button', { name: 'New Recovery Key…' })
       await expect(newKey).toBeVisible()

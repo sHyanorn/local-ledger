@@ -1,7 +1,14 @@
 import { resolve } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { formatAmount } from '../../src/shared/money'
-import { chooseFile, expect, ledgerTest as test, sidebar } from './fixtures'
+import {
+  chooseFile,
+  createVault,
+  expect,
+  ledgerTest as test,
+  sidebar,
+  test as emptyTest,
+} from './fixtures'
 
 const accountButton = (page: Page, name: string) =>
   sidebar(page).getByRole('button', { name: new RegExp(`^${name}`) })
@@ -346,3 +353,26 @@ test('a split transaction counts once under its lines’ parent, and deleting it
     `“Food” and its 3 subcategories will be deleted. ${food.toLocaleString('en-AU')} transactions will become uncategorized. In 1 split transaction, the lines in them will become uncategorized.`,
   )
 })
+
+emptyTest(
+  'the overview of a new vault leads to the first account, until there is one',
+  async ({ app, page }) => {
+    const home = await createVault(app, page)
+    const firstStep = home.getByRole('region', { name: 'First step' })
+    await expect(firstStep).toContainText(
+      'Add an account first, then import a bank file into it.',
+    )
+    await firstStep.getByRole('button', { name: 'Add Account…' }).click()
+    const dialog = home.getByRole('dialog', { name: 'New Account' })
+    await dialog.getByLabel('Name').fill('Fake Wallet')
+    await dialog.getByRole('button', { name: 'Add Account' }).click()
+    await expect(
+      home.getByRole('heading', { name: 'Fake Wallet' }),
+    ).toBeVisible()
+    await expect(home.getByRole('button', { name: 'Import…' })).toBeEnabled()
+
+    await sidebar(home).getByRole('button', { name: 'Overview' }).click()
+    await expect(home.getByText('Income', { exact: true })).toBeVisible()
+    await expect(firstStep).toHaveCount(0)
+  },
+)
