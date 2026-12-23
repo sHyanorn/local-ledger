@@ -91,6 +91,10 @@ export const investmentsLeftOut = (n: number) =>
 export const unmatchedText = (n: number, account = 'the ledger') =>
   `${count(n, 'transaction')} in ${account} ${n === 1 ? 'matches' : 'match'} no row of the file`
 
+/** "3 rows could not be read and were left out." */
+export const leftUnread = ({ length }: readonly RowError[]) =>
+  `${count(length, 'row')} could not be read and ${length === 1 ? 'was' : 'were'} left out.`
+
 /** Why a row was left out, with the cell at fault. */
 export function rowProblem({ problem, value }: RowError): string {
   switch (problem) {

@@ -155,7 +155,7 @@ const amountColumns = z.discriminatedUnion('kind', [
     negate: z.boolean(),
     direction: column.optional(),
   }),
-  /** Money out and money in in separate columns, both written positive. */
+  /** Money out and money in in separate columns, written positive, or all of one below zero (D074). */
   z.strictObject({ kind: z.literal('split'), debit: column, credit: column }),
 ])
 

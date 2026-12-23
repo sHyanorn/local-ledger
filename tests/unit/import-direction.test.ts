@@ -136,3 +136,58 @@ describe('what the page says of one amount column', () => {
     ).toBeNull()
   })
 })
+
+describe('separate columns of money out and in', () => {
+  const split = (...rows: string[]) =>
+    ['Date,Description,Credit,Debit', ...rows].join('\n')
+
+  it('takes a column of money out written below zero as money out', () => {
+    expect(
+      read(
+        split(
+          '13/05/2026,Fake Cafe,,-24.00',
+          '14/05/2026,Fake Pay,1000.00,0.00',
+          '15/05/2026,Fake Rent,0.00,"-1,200.50"',
+        ),
+      ),
+    ).toMatchObject({ cents: [-2400, 100000, -120050], errors: [] })
+  })
+
+  it('leaves a refund below zero unread in a column of money out', () => {
+    expect(
+      read(
+        split(
+          '13/05/2026,Fake Cafe,,24.00',
+          '14/05/2026,Fake Refund,,-5.00',
+          '15/05/2026,Fake Pay,1000.00,',
+        ),
+      ),
+    ).toMatchObject({
+      cents: [-2400, 100000],
+      errors: ['3: “-5.00” is not an amount'],
+    })
+  })
+
+  it('takes money in written below zero beside money out that is not, as Citi’s cards do', () => {
+    expect(
+      read(
+        split(
+          '13/05/2026,Fake Cafe,,24.00',
+          '14/05/2026,Fake Payment,-100.00,',
+        ),
+      ).cents,
+    ).toEqual([-2400, 10000])
+    // Below zero in both columns, money in is against its column's sign.
+    expect(
+      read(
+        split(
+          '13/05/2026,Fake Cafe,,-24.00',
+          '14/05/2026,Fake Reversal,-100.00,',
+        ),
+      ),
+    ).toMatchObject({
+      cents: [-2400],
+      errors: ['3: “-100.00” is not an amount'],
+    })
+  })
+})
