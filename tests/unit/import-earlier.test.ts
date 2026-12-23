@@ -75,6 +75,39 @@ it('finds each row by the column its description came from', () => {
   ])
 })
 
+it('finds a transaction whose description the user has changed since', () => {
+  read(FILE, { description: [2] }).import()
+  temp.db.exec(
+    "UPDATE transactions SET description = 'Trip to Kiama', edited = 1 WHERE description LIKE 'Ticket%'",
+  )
+  expect(read(FILE).rows).toMatchObject([
+    ['Fake Coffee', 'possible', expect.any(String)],
+    ['Fake Bus', 'possible', 'Trip to Kiama'],
+    ['Fake Rent', 'possible', expect.any(String)],
+  ])
+})
+
+it('leaves a purchase new though a transaction is named as its category', () => {
+  const header = 'Date,Description,Category,Amount'
+  read([header, '30/11/2026,PARKING,Car,-3.00']).import()
+  expect(
+    read([header, '02/12/2026,WILSON CARPARKS,Parking,-3.00']).rows,
+  ).toEqual([['WILSON CARPARKS', 'new', null]])
+})
+
+it('counts rows alike in the earlier column, of which one is there', () => {
+  const alike = [
+    HEADER,
+    '13/05/2026,Fake Coffee,Card purchase of a long description,-4.50',
+    '13/05/2026,Fake Bus,Card purchase of a long description,-4.50',
+  ]
+  read(alike.slice(0, 2), { description: [2] }).import()
+  expect(read(alike).rows.map(([, status]) => status)).toEqual([
+    'possible',
+    'new',
+  ])
+})
+
 it('leaves a purchase of the same amount and day new', () => {
   const [header = '', coffee = '', bus = ''] = FILE
   for (const earlier of [{ description: [2] }, {}]) {
