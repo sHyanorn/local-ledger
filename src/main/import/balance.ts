@@ -1,6 +1,8 @@
 // The balance a bank file states for each account at the end of its last
 // day, to compare with the ledger's after an import (D054).
 import type { BalanceCheck } from '../../shared/ledger'
+import type { Row } from './csv'
+import { parseBankAmount } from './values'
 
 export interface StatedRow {
   accountId: number
@@ -39,6 +41,54 @@ export function balanceSign(
   }
   return null
 }
+
+/**
+ * Whether the balance in this column moves with the amounts (`balanceSign`),
+ * and the cents of each row by line. A fee in a column of its own is taken
+ * off them when only then every balance follows (D076).
+ */
+export function withBalances(
+  data: readonly Row[],
+  read: readonly { line: number; cents: number }[],
+  {
+    balance,
+    fee,
+    decimalComma,
+  }: {
+    balance: number
+    fee: number
+    decimalComma?: boolean | undefined
+  },
+): {
+  sign: 1 | -1 | null
+  cents: Map<number, number>
+} {
+  const cellsOf = new Map(data.map(({ line, cells }) => [line, cells]))
+  const amountIn = (line: number, column: number) =>
+    parseBankAmount(cellsOf.get(line)?.[column] ?? '', decimalComma)
+  const signOf = (cents: Map<number, number>) =>
+    balanceSign(
+      data.map(({ line }) => {
+        const own = cents.get(line)
+        return own === undefined
+          ? null
+          : { cents: own, balance: amountIn(line, balance) }
+      }),
+    )
+  const cents = new Map(read.map((row) => [row.line, row.cents]))
+  const sign = signOf(cents)
+  if (sign === null && fee !== -1) {
+    const less = new Map(
+      read.map((row) => [row.line, row.cents - (amountIn(row.line, fee) ?? 0)]),
+    )
+    if (signOf(less) === 1) return { sign: 1, cents: less }
+  }
+  return { sign, cents }
+}
+
+/** The column of fees by its name, or -1. */
+export const feeColumn = (names: readonly string[]) =>
+  names.findIndex((name) => /\bfees?\b/i.test(name))
 
 /**
  * Whether the rows run from the latest: by their dates, or within one day

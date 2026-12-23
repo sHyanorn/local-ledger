@@ -156,9 +156,10 @@ ledgerTest(
     writeFileSync(
       path,
       [
-        'Date,Description,Amount,Running Balance',
-        '13/04/2031,Fake Running Interest,1.44,12501.44',
-        '14/04/2031,Fake Running Transfer,9250.00,21751.44',
+        'Date,Description,Amount,Running Balance,Status',
+        '13/04/2031,Fake Running Interest,1.44,12501.44,Posted',
+        '14/04/2031,Fake Running Transfer,9250.00,21751.44,Posted',
+        '15/04/2031,Fake Running Hotel,-300.00,,Pending',
       ].join('\n'),
     )
     await chooseFile(app, path)
@@ -167,6 +168,9 @@ ledgerTest(
       'The balance on 14 Apr 2031 is $9,251.44, $12,500.00 less than the bank’s.',
     )
     await expect(check).toBeVisible()
+    await expect(
+      home.getByText('1 row left out, not posted: pending'),
+    ).toBeVisible()
     // The balance proves the signs, so nothing asks about them.
     await expect(home.getByText('Every row is money in.')).toHaveCount(0)
     await home.getByRole('button', { name: 'Columns…' }).click()

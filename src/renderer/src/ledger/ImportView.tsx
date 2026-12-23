@@ -24,6 +24,7 @@ import {
   FILE_PROBLEMS,
   investmentsLeftOut,
   leftUnread,
+  notPosted,
   signQuestionText,
   rowProblem,
   TEMPLATE_NAMES,
@@ -166,6 +167,7 @@ export function ImportView({
     preview && file.format === 'csv' && !settled
       ? signQuestionText(preview, mapping, file.template, target?.type)
       : null
+  const unposted = preview && notPosted(preview.unposted)
   const dateQuestion = preview?.dateQuestion ?? null
   const unanswered = dateQuestion !== null && !orderChosen
   const duplicates = (preview?.rows.length ?? 0) - shown.length
@@ -432,6 +434,8 @@ export function ImportView({
           )}
         </div>
       )}
+
+      {unposted && <p className="import-summary">{unposted}</p>}
 
       {file.investments > 0 && (
         <p className="import-summary">{investmentsLeftOut(file.investments)}</p>

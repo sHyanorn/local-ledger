@@ -28,7 +28,12 @@ import { askFirst, balanceOn, keepCheck, matches } from '../ledger/checks'
 import { firstRule, listRules } from '../ledger/rules'
 import { pairTransfers } from '../ledger/transfers'
 import type { Db } from '../vault/database'
-import { balanceSign, bankBalances, type StatedBalance } from './balance'
+import {
+  bankBalances,
+  feeColumn,
+  withBalances,
+  type StatedBalance,
+} from './balance'
 import {
   below,
   FileError,
@@ -40,7 +45,7 @@ import {
 } from './csv'
 import { classify, type IncomingRow } from './dedup'
 import { cleanText } from '../clean-text'
-import { applyMapping } from './mapping'
+import { applyMapping, posted } from './mapping'
 import { readOfx, readOfxRow, type OfxFile } from './ofx'
 import {
   datesOf,
@@ -80,6 +85,7 @@ interface Read {
   /** The bank's balance for each account, for files that state one. */
   stated: StatedBalance[]
   balanceSign: ImportPreview['balanceSign']
+  unposted: string[]
 }
 
 /** The settings that decide which row has which index, and its status. */
@@ -165,22 +171,32 @@ function readCsv(
   mapping: Mapping,
   accountOf: (key: string) => number | null,
 ): Read {
-  const table = joinOverflow(
+  const joined = joinOverflow(
     below(read.rows, mapping.skip),
     read.delimiter,
     mapping.description[0],
   )
+  const { rows: table, left } = posted(joined, mapping.header)
   const column = layout?.accountColumn ?? null
   const balanceColumn =
     mapping.balance === undefined
       ? (layout?.balanceColumn ?? null)
       : mapping.balance
-  const cellsByLine = new Map(table.map((row) => [row.line, row.cells]))
+  const cellsByLine = new Map(joined.map((row) => [row.line, row.cells]))
   const keyOf = (line: number) =>
     column === null ? '' : cleanText(cellsByLine.get(line)?.[column] ?? '')
 
   const { rows, errors: all } = applyMapping(table, mapping, read.delimiter)
   const errors = all.filter((error) => accountOf(keyOf(error.line)) !== null)
+  // A bank with several accounts in one file states what they hold.
+  const { sign, cents } =
+    balanceColumn === null || column !== null
+      ? { sign: null, cents: null }
+      : withBalances(table, rows, {
+          balance: balanceColumn,
+          fee: mapping.header ? feeColumn(table[0]?.cells ?? []) : -1,
+          decimalComma: mapping.decimalComma,
+        })
   const incoming: Incoming[] = []
   rows.forEach((row, index) => {
     const accountId = accountOf(keyOf(row.line))
@@ -190,37 +206,25 @@ function readCsv(
       line: row.line,
       accountId,
       date: row.date,
-      cents: row.cents,
+      cents: cents?.get(row.line) ?? row.cents,
       description: row.description,
     })
   })
-  const balanceOf = (line: number) =>
-    balanceColumn === null
-      ? null
-      : parseBankAmount(
-          cellsByLine.get(line)?.[balanceColumn] ?? '',
-          mapping.decimalComma,
-        )
   // An amount owed rises with money out; the ledger's balance is then below
-  // zero. A bank with several accounts in one file states what they hold.
-  const centsByLine = new Map(rows.map((row) => [row.line, row.cents]))
-  const sign =
-    column === null
-      ? balanceSign(
-          table.map(({ line }) => {
-            const cents = centsByLine.get(line)
-            return cents === undefined
-              ? null
-              : { cents, balance: balanceOf(line) }
-          }),
-        )
-      : null
-  const owed = (balance: number | null) =>
-    sign === -1 && balance ? -balance : balance
+  // zero.
+  const balanceOf = (line: number) => {
+    if (balanceColumn === null) return null
+    const text = cellsByLine.get(line)?.[balanceColumn] ?? ''
+    const balance = parseBankAmount(text, mapping.decimalComma)
+    return sign === -1 && balance ? -balance : balance
+  }
   return {
     incoming,
     errors,
     balanceSign: sign,
+    unposted: left
+      .filter(({ line }) => accountOf(keyOf(line)) !== null)
+      .map(({ state }) => state),
     unreadable: new Set(errors.map((error) => accountOf(keyOf(error.line))!)),
     stated:
       balanceColumn === null
@@ -229,7 +233,7 @@ function readCsv(
             incoming.map((row) => ({
               ...row,
               key: keyOf(row.line),
-              balance: owed(balanceOf(row.line)),
+              balance: balanceOf(row.line),
             })),
           ),
   }
@@ -262,6 +266,7 @@ function readOfxRows(
     incoming,
     errors,
     balanceSign: null,
+    unposted: [],
     unreadable,
     stated: [...balances].flatMap(
       ([key, { date, cents, currency }]): StatedBalance[] => {
@@ -454,7 +459,7 @@ export class ImportSession {
 
     const accountOf = (key: string) => targets.get(key) ?? null
     const currencies = new Map(known.map(({ id, currency }) => [id, currency]))
-    const { incoming, errors, unreadable, stated, balanceSign } =
+    const { incoming, errors, unreadable, stated, balanceSign, unposted } =
       source.kind === 'ofx'
         ? readOfxRows(source, accountOf, (id) => currencies.get(id))
         : readCsv(source, request.mapping, accountOf)
@@ -569,6 +574,7 @@ export class ImportSession {
           categoryId: firstRule(rules, row.description)?.categoryId ?? null,
         })),
         errors,
+        unposted,
         balances,
         unmatched,
         balanceSign,

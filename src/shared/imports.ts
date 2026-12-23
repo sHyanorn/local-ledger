@@ -144,6 +144,8 @@ export interface Unmatched extends ExistingMatch {
 export interface ImportPreview {
   rows: PreviewRow[]
   errors: RowError[]
+  /** What the bank says of each row left out because it is not posted, such as "pending" (D078). */
+  unposted: string[]
   balances: PreviewBalance[]
   /** For the accounts the file states a balance for and whose rows all read, in date order. */
   unmatched: Unmatched[]

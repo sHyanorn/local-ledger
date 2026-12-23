@@ -168,7 +168,7 @@ export const mapping = z.strictObject({
   /** The first of these columns that is not empty. */
   description: z.array(column).min(1).max(3),
   amount: amountColumns,
-  /** Amounts are written 1.250,00, and may carry € or £. */
+  /** Amounts are written 1.250,00. */
   decimalComma: z.boolean().optional(),
   /** Lines above the table, such as the account's name, left out (D077). */
   skip: z.number().int().min(0).max(SKIP_MAX).optional(),
