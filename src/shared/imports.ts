@@ -39,6 +39,8 @@ type RowProblem =
   | 'amount'
   /** An amount perhaps split at a decimal comma in a comma-separated file. */
   | 'decimal-comma'
+  /** The cell that should say debit or credit says neither (D073). */
+  | 'direction'
   /** An OFX amount whose sign contradicts its TRNTYPE, DEBIT or CREDIT. */
   | 'sign'
   | 'currency'

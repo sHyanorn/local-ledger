@@ -4,7 +4,13 @@
 // read: the ledger's categories are the user's.
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
 import type { Row } from './csv'
-import { dateOrders, fittingOrders, parseBankAmount, parseDate } from './values'
+import {
+  dateOrders,
+  directionOf,
+  fittingOrders,
+  parseBankAmount,
+  parseDate,
+} from './values'
 
 export interface Layout {
   /** The bank whose layout this is, or null for a guess. */
@@ -179,6 +185,25 @@ function bankLayout(rows: readonly Row[]): Layout | null {
 const OUT = /debit|withdrawal|money out|paid out|spent/i
 const IN = /credit|deposit|money in|paid in|received/i
 
+/**
+ * The first column that says debit or credit in every row with an amount,
+ * unless an amount is negative: then the signs say it already (D073).
+ */
+function directionColumn(
+  rows: readonly Row[],
+  { column }: { column: number },
+): number | undefined {
+  const amounts = rows.flatMap(({ cells }) => {
+    const cents = parseBankAmount(cells[column] ?? '')
+    return cents === null ? [] : [{ cells, cents }]
+  })
+  if (amounts.some(({ cents }) => cents < 0)) return undefined
+  const columns = [...(amounts[0]?.cells.keys() ?? [])]
+  return columns.find((index) =>
+    amounts.every(({ cells }) => directionOf(cells[index]) !== null),
+  )
+}
+
 /** The columns of a layout no template knows, as far as they can be told. */
 function guessLayout(rows: readonly Row[]): Layout | null {
   const isDate = (cell: string | undefined) =>
@@ -214,10 +239,15 @@ function guessLayout(rows: readonly Row[]): Layout | null {
   }
   if (amount === undefined) return null
 
+  if (amount.kind === 'signed') {
+    const direction = directionColumn(header ? rows.slice(1) : rows, amount)
+    if (direction !== undefined) amount = { ...amount, direction }
+  }
+
   const used = new Set(
     amount.kind === 'split'
       ? [date, amount.debit, amount.credit]
-      : [date, amount.column],
+      : [date, amount.column, amount.direction],
   )
   const textLength = (index: number) =>
     sample.reduce((sum, row) => {

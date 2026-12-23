@@ -4,7 +4,7 @@ import type { AmountColumns, Mapping, RowError } from '../../shared/imports'
 import { DESCRIPTION_MAX } from '../../shared/ledger'
 import { cleanText } from '../clean-text'
 import { usualWidth, width, type Row } from './csv'
-import { parseBankAmount, parseDate } from './values'
+import { directionOf, parseBankAmount, parseDate } from './values'
 
 interface ParsedRow {
   line: number
@@ -13,28 +13,44 @@ interface ParsedRow {
   description: string
 }
 
+/** A cell that cannot be read, and why. */
+type Unread = Pick<RowError, 'problem' | 'value'>
+
+/**
+ * The cents of a row, from one signed column, from one whose sign another
+ * column's word gives (D073), or from separate columns of money out and in.
+ */
 function amountOf(
   cells: readonly string[],
   amount: AmountColumns,
   decimalComma = false,
-): { cents: number } | { value: string } {
-  if (amount.kind === 'signed') {
-    const value = cells[amount.column] ?? ''
-    const cents = parseBankAmount(value, decimalComma)
-    if (cents === null) return { value }
-    return { cents: amount.negate && cents !== 0 ? -cents : cents }
+): { cents: number } | Unread {
+  let out = ''
+  let into = ''
+  if (amount.kind === 'split') {
+    out = (cells[amount.debit] ?? '').trim()
+    into = (cells[amount.credit] ?? '').trim()
+  } else {
+    const value = (cells[amount.column] ?? '').trim()
+    if (amount.direction === undefined) {
+      const cents = parseBankAmount(value, decimalComma)
+      if (cents === null) return { problem: 'amount', value }
+      return { cents: amount.negate && cents !== 0 ? -cents : cents }
+    }
+    const word = cells[amount.direction] ?? ''
+    const direction = directionOf(word)
+    if (direction === null) return { problem: 'direction', value: word }
+    if (direction === 'out') out = value
+    else into = value
   }
-  const debitText = (cells[amount.debit] ?? '').trim()
-  const creditText = (cells[amount.credit] ?? '').trim()
-  const debit = debitText === '' ? 0 : parseBankAmount(debitText, decimalComma)
-  const credit =
-    creditText === '' ? 0 : parseBankAmount(creditText, decimalComma)
-  if (debit === null || debit < 0) return { value: debitText }
-  if (credit === null || credit < 0) return { value: creditText }
+  const debit = out === '' ? 0 : parseBankAmount(out, decimalComma)
+  const credit = into === '' ? 0 : parseBankAmount(into, decimalComma)
+  if (debit === null || debit < 0) return { problem: 'amount', value: out }
+  if (credit === null || credit < 0) return { problem: 'amount', value: into }
   // Exactly one side holds the amount; a zero on the other side is allowed.
-  if (debitText === '' && creditText === '') return { value: '' }
+  if (out === '' && into === '') return { problem: 'amount', value: '' }
   if (debit !== 0 && credit !== 0)
-    return { value: `${debitText} / ${creditText}` }
+    return { problem: 'amount', value: `${out} / ${into}` }
   return { cents: credit - debit }
 }
 
@@ -50,9 +66,6 @@ function columnsOf(rows: readonly Row[], header: boolean): number {
   if (header) return rows[0]?.cells.length ?? 0
   return usualWidth(rows.map((row) => row.cells.length)).width
 }
-
-/** An amount cell that cannot be read, and why. */
-type Unread = Pick<RowError, 'problem' | 'value'>
 
 const amountColumns = (amount: AmountColumns) =>
   amount.kind === 'signed' ? [amount.column] : [amount.debit, amount.credit]
@@ -138,7 +151,7 @@ export function applyMapping(
     const amount =
       split ?? amountOf(cells, mapping.amount, mapping.decimalComma)
     if ('value' in amount) {
-      errors.push({ line, problem: 'amount', ...amount })
+      errors.push({ line, ...amount })
       continue
     }
     const description = cleanText(

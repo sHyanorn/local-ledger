@@ -145,8 +145,16 @@ const column = z
   .max(MAX_COLUMNS - 1)
 
 const amountColumns = z.discriminatedUnion('kind', [
-  /** One column, money out negative; `negate` for files that write it positive. */
-  z.strictObject({ kind: z.literal('signed'), column, negate: z.boolean() }),
+  /**
+   * One column, money out negative; `negate` for files that write it positive.
+   * With `direction`, the words of that column give the sign instead (D073).
+   */
+  z.strictObject({
+    kind: z.literal('signed'),
+    column,
+    negate: z.boolean(),
+    direction: column.optional(),
+  }),
   /** Money out and money in in separate columns, both written positive. */
   z.strictObject({ kind: z.literal('split'), debit: column, credit: column }),
 ])

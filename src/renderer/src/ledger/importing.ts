@@ -6,6 +6,7 @@ import {
   type FileProblem,
   type ImportFile,
   type ImportPreview,
+  type Mapping,
   type RowError,
   type TemplateId,
   type Unmatched,
@@ -60,6 +61,28 @@ export const dayAndMonth = (iso: string) =>
 export const dateQuestionText = ({ text, readings }: DateQuestion) =>
   `${text}: ${readings.map(({ date }) => dayAndMonth(date)).join(' or ')}?`
 
+/**
+ * Says that the rows of an amount column that is read by its sign are all
+ * money in, or for a bank the app does not know mostly money in, as a card's
+ * statement that writes purchases positive is; null otherwise (D073).
+ */
+export function moneyInText(
+  { rows }: ImportPreview,
+  { amount }: Mapping,
+  template: TemplateId | null,
+): string | null {
+  if (amount.kind === 'split' || amount.negate) return null
+  if (amount.direction !== undefined) return null
+  const moneyIn = rows.filter((row) => row.amountCents > 0).length
+  const moneyOut = rows.filter((row) => row.amountCents < 0).length
+  if (moneyIn <= moneyOut || (template !== null && moneyOut > 0)) return null
+  const rowsIn =
+    moneyOut === 0
+      ? 'Every row is money in.'
+      : `${moneyIn.toLocaleString('en-AU')} of ${count(rows.length, 'row')} are money in.`
+  return `${rowsIn} If that is wrong, tick Money out is positive under Columns…`
+}
+
 /** The transactions of an investment statement left out, and why. */
 export const investmentsLeftOut = (n: number) =>
   `${count(n, 'investment transaction')} left out: only cash transactions are imported`
@@ -77,6 +100,10 @@ export function rowProblem({ problem, value }: RowError): string {
       return value === '' ? 'no amount' : `“${value}” is not an amount`
     case 'decimal-comma':
       return `“${value}” is not an amount; if the file uses a decimal comma, tick Amounts use a decimal comma under Columns…`
+    case 'direction':
+      return value === ''
+        ? 'no debit or credit'
+        : `“${value}” is not debit or credit`
     case 'sign':
       // Only a CREDIT is listed with a negative amount, a DEBIT with a positive.
       return value.startsWith('-')
