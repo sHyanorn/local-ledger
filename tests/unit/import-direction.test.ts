@@ -84,7 +84,7 @@ describe('a column of words for the direction', () => {
       ),
     ).toMatchObject({
       amount: { kind: 'signed', column: 3, negate: false },
-      says: 'Every row is money in. If that is wrong, tick Money out is positive under Columns…',
+      says: 'Every row is money in.',
     })
   })
 
@@ -117,18 +117,18 @@ describe('what the page says of one amount column', () => {
       ...amounts.map((amount) => `13/05/2026,Fake Shop,${amount}`),
     ].join('\n')
 
-  it('names the setting when no amount is negative, or most are not', () => {
+  it('counts the rows of money in when no amount is negative, or most are not', () => {
     expect(read(card('12.50', '8.00')).says).toMatch(/^Every row is money in\./)
     expect(read(card('12.50', '8.00', '-20.50')).says).toBe(
-      '2 of 3 rows are money in. If that is wrong, tick Money out is positive under Columns…',
+      '2 of 3 rows are money in.',
     )
   })
 
-  it('is nothing for an account with more money out, once ticked, or for a known bank with both', () => {
+  it('is nothing for an account with more money out, or for a known bank with both', () => {
     expect(read(card('-12.50', '-8.00', '100.00')).says).toBeNull()
     expect(
       read(card('12.50'), { kind: 'signed', column: 2, negate: true }).says,
-    ).toBeNull()
+    ).toBe('Every row is money out.')
     expect(
       read(
         '13/05/2026,5.00,Fake A,5.00\n14/05/2026,5.00,Fake B,10.00\n15/05/2026,-1.00,Fake C,9.00',

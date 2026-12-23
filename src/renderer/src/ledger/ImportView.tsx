@@ -94,6 +94,8 @@ export function ImportView({
           },
         ],
   )
+  // Whether Money out is positive was ticked on this page.
+  const [signTicked, setSignTicked] = useState(false)
   // The preview shown, and the settings it was made with.
   const [answer, setAnswer] = useState<{
     request: ImportRequest
@@ -163,8 +165,13 @@ export function ImportView({
     () => preview?.rows.filter((row) => row.status !== 'duplicate') ?? [],
     [preview],
   )
+  // Settled by an earlier import, the sign brings no line.
+  const signAmount =
+    mapping.amount.kind === 'signed' && (!mapping.amount.negate || signTicked)
+      ? mapping.amount
+      : null
   const moneyIn =
-    preview && file.format === 'csv'
+    preview && file.format === 'csv' && signAmount
       ? moneyInText(preview, mapping, file.template)
       : null
   const dateQuestion = preview?.dateQuestion ?? null
@@ -213,6 +220,7 @@ export function ImportView({
 
   const changeMapping = (next: Mapping) => {
     if (next.dateOrder !== mapping.dateOrder) setOrderChosen(true)
+    if (next.amount.kind === 'signed' && next.amount.negate) setSignTicked(true)
     setMapping(next)
   }
 
@@ -411,7 +419,24 @@ export function ImportView({
         </p>
       )}
 
-      {moneyIn && <p className="import-summary">{moneyIn}</p>}
+      {moneyIn && signAmount && (
+        <div className="import-question">
+          <p>{moneyIn}</p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={signAmount.negate}
+              onChange={(event) =>
+                changeMapping({
+                  ...mapping,
+                  amount: { ...signAmount, negate: event.target.checked },
+                })
+              }
+            />
+            Money out is positive
+          </label>
+        </div>
+      )}
 
       {file.investments > 0 && (
         <p className="import-summary">{investmentsLeftOut(file.investments)}</p>

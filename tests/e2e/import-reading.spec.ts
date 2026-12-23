@@ -73,18 +73,18 @@ ledgerTest(
     await home.getByRole('button', { name: 'Columns…' }).click()
     const direction = home.getByLabel('Debit or credit')
     await expect(direction).toHaveValue('2')
-    await expect(home.getByLabel('Money out is positive')).toHaveCount(0)
-    const line = home.getByText(
-      'Every row is money in. If that is wrong, tick Money out is positive under Columns…',
-    )
-    await expect(line).toHaveCount(0)
+    const positive = home.getByLabel('Money out is positive')
+    await expect(positive).toHaveCount(0)
 
     await direction.selectOption('By the sign')
-    await expect(line).toBeVisible()
+    await expect(home.getByText('Every row is money in.')).toBeVisible()
     await expect(table).not.toContainText('-$')
-    await home.getByLabel('Money out is positive').check()
-    await expect(line).toHaveCount(0)
+    // The setting is beside the line as well as under Columns….
+    await home.getByRole('button', { name: 'Columns…' }).click()
+    await positive.check()
+    await expect(home.getByText('Every row is money out.')).toBeVisible()
     await expect(table).toContainText('-$2,000.00')
+    await home.getByRole('button', { name: 'Columns…' }).click()
 
     await direction.selectOption('3 · Type')
     await expect(table).toContainText('-$12.50')
