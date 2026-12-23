@@ -6,7 +6,7 @@ import { cleanText } from '../clean-text'
 import { below, usualWidth, width, type Row } from './csv'
 import { directionOf, parseBankAmount, parseDate } from './values'
 
-interface ParsedRow {
+export interface ParsedRow {
   line: number
   date: string
   cents: number
@@ -18,7 +18,7 @@ type Unread = Pick<RowError, 'problem' | 'value'>
 
 /** What a bank says of a row that moved no money, or none yet. */
 const NOT_POSTED =
-  /^(reverted|reversed|pending|declined|rejected|failed|cancell?ed|void(ed)?)$/
+  /^(reverted|pending|processing|on hold|authori[sz]ed|declined|refused|rejected|failed|expired|cancell?ed|void(ed)?)$/
 
 /**
  * The rows without those that a column named as their state says are not
