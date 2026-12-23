@@ -3,7 +3,7 @@
 import type { ImportPreview, Mapping, RowError } from '../../shared/imports'
 import type { BalanceCheck } from '../../shared/ledger'
 import type { Row } from './csv'
-import { applyMapping, posted, type ParsedRow } from './mapping'
+import { applyMapping, statesOf, type ParsedRow } from './mapping'
 import { parseBankAmount } from './values'
 
 export interface StatedRow {
@@ -16,18 +16,15 @@ export interface StatedRow {
   balance: number | null
 }
 
-/** A row as the balance is tested against it; null for one that cannot be read. */
-type Step = Pick<StatedRow, 'cents' | 'balance'> | null
-
 /**
  * Whether each row's balance is the one of the row before it plus the
- * amount, in either order of the file, or less the amount, and on which side
- * of each row the older one stands; null when neither holds between all
- * neighbours, or none of them moves.
+ * amount, in either order of the file, or less the amount; null when neither
+ * holds between all neighbours, or none of them moves. Null stands for a row
+ * that cannot be read.
  */
-function balanceRun(
-  rows: readonly Step[],
-): { sign: 1 | -1; older: 1 | -1 } | null {
+export function balanceSign(
+  rows: readonly (Pick<StatedRow, 'cents' | 'balance'> | null)[],
+): 1 | -1 | null {
   const pairs = rows.flatMap((row, index) => {
     const next = rows[index + 1]
     if (row?.balance == null || next?.balance == null) return []
@@ -38,65 +35,22 @@ function balanceRun(
   })
   if (pairs.length === 0) return null
   for (const sign of [1, -1] as const) {
-    if (pairs.every(({ moved, after }) => moved === sign * after))
-      return { sign, older: -1 }
-    if (pairs.every(({ moved, before }) => moved === -sign * before))
-      return { sign, older: 1 }
+    if (
+      pairs.every(({ moved, after }) => moved === sign * after) ||
+      pairs.every(({ moved, before }) => moved === -sign * before)
+    )
+      return sign
   }
   return null
-}
-
-/** 1 when the balance moves with the amounts, -1 when against them, null when neither. */
-export const balanceSign = (rows: readonly Step[]) =>
-  balanceRun(rows)?.sign ?? null
-
-/**
- * The rows read, and how the balance in this column moves with them. A fee
- * in a column of its own is taken off them when only then every balance
- * follows (D076).
- */
-function follow(
-  table: readonly Row[],
-  mapping: Mapping,
-  delimiter: string,
-  balance: number,
-) {
-  const { rows, errors } = applyMapping(table, mapping, delimiter)
-  const cellsOf = new Map(table.map(({ line, cells }) => [line, cells]))
-  const amountIn = (line: number, column: number) =>
-    parseBankAmount(cellsOf.get(line)?.[column] ?? '', mapping.decimalComma)
-  const through = (read: ParsedRow[]) => {
-    const cents = new Map(read.map((row) => [row.line, row.cents]))
-    const steps = table.map(({ line }): Step => {
-      const own = cents.get(line)
-      return own === undefined
-        ? null
-        : { cents: own, balance: amountIn(line, balance) }
-    })
-    return { rows: read, errors, steps, run: balanceRun(steps) }
-  }
-  const plain = through(rows)
-  const fee = mapping.header ? feeColumn(table[0]?.cells ?? []) : -1
-  if (fee === -1) return { ...plain, feesProved: false }
-  const less = through(
-    rows.map((row) => ({
-      ...row,
-      // Some banks write a fee below zero.
-      cents: row.cents - Math.abs(amountIn(row.line, fee) ?? 0),
-      beforeFee: row.cents,
-    })),
-  )
-  // Both follow when only the earliest row has a fee.
-  const lessFollows = less.run?.sign === 1
-  return plain.run === null && lessFollows
-    ? { ...less, feesProved: true }
-    : { ...plain, feesProved: plain.run !== null && !lessFollows }
 }
 
 /**
  * The rows of a table to import, and whether the balance in the column moves
  * with them (`balanceSign`). A row the bank gives as not posted is left out,
- * unless the balance after it shows that it moved the account (D078).
+ * unless the balance after it is off by its amount from the one before; one
+ * given as reversed only where the balance stays the same (D078). A fee in a
+ * column of its own is taken off the amounts when only then every balance
+ * follows (D076).
  */
 export function readRows(
   table: readonly Row[],
@@ -111,53 +65,52 @@ export function readRows(
   /** Whether the balance shows that a fee beside the amounts is in them or not. */
   feesProved: boolean
 } {
-  const { rows: sure, left } = posted(table, mapping.header)
-  if (balance === null)
-    return {
-      ...applyMapping(sure, mapping, delimiter),
-      left,
-      sign: null,
-      feesProved: false,
-    }
-  if (left.length > 0) {
-    const lines = new Set(left.map(({ line }) => line))
-    const stated = table.filter(
-      ({ line, cells }) =>
-        !lines.has(line) ||
-        parseBankAmount(cells[balance] ?? '', mapping.decimalComma) !== null,
+  const amounts = (column: number | null) =>
+    new Map(
+      table.map(({ line, cells }) => [
+        line,
+        parseBankAmount(cells[column ?? -1] ?? '', mapping.decimalComma),
+      ]),
     )
-    const { rows, errors, steps, run, feesProved } = follow(
-      stated,
-      mapping,
-      delimiter,
-      balance,
-    )
-    if (run) {
-      // Its own amount shows only against the balance of the row before it.
-      stated.forEach(({ line }, at) => {
-        if (
-          steps[at]?.balance != null &&
-          steps[at + run.older]?.balance != null
-        )
-          lines.delete(line)
-      })
-      const kept = ({ line }: { line: number }) => !lines.has(line)
-      return {
-        rows: rows.filter(kept),
-        errors: errors.filter(kept),
-        left: left.filter((row) => !kept(row)),
-        sign: run.sign,
-        feesProved,
-      }
+  const balances = amounts(balance)
+  const withBalance = (read: readonly ParsedRow[]) =>
+    read.map((row) => ({ ...row, balance: balances.get(row.line) ?? null }))
+
+  const states = statesOf(table, mapping.header)
+  if (states.size > 0) {
+    const all = withBalance(applyMapping(table, mapping, delimiter).rows)
+    const cents = new Map(all.map((row) => [row.line, row.cents]))
+    let before: number | null = null
+    for (const { line } of newestFirst(all) ? table.toReversed() : table) {
+      const state = states.get(line)
+      const after = balances.get(line) ?? null
+      const moved = before === null || after === null ? null : after - before
+      const booked = moved && Math.abs(moved) === Math.abs(cents.get(line) ?? 0)
+      if (booked || (state === 'reversed' && moved !== 0)) states.delete(line)
+      if (after !== null || state === undefined) before = after
     }
   }
-  const { rows, errors, run, feesProved } = follow(
-    sure,
-    mapping,
-    delimiter,
-    balance,
-  )
-  return { rows, errors, left, sign: run?.sign ?? null, feesProved }
+  const left = [...states].map(([line, state]) => ({ line, state }))
+  const kept = table.filter(({ line }) => !states.has(line))
+
+  const { rows, errors } = applyMapping(kept, mapping, delimiter)
+  const signOf = (read: readonly ParsedRow[]) => {
+    const steps = new Map(withBalance(read).map((row) => [row.line, row]))
+    return balanceSign(kept.map(({ line }) => steps.get(line) ?? null))
+  }
+  const fees = amounts(mapping.header ? feeColumn(table[0]?.cells ?? []) : null)
+  const less = rows.map((row) => ({
+    ...row,
+    // Some banks write a fee below zero.
+    cents: row.cents - Math.abs(fees.get(row.line) ?? 0),
+    beforeFee: row.cents,
+  }))
+  const sign = signOf(rows)
+  // Both follow when only the earliest row has a fee.
+  const lessFollows = signOf(less) === 1
+  return sign === null && lessFollows
+    ? { rows: less, errors, left, sign: 1, feesProved: true }
+    : { rows, errors, left, sign, feesProved: sign !== null && !lessFollows }
 }
 
 /** The column of fees by its name, or -1. */
@@ -188,7 +141,9 @@ export function feesLeft(
  * Whether the rows run from the latest: by their dates, or within one day
  * by the balance, which each row moves by its amount.
  */
-function newestFirst(rows: readonly StatedRow[]): boolean {
+function newestFirst(
+  rows: readonly Omit<StatedRow, 'accountId' | 'key'>[],
+): boolean {
   const first = rows[0]?.date ?? ''
   const last = rows.at(-1)?.date ?? ''
   if (first !== last) return first > last

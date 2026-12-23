@@ -29,30 +29,28 @@ export interface ParsedRow {
 /** A cell that cannot be read, and why. */
 type Unread = Pick<RowError, 'problem' | 'value'>
 
-/** What a bank says of a row that moved no money, or none yet. */
+/** What a bank says of a row that moved no money, or none yet; reversed may be either. */
 const NOT_POSTED =
-  /^(reverted|pending|processing|on hold|authori[sz]ed|declined|refused|rejected|failed|expired|cancell?ed|void(ed)?)$/
+  /^(reversed|reverted|pending|processing|on hold|authori[sz]ed|declined|refused|rejected|failed|expired|cancell?ed|void(ed)?)$/
 
-/**
- * The rows without those that a column named as their state says are not
- * posted, and what it says of each of these (D078).
- */
-export function posted(
+/** The lines that a column named as their state gives as one of these, with the word (D078). */
+export function statesOf(
   rows: readonly Row[],
   header: boolean,
-): { rows: readonly Row[]; left: { line: number; state: string }[] } {
+): Map<number, string> {
   const column = header
     ? (rows[0]?.cells.findIndex((name) =>
         /(^|\s)(state|status)$/i.test(name.trim()),
       ) ?? -1)
     : -1
-  if (column === -1) return { rows, left: [] }
-  const left = rows.flatMap(({ line, cells }) => {
-    const state = (cells[column] ?? '').trim().toLowerCase()
-    return NOT_POSTED.test(state) ? [{ line, state }] : []
-  })
-  const lines = new Set(left.map(({ line }) => line))
-  return { rows: rows.filter(({ line }) => !lines.has(line)), left }
+  return new Map(
+    rows
+      .map(
+        ({ line, cells }) =>
+          [line, (cells[column] ?? '').trim().toLowerCase()] as const,
+      )
+      .filter(([, state]) => NOT_POSTED.test(state)),
+  )
 }
 
 /** The separate columns whose amounts are written below zero (D074). */
