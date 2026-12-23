@@ -5,8 +5,8 @@ import { readTable } from '../../src/main/import/csv'
 import { applyMapping } from '../../src/main/import/mapping'
 import { detectLayout } from '../../src/main/import/templates'
 import {
-  moneyInText,
   rowProblem,
+  signQuestionText,
 } from '../../src/renderer/src/ledger/importing'
 import type { AmountColumns, ImportPreview } from '../../src/shared/imports'
 
@@ -20,12 +20,14 @@ function read(text: string, amount?: AmountColumns) {
     amount: mapping.amount,
     cents: rows.map((row) => row.cents),
     errors: errors.map((error) => `${error.line}: ${rowProblem(error)}`),
-    says: moneyInText(
+    says: signQuestionText(
       {
         rows: rows.map((row) => ({ amountCents: row.cents })),
+        balanceSign: null,
       } as ImportPreview,
       mapping,
       layout.template,
+      'bank',
     ),
   }
 }

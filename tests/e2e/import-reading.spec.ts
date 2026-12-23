@@ -138,3 +138,50 @@ ledgerTest(
     await expect(importButton(home)).toBeEnabled()
   },
 )
+
+ledgerTest(
+  'compares the balance column of a bank it does not know, and offers its opening balance',
+  async ({ app, home }, testInfo) => {
+    await sidebar(home).getByRole('button', { name: 'Add Account' }).click()
+    const dialog = home.getByRole('dialog', { name: 'New Account' })
+    await dialog.getByLabel('Name').fill('Fake Running')
+    await dialog.getByRole('button', { name: 'Add Account' }).click()
+    const heading = home.getByRole('heading', { name: 'Fake Running' })
+    await expect(heading).toBeVisible()
+    const path = testInfo.outputPath('running.csv')
+    writeFileSync(
+      path,
+      [
+        'Date,Description,Amount,Running Balance',
+        '13/04/2031,Fake Running Interest,1.44,12501.44',
+        '14/04/2031,Fake Running Transfer,9250.00,21751.44',
+      ].join('\n'),
+    )
+    await chooseFile(app, path)
+    await home.getByRole('button', { name: 'Import…' }).click()
+    const check = home.getByText(
+      'The balance on 14 Apr 2031 is $9,251.44, $12,500.00 less than the bank’s.',
+    )
+    await expect(check).toBeVisible()
+    // The balance proves the signs, so nothing asks about them.
+    await expect(home.getByText('Every row is money in.')).toHaveCount(0)
+    await home.getByRole('button', { name: 'Columns…' }).click()
+    const column = home.getByRole('combobox', { name: 'Balance' })
+    await expect(column).toHaveValue('3')
+    await column.selectOption('None')
+    await expect(check).toHaveCount(0)
+    await expect(home.getByText('Every row is money in.')).toBeVisible()
+    await column.selectOption('4 · Running Balance')
+    await home
+      .getByRole('checkbox', {
+        name: 'Set the opening balance to $12,500.00 so the balance matches the bank’s',
+      })
+      .check()
+    await importButton(home).click()
+    await expect(
+      home.getByText(
+        'Imported 2 transactions. The balance on 14 Apr 2031 matches the bank’s: $21,751.44.',
+      ),
+    ).toBeVisible()
+  },
+)

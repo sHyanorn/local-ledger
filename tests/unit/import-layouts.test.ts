@@ -5,7 +5,7 @@ import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
 import {
   dateQuestionText,
-  moneyInText,
+  signQuestionText,
 } from '../../src/renderer/src/ledger/importing'
 import type { Mapping } from '../../src/shared/imports'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
@@ -25,6 +25,8 @@ interface Case {
   unread?: number[]
   /** What to set under Columns…, where no row reads as the file opens. */
   settings?: Partial<Mapping>
+  /** The bank's balance after the last row, where the file carries one. */
+  balance?: number
   /** What the page asks about the dates, or says of the direction. */
   dates?: string
   direction?: string
@@ -36,6 +38,7 @@ const most = (n: number, of: number) => `${n} of ${of} rows are money in.`
 const CASES: Case[] = [
   {
     bank: 'ING (Australia)',
+    balance: 97600,
     lines: [
       'Date,Description,Credit,Debit,Balance',
       '28/05/2026,FAKE CAFE NEWTOWN - Visa Purchase,,-24.00,976.00',
@@ -48,6 +51,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'ING (Australia), days up to the 12th',
+    balance: 97600,
     lines: [
       'Date,Description,Credit,Debit,Balance',
       '04/06/2026,FAKE CAFE,,-24.00,976.00',
@@ -57,6 +61,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Macquarie',
+    balance: 98750,
     lines: [
       'Transaction Date,Description,Account,Category,Subcategory,Notes,Debit,Credit,Balance,Original Description',
       '4 Jun 2026,Fake Cafe,Fake Transaction Account 000000000,Eating out and takeaway,Cafes and coffee,,12.50,,987.50,FAKE CAFE PTY LTD NEWTOWN NSW AUS',
@@ -77,6 +82,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Bankwest',
+    balance: 98750,
     lines: [
       'BSB Number,Account Number,Transaction Date,Narration,Cheque Number,Debit,Credit,Balance,Transaction Type',
       '000-000,0000000,28/05/2026,FAKE CAFE NEWTOWN,,12.50,,987.50,WDL',
@@ -89,6 +95,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'St.George',
+    balance: 98750,
     lines: [
       'Date,Description,Debit,Credit,Balance',
       '28/05/2026,Visa Purchase 26May Fake Cafe,12.50,,987.50',
@@ -165,6 +172,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Suncorp',
+    balance: 98750,
     lines: [
       'Date,Summary,Amount,Balance',
       '28/05/2026,FAKE CAFE,-12.50,987.50',
@@ -177,6 +185,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Chase, bank account',
+    balance: 98750,
     lines: [
       'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #',
       'DEBIT,05/28/2026,FAKE CAFE,-12.50,DEBIT_CARD,987.50,,',
@@ -213,6 +222,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Capital One 360',
+    balance: 98750,
     lines: [
       'Account Number,Transaction Description,Transaction Date,Transaction Type,Transaction Amount,Balance',
       '0001,Debit Card Purchase - FAKE CAFE,05/28/26,Debit,12.50,987.50',
@@ -264,7 +274,8 @@ const CASES: Case[] = [
       '05/01/2026,Beginning balance as of 05/01/2026,,"1,000.00"',
       ...Array.from(
         { length: 60 },
-        (_, at) => `05/28/2026,"FAKE CAFE ${at}","-12.50","987.50"`,
+        (_, at) =>
+          `05/28/2026,"FAKE CAFE ${at}","-12.50","${1000 - 12.5 * (at + 1)}"`,
       ),
     ],
     rows: Array.from({ length: 60 }, (_, at) => [
@@ -301,6 +312,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Revolut',
+    balance: 98750,
     lines: [
       'Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance',
       'CARD_PAYMENT,Current,2026-06-04 14:03:11,2026-06-05 08:00:00,Fake Cafe,-12.50,0.00,GBP,COMPLETED,987.50',
@@ -313,6 +325,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'HSBC (UK)',
+    balance: 98750,
     lines: [
       'Date,Type,Description,Amount,Balance',
       '28 May 2026,VIS,FAKE CAFE,-12.50,987.50',
@@ -327,7 +340,7 @@ const CASES: Case[] = [
 
 it.each(CASES)(
   '$bank',
-  ({ lines, rows, unread = [], settings, dates, direction }) => {
+  ({ lines, rows, unread = [], settings, balance, dates, direction }) => {
     const account = createAccount(temp.db, {
       name: 'Fake',
       type: 'bank',
@@ -363,11 +376,13 @@ it.each(CASES)(
         row.description,
       ]),
       unread: preview.errors.map((error) => error.line),
+      balance: preview.balances[0]?.bankCents ?? null,
       dates: preview.dateQuestion && dateQuestionText(preview.dateQuestion),
-      direction: moneyInText(preview, mapping, template),
+      direction: signQuestionText(preview, mapping, template, 'bank'),
     }).toEqual({
       rows,
       unread,
+      balance: balance ?? null,
       dates: dates ?? null,
       direction: direction ?? null,
     })

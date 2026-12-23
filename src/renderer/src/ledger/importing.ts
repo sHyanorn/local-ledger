@@ -11,7 +11,7 @@ import {
   type TemplateId,
   type Unmatched,
 } from '../../../shared/imports'
-import type { BalanceCheck } from '../../../shared/ledger'
+import type { AccountType, BalanceCheck } from '../../../shared/ledger'
 import { count } from './format'
 
 export const FILE_PROBLEMS: Record<FileProblem, string> = {
@@ -67,11 +67,18 @@ export const dateQuestionText = ({ text, readings }: DateQuestion) =>
  * statement that writes purchases positive is; null otherwise (D073). With
  * Money out is positive ticked, the same rows are money out.
  */
-export function moneyInText(
-  { rows }: ImportPreview,
+export function signQuestionText(
+  { rows, balanceSign }: ImportPreview,
   { amount }: Mapping,
   template: TemplateId | null,
+  accountType: AccountType | undefined,
 ): string | null {
+  // What an account holds rises with money in, so its balance settles it; a
+  // card's file may state what is owed, which rises with purchases (D076).
+  if (balanceSign !== null && accountType !== 'credit')
+    return balanceSign === 1
+      ? null
+      : 'The balance rises with money out, as an amount owed does.'
   if (amount.kind === 'split' || amount.direction !== undefined) return null
   const up = rows.filter((row) => row.amountCents > 0).length
   const down = rows.filter((row) => row.amountCents < 0).length

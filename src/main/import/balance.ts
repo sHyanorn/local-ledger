@@ -13,6 +13,34 @@ export interface StatedRow {
 }
 
 /**
+ * Whether each row's balance is the one of the row before it plus the
+ * amount, in either order of the file, or less the amount; null when neither
+ * holds between all neighbours, or none of them moves. Null stands for a row
+ * that cannot be read.
+ */
+export function balanceSign(
+  rows: readonly (Pick<StatedRow, 'cents' | 'balance'> | null)[],
+): 1 | -1 | null {
+  const pairs = rows.flatMap((row, index) => {
+    const next = rows[index + 1]
+    if (row?.balance == null || next?.balance == null) return []
+    const moved = next.balance - row.balance
+    return moved === 0 && row.cents === 0 && next.cents === 0
+      ? []
+      : [{ moved, before: row.cents, after: next.cents }]
+  })
+  if (pairs.length === 0) return null
+  for (const sign of [1, -1] as const) {
+    if (
+      pairs.every(({ moved, after }) => moved === sign * after) ||
+      pairs.every(({ moved, before }) => moved === -sign * before)
+    )
+      return sign
+  }
+  return null
+}
+
+/**
  * Whether the rows run from the latest: by their dates, or within one day
  * by the balance, which each row moves by its amount.
  */

@@ -66,6 +66,8 @@ export interface ImportFile {
   /** The columns as detected, guessed or remembered; null if none could be. */
   mapping: Mapping | null
   columns: number
+  /** The column detected as the balance after each row, if any. */
+  balanceColumn: number | null
   /** The first rows, to choose columns by. */
   sample: string[][]
   /** The bank accounts in a file that holds several, with their row counts. */
@@ -147,6 +149,12 @@ export interface ImportPreview {
   unmatched: Unmatched[]
   /** Set when the file's dates fit several orders and no earlier file or known bank settles it (D072). */
   dateQuestion: DateQuestion | null
+  /**
+   * 1 when the balance after each row moves by its amount, -1 when it moves
+   * against it, as an amount owed does; null when it does neither all along,
+   * or the file states none (D076).
+   */
+  balanceSign: 1 | -1 | null
 }
 
 export interface ImportBatch {

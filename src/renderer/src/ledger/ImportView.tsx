@@ -24,7 +24,7 @@ import {
   FILE_PROBLEMS,
   investmentsLeftOut,
   leftUnread,
-  moneyInText,
+  signQuestionText,
   rowProblem,
   TEMPLATE_NAMES,
   unmatchedAfter,
@@ -165,14 +165,14 @@ export function ImportView({
     () => preview?.rows.filter((row) => row.status !== 'duplicate') ?? [],
     [preview],
   )
-  // Settled by an earlier import, the sign brings no line.
-  const signAmount =
-    mapping.amount.kind === 'signed' && (!mapping.amount.negate || signTicked)
-      ? mapping.amount
-      : null
-  const moneyIn =
-    preview && file.format === 'csv' && signAmount
-      ? moneyInText(preview, mapping, file.template)
+  const { amount } = mapping
+  const signed = amount.kind === 'signed' && amount.direction === undefined
+  // Ticked by an earlier import, the box is out of question.
+  const settled = signed && amount.negate && !signTicked
+  const target = accounts.find(({ id }) => id === targets[0]?.accountId)
+  const signText =
+    preview && file.format === 'csv' && !settled
+      ? signQuestionText(preview, mapping, file.template, target?.type)
       : null
   const dateQuestion = preview?.dateQuestion ?? null
   const unanswered = dateQuestion !== null && !orderChosen
@@ -419,22 +419,24 @@ export function ImportView({
         </p>
       )}
 
-      {moneyIn && signAmount && (
+      {signText && (
         <div className="import-question">
-          <p>{moneyIn}</p>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={signAmount.negate}
-              onChange={(event) =>
-                changeMapping({
-                  ...mapping,
-                  amount: { ...signAmount, negate: event.target.checked },
-                })
-              }
-            />
-            Money out is positive
-          </label>
+          <p>{signText}</p>
+          {signed && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={amount.negate}
+                onChange={(event) =>
+                  changeMapping({
+                    ...mapping,
+                    amount: { ...amount, negate: event.target.checked },
+                  })
+                }
+              />
+              Money out is positive
+            </label>
+          )}
         </div>
       )}
 

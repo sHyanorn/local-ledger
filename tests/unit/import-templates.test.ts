@@ -144,7 +144,7 @@ describe('bank templates', () => {
     ['westpac.csv', 5],
     ['anz.csv', null],
     ['anz-extended.csv', null],
-    ['other-bank.csv', null],
+    ['other-bank.csv', 4],
   ])('knows the balance column of %s', (name, column) => {
     expect(read(name).layout.balanceColumn).toBe(column)
   })

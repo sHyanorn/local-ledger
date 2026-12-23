@@ -170,6 +170,8 @@ export const mapping = z.strictObject({
   amount: amountColumns,
   /** Amounts are written 1.250,00, and may carry € or £. */
   decimalComma: z.boolean().optional(),
+  /** The balance after each row, or null for none; left out, the one detected (D076). */
+  balance: column.nullable().optional(),
 })
 
 /**

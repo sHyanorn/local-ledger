@@ -3,7 +3,9 @@
 // written against real exports (D024). A bank's own category column is never
 // read: the ledger's categories are the user's.
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
+import { balanceSign } from './balance'
 import type { Row } from './csv'
+import { applyMapping } from './mapping'
 import {
   dateOrders,
   directionOf,
@@ -204,6 +206,35 @@ function directionColumn(
   )
 }
 
+/**
+ * The column whose values are the balance after each row, by the amounts
+ * between them (D076). A file of one row has nothing between, so there the
+ * name says it.
+ */
+function balanceColumn(
+  rows: readonly Row[],
+  mapping: Mapping,
+  columns: readonly number[],
+  names: readonly string[],
+): number | null {
+  const data = mapping.header ? rows.slice(1) : rows
+  if (data.length === 1)
+    return columns.find((index) => /balance/.test(names[index] ?? '')) ?? null
+  const read = new Map(
+    applyMapping(rows, mapping, '').rows.map((row) => [row.line, row.cents]),
+  )
+  const moves = (column: number) =>
+    balanceSign(
+      data.map(({ line, cells }) => {
+        const cents = read.get(line)
+        return cents === undefined
+          ? null
+          : { cents, balance: parseBankAmount(cells[column] ?? '') }
+      }),
+    )
+  return columns.find((index) => moves(index) !== null) ?? null
+}
+
 /** The columns of a layout no template knows, as far as they can be told. */
 function guessLayout(rows: readonly Row[]): Layout | null {
   const isDate = (cell: string | undefined) =>
@@ -273,7 +304,16 @@ function guessLayout(rows: readonly Row[]): Layout | null {
       : texts.sort((a, b) => textLength(b) - textLength(a)).slice(0, 1)
   if (description.length === 0) return null
 
-  return layout(null, { header, date, description, amount }, rows)
+  const guess = layout(null, { header, date, description, amount }, rows)
+  return {
+    ...guess,
+    balanceColumn: balanceColumn(
+      rows,
+      guess.mapping,
+      indexes.filter((index) => !used.has(index) && fits(index, isAmount)),
+      names,
+    ),
+  }
 }
 
 /**
