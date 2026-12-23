@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { balanceSign } from '../../src/main/import/balance'
 import { ImportSession } from '../../src/main/import/session'
 import { createAccount } from '../../src/main/ledger/accounts'
-import { signQuestionText } from '../../src/renderer/src/ledger/importing'
+import {
+  notPosted,
+  signQuestionText,
+} from '../../src/renderer/src/ledger/importing'
 import type { Mapping } from '../../src/shared/imports'
 import type { AccountType } from '../../src/shared/ledger'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
@@ -51,6 +54,8 @@ function read(
     sign: preview.balanceSign,
     bankCents,
     openingCents,
+    cents: preview.rows.map((row) => row.amountCents),
+    unposted: notPosted(preview.unposted),
     says: signQuestionText(preview, mapping, null, type),
   }
 }
@@ -67,7 +72,7 @@ describe('the balance after each row', () => {
     ['oldest first', SAVINGS],
     ['newest first', SAVINGS.toReversed()],
   ])('is found by the amounts, whatever its name: %s', (_, rows) => {
-    expect(read([HEADER, ...rows])).toEqual({
+    expect(read([HEADER, ...rows])).toMatchObject({
       balanceColumn: 4,
       sign: 1,
       bankCents: 2175144,
@@ -152,6 +157,96 @@ describe('a balance that moves against the amounts', () => {
       bankCents: -3250,
       openingCents: -10000,
       says: '2 of 3 rows are money out.',
+    })
+  })
+})
+
+describe('rows the bank gives as not posted', () => {
+  const stated = (...rows: string[]) =>
+    ['Date,Description,Amount,Status,Balance', ...rows].map((row, at) =>
+      at === 0 ? row : `${String(at + 12)}/05/2026,Fake Row ${at},${row}`,
+    )
+
+  it.each([
+    ['oldest first', false],
+    ['newest first', true],
+  ])('are imported where the balance moved with them: %s', (_, newest) => {
+    for (const state of ['Reversed', 'Cancelled']) {
+      const [header = '', ...rows] = stated(
+        '1000.00,Posted,1000.00',
+        `-300.00,${state},700.00`,
+        '-12.50,Posted,687.50',
+        '300.00,Posted,987.50',
+      )
+      const { cents, ...rest } = read([
+        header,
+        ...(newest ? rows.toReversed() : rows),
+      ])
+      expect(newest ? cents.toReversed() : cents).toEqual([
+        100000, -30000, -1250, 30000,
+      ])
+      expect(rest).toMatchObject({
+        balanceColumn: 4,
+        bankCents: 98750,
+        unposted: null,
+      })
+      temp.db.exec('DELETE FROM accounts')
+    }
+  })
+
+  it('are left out one by one where it did not, or where nothing shows it', () => {
+    expect(
+      read(
+        stated(
+          // No balance before the first row shows whether it moved.
+          '-20.00,Declined,1000.00',
+          '-300.00,Cancelled,700.00',
+          '300.00,Posted,1000.00',
+          '-12.50,Pending,',
+        ),
+      ),
+    ).toMatchObject({
+      cents: [-30000, 30000],
+      bankCents: 100000,
+      unposted: '2 rows left out, not posted: declined, pending',
+    })
+    expect(
+      read(
+        stated(
+          '1000.00,Posted,1000.00',
+          '-20.00,Declined,1000.00',
+          '-12.50,Posted,987.50',
+        ),
+        {},
+        'bank',
+      ),
+    ).toMatchObject({
+      cents: [100000, -1250],
+      bankCents: 98750,
+      unposted: '1 row left out, not posted: declined',
+    })
+  })
+
+  it.each([
+    'refused',
+    'Processing',
+    'authorised',
+    'Authorized',
+    'expired',
+    'On Hold',
+  ])('are told by the word: %s', (state) => {
+    expect(
+      read(stated('-5.00,Posted,', `-20.00,${state},`, '-12.50,Posted,')),
+    ).toMatchObject({
+      cents: [-500, -1250],
+      unposted: `1 row left out, not posted: ${state.toLowerCase()}`,
+    })
+  })
+
+  it('do not take in a payment reversed, which the bank has booked with its reversal', () => {
+    expect(read(stated('-300.00,Reversed,', '300.00,Posted,'))).toMatchObject({
+      cents: [-30000, 30000],
+      unposted: null,
     })
   })
 })

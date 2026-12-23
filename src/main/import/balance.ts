@@ -1,7 +1,9 @@
 // The balance a bank file states for each account at the end of its last
 // day, to compare with the ledger's after an import (D054).
+import type { Mapping, RowError } from '../../shared/imports'
 import type { BalanceCheck } from '../../shared/ledger'
 import type { Row } from './csv'
+import { applyMapping, posted, type ParsedRow } from './mapping'
 import { parseBankAmount } from './values'
 
 export interface StatedRow {
@@ -14,15 +16,18 @@ export interface StatedRow {
   balance: number | null
 }
 
+/** A row as the balance is tested against it; null for one that cannot be read. */
+type Step = Pick<StatedRow, 'cents' | 'balance'> | null
+
 /**
  * Whether each row's balance is the one of the row before it plus the
- * amount, in either order of the file, or less the amount; null when neither
- * holds between all neighbours, or none of them moves. Null stands for a row
- * that cannot be read.
+ * amount, in either order of the file, or less the amount, and on which side
+ * of each row the older one stands; null when neither holds between all
+ * neighbours, or none of them moves.
  */
-export function balanceSign(
-  rows: readonly (Pick<StatedRow, 'cents' | 'balance'> | null)[],
-): 1 | -1 | null {
+function balanceRun(
+  rows: readonly Step[],
+): { sign: 1 | -1; older: 1 | -1 } | null {
   const pairs = rows.flatMap((row, index) => {
     const next = rows[index + 1]
     if (row?.balance == null || next?.balance == null) return []
@@ -33,61 +38,111 @@ export function balanceSign(
   })
   if (pairs.length === 0) return null
   for (const sign of [1, -1] as const) {
-    if (
-      pairs.every(({ moved, after }) => moved === sign * after) ||
-      pairs.every(({ moved, before }) => moved === -sign * before)
-    )
-      return sign
+    if (pairs.every(({ moved, after }) => moved === sign * after))
+      return { sign, older: -1 }
+    if (pairs.every(({ moved, before }) => moved === -sign * before))
+      return { sign, older: 1 }
   }
   return null
 }
 
+/** 1 when the balance moves with the amounts, -1 when against them, null when neither. */
+export const balanceSign = (rows: readonly Step[]) =>
+  balanceRun(rows)?.sign ?? null
+
 /**
- * Whether the balance in this column moves with the amounts (`balanceSign`),
- * and the cents of each row by line. A fee in a column of its own is taken
- * off them when only then every balance follows (D076).
+ * The rows read, and how the balance in this column moves with them. A fee
+ * in a column of its own is taken off them when only then every balance
+ * follows (D076).
  */
-export function withBalances(
-  data: readonly Row[],
-  read: readonly { line: number; cents: number }[],
-  {
-    balance,
-    fee,
-    decimalComma,
-  }: {
-    balance: number
-    fee: number
-    decimalComma?: boolean | undefined
-  },
-): {
-  sign: 1 | -1 | null
-  cents: Map<number, number>
-} {
-  const cellsOf = new Map(data.map(({ line, cells }) => [line, cells]))
+function follow(
+  table: readonly Row[],
+  mapping: Mapping,
+  delimiter: string,
+  balance: number,
+) {
+  const { rows, errors } = applyMapping(table, mapping, delimiter)
+  const cellsOf = new Map(table.map(({ line, cells }) => [line, cells]))
   const amountIn = (line: number, column: number) =>
-    parseBankAmount(cellsOf.get(line)?.[column] ?? '', decimalComma)
-  const signOf = (cents: Map<number, number>) =>
-    balanceSign(
-      data.map(({ line }) => {
-        const own = cents.get(line)
-        return own === undefined
-          ? null
-          : { cents: own, balance: amountIn(line, balance) }
-      }),
-    )
-  const cents = new Map(read.map((row) => [row.line, row.cents]))
-  const sign = signOf(cents)
-  if (sign === null && fee !== -1) {
-    const less = new Map(
-      read.map((row) => [row.line, row.cents - (amountIn(row.line, fee) ?? 0)]),
-    )
-    if (signOf(less) === 1) return { sign: 1, cents: less }
+    parseBankAmount(cellsOf.get(line)?.[column] ?? '', mapping.decimalComma)
+  const through = (read: ParsedRow[]) => {
+    const cents = new Map(read.map((row) => [row.line, row.cents]))
+    const steps = table.map(({ line }): Step => {
+      const own = cents.get(line)
+      return own === undefined
+        ? null
+        : { cents: own, balance: amountIn(line, balance) }
+    })
+    return { rows: read, errors, steps, run: balanceRun(steps) }
   }
-  return { sign, cents }
+  const plain = through(rows)
+  const fee = mapping.header ? feeColumn(table[0]?.cells ?? []) : -1
+  if (plain.run !== null || fee === -1) return plain
+  const less = through(
+    rows.map((row) => ({
+      ...row,
+      cents: row.cents - (amountIn(row.line, fee) ?? 0),
+    })),
+  )
+  return less.run?.sign === 1 ? less : plain
+}
+
+/**
+ * The rows of a table to import, and whether the balance in the column moves
+ * with them (`balanceSign`). A row the bank gives as not posted is left out,
+ * unless the balance after it shows that it moved the account (D078).
+ */
+export function readRows(
+  table: readonly Row[],
+  mapping: Mapping,
+  delimiter: string,
+  balance: number | null,
+): {
+  rows: ParsedRow[]
+  errors: RowError[]
+  left: { line: number; state: string }[]
+  sign: 1 | -1 | null
+} {
+  const { rows: sure, left } = posted(table, mapping.header)
+  if (balance === null)
+    return { ...applyMapping(sure, mapping, delimiter), left, sign: null }
+  if (left.length > 0) {
+    const lines = new Set(left.map(({ line }) => line))
+    const stated = table.filter(
+      ({ line, cells }) =>
+        !lines.has(line) ||
+        parseBankAmount(cells[balance] ?? '', mapping.decimalComma) !== null,
+    )
+    const { rows, errors, steps, run } = follow(
+      stated,
+      mapping,
+      delimiter,
+      balance,
+    )
+    if (run) {
+      // Its own amount shows only against the balance of the row before it.
+      stated.forEach(({ line }, at) => {
+        if (
+          steps[at]?.balance != null &&
+          steps[at + run.older]?.balance != null
+        )
+          lines.delete(line)
+      })
+      const kept = ({ line }: { line: number }) => !lines.has(line)
+      return {
+        rows: rows.filter(kept),
+        errors: errors.filter(kept),
+        left: left.filter((row) => !kept(row)),
+        sign: run.sign,
+      }
+    }
+  }
+  const { rows, errors, run } = follow(sure, mapping, delimiter, balance)
+  return { rows, errors, left, sign: run?.sign ?? null }
 }
 
 /** The column of fees by its name, or -1. */
-export const feeColumn = (names: readonly string[]) =>
+const feeColumn = (names: readonly string[]) =>
   names.findIndex((name) => /\bfees?\b/i.test(name))
 
 /**

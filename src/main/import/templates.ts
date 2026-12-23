@@ -3,9 +3,9 @@
 // written against real exports (D024). A bank's own category column is never
 // read: the ledger's categories are the user's.
 import type { DateOrder, Mapping, TemplateId } from '../../shared/imports'
-import { balanceSign, feeColumn, withBalances } from './balance'
+import { balanceSign, readRows } from './balance'
 import { below, type Row } from './csv'
-import { applyMapping, posted } from './mapping'
+import { posted } from './mapping'
 import {
   dateOrders,
   directionOf,
@@ -209,10 +209,11 @@ function directionColumn(
 
 /**
  * The column whose values are the balance after each row, by the amounts
- * between them (D076). A file of one row has nothing between, so there the
- * name says it.
+ * between them (D076). A file of one row posted has nothing between, so
+ * there the name says it.
  */
 function balanceColumn(
+  table: readonly Row[],
   rows: readonly Row[],
   mapping: Mapping,
   columns: readonly number[],
@@ -221,11 +222,9 @@ function balanceColumn(
   const data = mapping.header ? rows.slice(1) : rows
   if (data.length === 1)
     return columns.find((index) => /balance/.test(names[index] ?? '')) ?? null
-  const read = applyMapping(rows, mapping, '').rows
-  const fee = feeColumn(names)
   return (
     columns.find(
-      (balance) => withBalances(data, read, { balance, fee }).sign !== null,
+      (balance) => readRows(table, mapping, '', balance).sign !== null,
     ) ?? null
   )
 }
@@ -330,6 +329,7 @@ function guessLayout(table: readonly Row[]): Layout | null {
   return {
     ...guess,
     balanceColumn: balanceColumn(
+      table,
       rows,
       guess.mapping,
       indexes.filter((index) => !used.has(index) && fits(index, isAmount)),
