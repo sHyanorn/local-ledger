@@ -8,6 +8,7 @@ import {
   notPosted,
   signQuestionText,
 } from '../../src/renderer/src/ledger/importing'
+import type { Currency } from '../../src/shared/money'
 import { tempDatabase, type TempDatabase } from '../support/temp-database'
 
 let temp: TempDatabase
@@ -18,6 +19,8 @@ afterEach(() => temp.dispose())
 
 interface Case {
   bank: string
+  /** The currency of the account it is of, if not AUD. */
+  currency?: Currency
   lines: string[]
   /** Date, cents and description of each row read. */
   rows: [string, number, string][]
@@ -418,6 +421,7 @@ const CASES: Case[] = [
   },
   {
     bank: 'Nationwide (UK)',
+    currency: 'GBP',
     balance: 97600,
     lines: [
       '"Account Name:","Fake FlexAccount ****00000"',
@@ -474,11 +478,20 @@ const CASES: Case[] = [
 
 it.each(CASES)(
   '$bank',
-  ({ lines, rows, unread = [], balance, unposted, dates, direction }) => {
+  ({
+    currency = 'AUD',
+    lines,
+    rows,
+    unread = [],
+    balance,
+    unposted,
+    dates,
+    direction,
+  }) => {
     const account = createAccount(temp.db, {
       name: 'Fake',
       type: 'bank',
-      currency: 'AUD',
+      currency,
       openingBalanceCents: 0,
     })
     if (!account.ok) throw new Error('no account')

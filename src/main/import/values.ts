@@ -6,7 +6,7 @@ import {
   type DateOrder,
   type DateQuestion,
 } from '../../shared/imports'
-import { parseAmount } from '../../shared/money'
+import { parseAmount, type Currency } from '../../shared/money'
 
 const MONTH_NAMES = [
   'january',
@@ -136,6 +136,17 @@ export function directionOf(text = ''): 'out' | 'in' | null {
   if (OUT_WORDS.test(word)) return 'out'
   return IN_WORDS.test(word) ? 'in' : null
 }
+
+const MARKS: Record<string, Currency> = {
+  A$: 'AUD',
+  AUD: 'AUD',
+  '€': 'EUR',
+  '£': 'GBP',
+}
+
+/** The currency an amount is written in; null for none, or a bare $, which several use. */
+export const markedCurrency = (text: string): Currency | null =>
+  MARKS[/A\$|AUD|€|£/i.exec(text)?.[0].toUpperCase() ?? ''] ?? null
 
 /**
  * Cents from an amount as a bank writes it: "-15.26", "+2,000.00", "$5",
