@@ -73,12 +73,14 @@ export function signQuestionText(
   template: TemplateId | null,
   accountType: AccountType | undefined,
 ): string | null {
-  // What an account holds rises with money in, so its balance settles it; a
-  // card's file may state what is owed, which rises with purchases (D076).
-  if (balanceSign !== null && accountType !== 'credit')
-    return balanceSign === 1
-      ? null
-      : 'The balance rises with money out, as an amount owed does.'
+  // On a card what is owed rises with purchases, as it should. A balance that
+  // moves with the amounts proves the signs only of a bank the app knows: a
+  // card's file can write both purchases and what is owed above zero (D076).
+  if (accountType !== 'credit') {
+    if (balanceSign === -1)
+      return 'The balance rises with money out, as an amount owed does.'
+    if (balanceSign === 1 && template !== null) return null
+  }
   if (amount.kind === 'split' || amount.direction !== undefined) return null
   const up = rows.filter((row) => row.amountCents > 0).length
   const down = rows.filter((row) => row.amountCents < 0).length
