@@ -94,3 +94,26 @@ ledgerTest(
     await expect(home.getByText('$1,087.50')).toBeVisible()
   },
 )
+
+ledgerTest(
+  'reads money out written below zero, and names the rows left out after the import',
+  async ({ app, home }, testInfo) => {
+    await open(app, home, testInfo, 'below.csv', [
+      'Date,Description,Credit,Debit',
+      '13/04/2031,Fake Below Cafe,,-24.00',
+      '14/04/2031,Fake Below Pay,100.00,',
+      '15/04/2031,Fake Below Gap,,pending',
+    ])
+    await expect(
+      home.getByText('2 new transactions · 1 row not readable'),
+    ).toBeVisible()
+    await importButton(home).click()
+    await expect(
+      home.getByText(
+        'Imported 2 transactions. 1 row could not be read and was left out.',
+      ),
+    ).toBeVisible()
+    await home.getByRole('searchbox', { name: 'Search' }).fill('Fake Below')
+    await expect(home.getByText('$76.00')).toBeVisible()
+  },
+)

@@ -16,14 +16,39 @@ interface ParsedRow {
 /** A cell that cannot be read, and why. */
 type Unread = Pick<RowError, 'problem' | 'value'>
 
+/** The separate columns whose amounts are written below zero (D074). */
+interface Negative {
+  out: boolean
+  in: boolean
+}
+
+/**
+ * Money out is written below zero in some banks, which then holds for every
+ * amount in its column other than zero. Citi's cards write only money in so.
+ */
+function negativeColumns(
+  rows: readonly Row[],
+  { amount, decimalComma }: Mapping,
+): Negative {
+  if (amount.kind === 'signed') return { out: false, in: false }
+  const allBelowZero = (column: number) => {
+    const amounts = rows
+      .map(({ cells }) => parseBankAmount(cells[column] ?? '', decimalComma))
+      .filter((cents) => cents !== null && cents !== 0)
+    return amounts.length > 0 && amounts.every((cents) => cents! < 0)
+  }
+  const out = allBelowZero(amount.debit)
+  return { out, in: !out && allBelowZero(amount.credit) }
+}
+
 /**
  * The cents of a row, from one signed column, from one whose sign another
  * column's word gives (D073), or from separate columns of money out and in.
  */
 function amountOf(
   cells: readonly string[],
-  amount: AmountColumns,
-  decimalComma = false,
+  { amount, decimalComma }: Mapping,
+  negative: Negative,
 ): { cents: number } | Unread {
   let out = ''
   let into = ''
@@ -43,8 +68,12 @@ function amountOf(
     if (direction === 'out') out = value
     else into = value
   }
-  const debit = out === '' ? 0 : parseBankAmount(out, decimalComma)
-  const credit = into === '' ? 0 : parseBankAmount(into, decimalComma)
+  const read = (text: string, below: boolean) => {
+    const cents = text === '' ? 0 : parseBankAmount(text, decimalComma)
+    return below && cents ? -cents : cents
+  }
+  const debit = read(out, negative.out)
+  const credit = read(into, negative.in)
   if (debit === null || debit < 0) return { problem: 'amount', value: out }
   if (credit === null || credit < 0) return { problem: 'amount', value: into }
   // Exactly one side holds the amount; a zero on the other side is allowed.
@@ -131,7 +160,9 @@ export function applyMapping(
   const parsed: ParsedRow[] = []
   const errors: RowError[] = []
   const columns = columnsOf(rows, mapping.header)
-  for (const { line, cells } of mapping.header ? rows.slice(1) : rows) {
+  const data = mapping.header ? rows.slice(1) : rows
+  const negative = negativeColumns(data, mapping)
+  for (const { line, cells } of data) {
     const dateText = cells[mapping.date] ?? ''
     const date = parseDate(dateText, mapping.dateOrder)
     if (date === null) {
@@ -148,8 +179,7 @@ export function applyMapping(
         : delimiter === ','
           ? rejoinedAmount(cells, mapping.amount, mapping.decimalComma)
           : null
-    const amount =
-      split ?? amountOf(cells, mapping.amount, mapping.decimalComma)
+    const amount = split ?? amountOf(cells, mapping, negative)
     if ('value' in amount) {
       errors.push({ line, ...amount })
       continue

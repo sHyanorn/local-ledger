@@ -23,6 +23,7 @@ import {
   dayAndMonth,
   FILE_PROBLEMS,
   investmentsLeftOut,
+  leftUnread,
   moneyInText,
   rowProblem,
   TEMPLATE_NAMES,
@@ -236,6 +237,7 @@ export function ImportView({
       setNotice(
         [
           `Imported ${count(result.count, 'transaction')}.`,
+          preview && preview.errors.length > 0 && leftUnread(preview.errors),
           result.paired > 0 && `${count(result.paired, 'transfer')} paired.`,
           ...result.balances.map((check) =>
             balanceText(
