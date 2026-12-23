@@ -12,7 +12,7 @@ import {
   updateAccount,
 } from './accounts'
 import { categorize, undoCategorize } from './bulk-category'
-import { monthBudgets, setBudget } from './budgets'
+import { monthBudgets, possibleInBudgets, setBudget } from './budgets'
 import {
   askFirst,
   checkBalance,
@@ -109,7 +109,10 @@ export function handleLedger(
   handle('rules:move', ({ id, offset }) => moveRule(db(), id, offset))
   handle('rules:reach', (rule) => ruleReach(db(), rule))
   handle('rules:suggest', ({ id }) => suggestRule(db(), id))
-  handle('budgets:month', ({ month }) => monthBudgets(db(), month))
+  handle('budgets:month', ({ month }) => {
+    const budgets = monthBudgets(db(), month)
+    return { ...budgets, possible: possibleInBudgets(db(), budgets) }
+  })
   handle('budgets:set', (budget) => setBudget(db(), budget))
   handle('settings:get', () => getSettings(db()))
   handle('settings:update', (changes) => {

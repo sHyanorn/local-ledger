@@ -312,7 +312,7 @@ export interface Results {
   'schedules:delete': Outcome<'not-found'>
   /** With the bank's balances the transactions added end the match of. */
   'schedules:post': Posted & { checks: AccountCheck[] }
-  'budgets:month': MonthBudgets
+  'budgets:month': MonthBudgets & { possible: number }
   'budgets:set': Outcome<'not-found'>
   'reports:month': ReportData & { possible: PossibleInReport }
   'reports:trend': TrendPoint[]

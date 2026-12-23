@@ -10,6 +10,7 @@ import type { Db } from '../vault/database'
 import { orNotFound } from './errors'
 import { monthSpending } from './reports'
 import { getSettings } from './settings'
+import { countPossibleIn } from './transfers'
 
 export function monthBudgets(db: Db, month: string): MonthBudgets {
   const range = [`${month}-01`, `${shiftMonth(month, 1)}-01`]
@@ -86,6 +87,15 @@ export function monthBudgets(db: Db, month: string): MonthBudgets {
     otherCurrencies: others,
   }
 }
+
+/** How many possible transfers the figures of `monthBudgets` count (D079). */
+export const possibleInBudgets = (
+  db: Db,
+  { month, currency, otherCurrencies }: MonthBudgets,
+): number =>
+  [currency, ...otherCurrencies.map((other) => other.currency)]
+    .map((shown) => countPossibleIn(db, shown, month, month))
+    .reduce((sum, count) => sum + count)
 
 /** Sets the budget from this month on; null ends it from this month. */
 export function setBudget(

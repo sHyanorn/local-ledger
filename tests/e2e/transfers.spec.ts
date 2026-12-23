@@ -90,10 +90,12 @@ ledgerTest(
 )
 
 ledgerTest(
-  'the overview and the reports say which figures count possible transfers',
+  'the pages whose figures count possible transfers say so',
   async ({ home }) => {
     const open = (name: string) =>
-      sidebar(home).getByRole('button', { name }).click()
+      sidebar(home)
+        .getByRole('button', { name: new RegExp(`^${name}`) })
+        .click()
     const line = home.getByText(/possible transfers? still count/)
     await open('Overview')
     await expect(home.getByText('Income', { exact: true })).toBeVisible()
@@ -117,7 +119,7 @@ ledgerTest(
             lines: [],
           })
     }, isoDate(new Date()))
-    for (const page of ['Reports', 'Overview']) {
+    for (const page of ['Reports', 'Budgets', 'Overview']) {
       await open(page)
       await expect(line).toHaveText(
         '2 possible transfers still count as income and spending.',
@@ -135,10 +137,12 @@ ledgerTest(
     await open('Transfers')
     await pair.click()
     await expect(home.getByText('No transfers to review')).toBeVisible()
-    for (const page of ['Reports', 'Overview']) {
+    for (const page of ['Reports', 'Budgets', 'Overview']) {
       await open(page)
       await expect(
-        home.getByRole('heading', { name: /Spending$|^Recent/ }).first(),
+        page === 'Budgets'
+          ? home.getByRole('list', { name: /^Budgets for/ })
+          : home.getByRole('heading', { name: /Spending$|^Recent/ }).first(),
       ).toBeVisible()
       await expect(line).toHaveCount(0)
     }
