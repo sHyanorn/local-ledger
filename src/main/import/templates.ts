@@ -28,6 +28,9 @@ export interface Layout {
 
 const SAMPLE = 50
 
+/** Names a number of something, such as an account, a card or a receipt. */
+const NUMBER = /\b(number|no|id)\b|#/i
+
 /**
  * Most rows pass: all but a tenth, or all but one in a short file, so a
  * stray summary line or a mistyped date does not hide the layout.
@@ -159,10 +162,12 @@ function bankLayout(rows: readonly Row[]): Layout | null {
       dateOrders([row.cells[0] ?? '']).includes('dmy') &&
       isAmount(row.cells[1]),
   )
-  // Another bank's, whose amount may be the other column named as one.
-  const several =
-    header && first.filter((name) => /amount/i.test(name)).length > 1
-  if (!dated || several) return null
+  // Another bank's, whose amount may stand in another column.
+  const other =
+    header &&
+    (NUMBER.test(first[1] ?? '') ||
+      first.filter((name) => /amount/i.test(name)).length > 1)
+  if (!dated || other) return null
   const mapping = {
     header,
     date: 0,
@@ -253,7 +258,12 @@ function guessLayout(table: readonly Row[]): Layout | null {
   if (date === undefined) return null
 
   const named = (pattern: RegExp) =>
-    indexes.find((index) => index !== date && pattern.test(names[index] ?? ''))
+    indexes.find(
+      (index) =>
+        index !== date &&
+        pattern.test(names[index] ?? '') &&
+        !NUMBER.test(names[index] ?? ''),
+    )
   const debit = named(OUT)
   const credit = named(IN)
   let amount: Mapping['amount'] | undefined
@@ -285,7 +295,7 @@ function guessLayout(table: readonly Row[]): Layout | null {
     // Tax is a part of the amount, and a foreign one is in another currency.
     const other = call(own, /\b(tax|gst|vat)\b|foreign|original|local/)
     const main = own.filter((index) => !other.includes(index))
-    const numbers = call(main, /account|number|reference|\bid\b|#/)
+    const numbers = [...call(main, NUMBER), ...call(main, /account|reference/)]
     const [column] = [
       ...call(main, /^amount$/),
       ...call(main, ACCOUNT_SIDE),
