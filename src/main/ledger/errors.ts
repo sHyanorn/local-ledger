@@ -26,6 +26,16 @@ export function orNotFound<T>(write: () => T): T | Refused<'not-found'> {
   }
 }
 
+/** Runs a write; one the drive has no room for is `full`, and SQLite has undone it. */
+export function orFull<T>(write: () => T): T | Refused<'full'> {
+  try {
+    return write()
+  } catch (error) {
+    if (code(error) === 'SQLITE_FULL') return { ok: false, reason: 'full' }
+    throw error
+  }
+}
+
 /** The outcome of a write by id: no row changed means no such record. */
 export const found = (changes: number): Outcome<'not-found'> =>
   changes > 0 ? { ok: true } : { ok: false, reason: 'not-found' }

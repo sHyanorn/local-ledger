@@ -489,3 +489,8 @@
 - Date: 2026-12-23
 - Decision: the overview of a new vault held only the reminder that automatic backups are off. While the vault has no account, archived ones included, the overview now starts with the first step, "Add an account first, then import a bank file into it.", and the button that adds one. Saving the account opens its page, whose Import… takes a file of one account straight into it. The card waits until the accounts are loaded, so a vault that has some never shows it
 - Alternatives: a button that imports a file first. Tried by dropping a file on a new vault, it stops at the import page, whose list of accounts is empty, and the file has to be opened again once there is an account. Making an account from the file would shorten that, but a CSV file gives neither its name, type nor currency
+
+## D081 An import on a full drive
+- Date: 2026-12-23
+- Decision: an import that found the drive full said only that the rows could not be imported. SQLite undoes the whole import and reports `SQLITE_FULL`; the import page now says that the drive that holds the vault is full, in the words of a failed automatic backup (D057). The file stays open, so Import works again once there is room. Tried on a small drive with 0, 8, 40 and 200 KB free: each time nothing was imported, and the same file went in after space was freed
+- Limits: a quota that is used up is another error to SQLite (`SQLITE_IOERR_WRITE`) and keeps the general message, as do other changes on a full drive, such as adding a transaction
