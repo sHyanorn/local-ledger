@@ -486,7 +486,8 @@
 ## D079 Possible transfers in the figures that count them
 - Date: 2026-12-23
 - Decision: a possible transfer counts as income and as spending until the user pairs it (D027), and only the number beside Transfers in the sidebar said so. Where the figures shown hold a side of one, a line now says how many there are and that they still count, with a button to Transfers. The overview counts those of this month in the currencies it shows. The Reports page counts those of its twelve months, since the chart draws them all. The Excel and PDF statements say it under the month's totals, for the month. The number is that of the pairs under Transfers, so one transaction with two candidates counts twice. The figures stay as they were
-- Limits: the PDF's chart draws eleven earlier months, whose possible transfers its line leaves out. The Budgets page counts possible transfers as spending and does not say so
+- Limits: the PDF's chart draws eleven earlier months, whose possible transfers its line leaves out.
+- Update 2026-12-23: the Budgets page counted possible transfers as spending and did not say so. It now has the line and the button, for the month and the currencies it shows
 - Alternatives: leaving possible transfers out of the figures (a purchase and an unrelated credit of the same amount would both vanish, D046); an amount beside the number (a pair can lie across two months, or have two candidates)
 
 ## D080 The first page of a new vault

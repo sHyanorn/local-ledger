@@ -9,6 +9,7 @@ import {
 } from '../../../shared/money'
 import { formatMonth, monthOf } from './format'
 import { MonthStepper } from './MonthStepper'
+import { PossibleTransfers } from './PossibleTransfers'
 import { BudgetBar } from './BudgetBar'
 import { budgetFigure, budgetShare } from './budget-figures'
 import { categoryTree, useLedger } from './store'
@@ -73,6 +74,7 @@ export function BudgetsView() {
                   ` · ${formatAmount(other.spentCents, other.currency)} in ${other.currency}, not counted`,
               )}
             </p>
+            <PossibleTransfers count={budgets.possible} />
           </div>
         )}
       </div>

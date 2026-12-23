@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAccount } from '../../src/main/ledger/accounts'
-import { monthBudgets, setBudget } from '../../src/main/ledger/budgets'
+import {
+  monthBudgets,
+  possibleInBudgets,
+  setBudget,
+} from '../../src/main/ledger/budgets'
 import {
   createCategory,
   deleteCategory,
@@ -121,6 +125,25 @@ describe('spending', () => {
     expect(may.otherCurrencies).toEqual([
       { currency: 'CNY', spentCents: 8800 + 2000 },
     ])
+  })
+
+  it('says how many possible transfers the month’s figures count', () => {
+    add(everyday, '2026-05-30', -9100, food, 'Fake Move')
+    add(savings, '2026-06-01', 9100, null, 'Fake Credit')
+    // In yuan, whose spending the page shows beside the budgets.
+    add(travel, '2026-06-10', -8800, food, 'Fake Move')
+    const wallet = createAccount(db, {
+      name: 'Fake Wallet',
+      type: 'cash',
+      currency: 'CNY',
+      openingBalanceCents: 0,
+    })
+    if (!wallet.ok) throw new Error('no account')
+    add(wallet.id, '2026-06-10', 8800, null, 'Fake Credit')
+    const count = (month: string) =>
+      possibleInBudgets(db, monthBudgets(db, month))
+    expect(['2026-04', '2026-05', '2026-06'].map(count)).toEqual([0, 1, 2])
+    expect(of(monthBudgets(db, '2026-05'), food)?.spentCents).toBe(9100)
   })
 
   it('crosses from under to close at 90% and over past 100%', () => {
